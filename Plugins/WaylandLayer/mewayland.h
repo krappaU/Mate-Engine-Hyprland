@@ -69,8 +69,10 @@ typedef struct {
     int type;
     int code;
     int state;
-    float x;
+    float x;          /* surface coordinates (pointer events), or event specific */
     float y;
+    float gx;         /* pointer enter/motion: global layout coordinates */
+    float gy;
     unsigned int time;
 } mew_event;
 

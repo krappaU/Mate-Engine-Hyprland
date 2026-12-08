@@ -72,6 +72,7 @@ struct layer_state {
     uint64_t frame_cb_ms;
     int layer_kind;
     int x, y;                /* requested global position */
+    int applied_x, applied_y; /* position the compositor's input events are relative to */
     int width, height;       /* requested size */
     int conf_w, conf_h;
     int configured;
@@ -165,6 +166,7 @@ static uint64_t now_ms(void)
 
 static void push_event(int type, int code, int state, float x, float y, uint32_t time)
 {
+    int pointer = type == MEW_EV_POINTER_ENTER || type == MEW_EV_POINTER_MOTION;
     if (g.ev_count == EVENT_CAP) {
         /* drop the oldest event; motion floods are the usual cause */
         g.ev_head = (g.ev_head + 1) % EVENT_CAP;
@@ -176,6 +178,8 @@ static void push_event(int type, int code, int state, float x, float y, uint32_t
     e->state = state;
     e->x = x;
     e->y = y;
+    e->gx = pointer ? (float)g.s.applied_x + x : 0;
+    e->gy = pointer ? (float)g.s.applied_y + y : 0;
     e->time = time;
     g.ev_count++;
 }
@@ -785,6 +789,10 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *layer, uin
 {
     (void)data;
     zwlr_layer_surface_v1_ack_configure(layer, serial);
+    if (!g.s.configured) {
+        g.s.applied_x = g.s.x;
+        g.s.applied_y = g.s.y;
+    }
     g.s.conf_w = w ? (int)w : g.s.width;
     g.s.conf_h = h ? (int)h : g.s.height;
     g.s.configured = 1;
@@ -1251,6 +1259,43 @@ MEW_API void mew_surface_destroy(void)
 
 MEW_API int mew_surface_exists(void) { return g.s.exists; }
 
+struct pos_sync {
+    struct wl_surface *surface;
+    int x, y;
+};
+
+static void pos_sync_done(void *data, struct wl_callback *cb, uint32_t serial)
+{
+    (void)serial;
+    struct pos_sync *ps = data;
+    /* the compositor has processed the move: later events are relative to it */
+    if (ps->surface == g.s.wl) {
+        g.s.applied_x = ps->x;
+        g.s.applied_y = ps->y;
+    }
+    wl_callback_destroy(cb);
+    free(ps);
+}
+
+static const struct wl_callback_listener pos_sync_listener = {
+    .done = pos_sync_done,
+};
+
+static void track_position(void)
+{
+    struct pos_sync *ps = malloc(sizeof *ps);
+    if (!ps) {
+        g.s.applied_x = g.s.x;
+        g.s.applied_y = g.s.y;
+        return;
+    }
+    ps->surface = g.s.wl;
+    ps->x = g.s.x;
+    ps->y = g.s.y;
+    struct wl_callback *cb = wl_display_sync(g.display);
+    wl_callback_add_listener(cb, &pos_sync_listener, ps);
+}
+
 MEW_API void mew_surface_set_position(int x, int y)
 {
     if (!g.s.exists || (g.s.x == x && g.s.y == y))
@@ -1267,6 +1312,7 @@ MEW_API void mew_surface_set_position(int x, int y)
     } else {
         apply_margins();
         wl_surface_commit(g.s.wl);
+        track_position();
     }
     wl_display_flush(g.display);
 }
