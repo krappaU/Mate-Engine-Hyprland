@@ -89,10 +89,14 @@ namespace APIs.Hyprland
             {
                 switch (hyprlandEventArgs.EventName)
                 {
-                    case HyprlandEventNames.MoveToWorkspace:
+                    // The v1 "workspace" / "movewindow" events carry the workspace *name*
+                    // (e.g. "special:special" or a named workspace), which is not an int.
+                    // Use the v2 variants, which carry the numeric id first (negative for special workspaces).
+                    case HyprlandEventNames.MoveToWorkspaceV2:
                         {
-                            // update current workspace
-                            _CurrentWorkspace = int.Parse(hyprlandEventArgs.Parameters[0]);
+                            // workspacev2>>WORKSPACEID,WORKSPACENAME
+                            if (hyprlandEventArgs.Parameters.Length > 0 && int.TryParse(hyprlandEventArgs.Parameters[0], out var wsId))
+                                _CurrentWorkspace = wsId;
                             break;
                         }
                     case HyprlandEventNames.FocusMonitor:
@@ -102,14 +106,26 @@ namespace APIs.Hyprland
                             _CurrentWorkspace = ws.id;
                             break;
                         }
-                    case HyprlandEventNames.MoveWindowToWorkspace:
+                    case HyprlandEventNames.MoveWindowToWorkspaceV2:
                         {
-                            var movedWindow =  AddressToIntPtr(hyprlandEventArgs.Parameters[0]);
-                            var targetWorkspace = int.Parse(hyprlandEventArgs.Parameters[1]);
+                            // movewindowv2>>WINDOWADDRESS,WORKSPACEID,WORKSPACENAME
+                            var p = hyprlandEventArgs.Parameters;
+                            if (p.Length < 2 || !int.TryParse(p[1], out var targetWorkspace))
+                                break;
+
+                            var movedWindow = AddressToIntPtr(p[0]);
 
                             // check if the snapped window move to a different window and move the avatar window to the same workspace
-                            if(movedWindow == _SnappedWindow && _Window.workspace.id != targetWorkspace)
-                                await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, targetWorkspace, true);
+                            if (movedWindow == _SnappedWindow && _Window != null && _Window.workspace.id != targetWorkspace)
+                            {
+                                // special/named workspaces can't be addressed by id; use the name ("special:foo", "name:bar")
+                                // the name itself may contain commas, so re-join the remaining parameters
+                                var targetName = p.Length > 2 ? string.Join(",", p, 2, p.Length - 2) : null;
+                                if (targetWorkspace > 0 || string.IsNullOrEmpty(targetName))
+                                    await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, targetWorkspace, true);
+                                else
+                                    await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, targetName.StartsWith("special:") ? targetName : "name:" + targetName, true);
+                            }
                             break;
                         }
                     case HyprlandEventNames.CreateWorkspace:

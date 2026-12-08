@@ -158,6 +158,9 @@ namespace APIs.Hyprland
 
         public async Task MoveWindowToWorkspace(string windowAddress, int workspace, bool silent) => await DispatchCommandAsync(_CommandGenerator.MoveWindowToWorkspace(windowAddress,workspace,silent));
 
+        /// <param name="workspaceSelector">A hyprland workspace selector such as "special:special" or "name:foo".</param>
+        public async Task MoveWindowToWorkspace(string windowAddress, string workspaceSelector, bool silent) => await DispatchCommandAsync(_CommandGenerator.MoveWindowToWorkspace(windowAddress,workspaceSelector,silent));
+
         public async Task SetFloatingAsync(string windowAddress) => await DispatchCommandAsync(_CommandGenerator.SetFloatingAsync(windowAddress));
 
         public async Task TogglePinAsync(string windowAddress) => await DispatchCommandAsync(_CommandGenerator.TogglePinAsync(windowAddress));
@@ -195,6 +198,7 @@ namespace APIs.Hyprland
         internal abstract string SetFloatingAsync(string windowAddress);
         internal abstract string TogglePinAsync(string windowAddress);
         internal abstract string MoveWindowToWorkspace(string windowAddress, int workspace, bool silent);
+        internal abstract string MoveWindowToWorkspace(string windowAddress, string workspaceSelector, bool silent);
         internal abstract string SetPropAsync(string windowAddress, string propName, params object[] propValue);
     }
 
@@ -203,6 +207,8 @@ namespace APIs.Hyprland
         internal override string MoveWindowPixelExact(string windowAddress, Vector2Int pos) => $"dispatch hl.dsp.window.move({{ x = {pos.x}, y = {pos.y} , window = \"address:{windowAddress}\" }} )";
 
         internal override string MoveWindowToWorkspace(string windowAddress, int workspace, bool silent) => $"dispatch hl.dsp.window.move({{ workspace = {workspace}, window = \"address:{windowAddress}\", follow = {(!silent).ToString().ToLower()} }})";
+
+        internal override string MoveWindowToWorkspace(string windowAddress, string workspaceSelector, bool silent) => $"dispatch hl.dsp.window.move({{ workspace = \"{workspaceSelector.Replace("\"", "\\\"")}\", window = \"address:{windowAddress}\", follow = {(!silent).ToString().ToLower()} }})";
 
         internal override string ResizewindowpixelExactWindowSize(string windowAddress, Vector2Int size) => $"dispatch hl.dsp.window.resize({{ x = {size.x}, y = {size.y} , window = \"address:{windowAddress}\" }} )";
 
@@ -218,6 +224,8 @@ namespace APIs.Hyprland
         internal override string MoveWindowPixelExact(string windowAddress, Vector2Int pos) => $"dispatch movewindowpixel exact {pos.x} {pos.y} , address:{windowAddress}";
 
         internal override string MoveWindowToWorkspace(string windowAddress, int workspace, bool silent) => $"dispatch {(silent ? "movetoworkspacesilent" : "movetoworkspace")} {workspace},address:{windowAddress}";
+
+        internal override string MoveWindowToWorkspace(string windowAddress, string workspaceSelector, bool silent) => $"dispatch {(silent ? "movetoworkspacesilent" : "movetoworkspace")} {workspaceSelector},address:{windowAddress}";
         
         internal override string ResizewindowpixelExactWindowSize(string windowAddress, Vector2Int size) => $"dispatch resizewindowpixel exact {size.x} {size.y} , address:{windowAddress}";
 
