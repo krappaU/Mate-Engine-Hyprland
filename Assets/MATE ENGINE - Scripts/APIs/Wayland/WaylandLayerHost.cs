@@ -60,6 +60,7 @@ namespace APIs.Wayland
         bool _visible = true;
         bool _visibleDirty;
         Vector2Int _size;
+        Vector2Int _screenSize; // Screen.width/height, cached for other threads
         float _waitForPlacementUntil;
 
         // main-thread state
@@ -122,6 +123,7 @@ namespace APIs.Wayland
             _eventSystemFocus = typeof(EventSystem).GetField("m_HasFocus", BindingFlags.Instance | BindingFlags.NonPublic);
             RefreshOutputs();
             _waitForPlacementUntil = Time.realtimeSinceStartup + InitialPlacementTimeout;
+            _screenSize = new Vector2Int(Screen.width, Screen.height);
             Log($"layer-shell presenter started (flip {_flip}, screencopy {MEWayland.mew_has_screencopy() != 0}, " +
                 $"cursor-shape {MEWayland.mew_has_cursor_shape() != 0}, outputs {string.Join(", ", _outputs.ConvertAll(o => $"{o.Name} {o.Rect}"))})");
             StartCoroutine(CaptureLoop());
@@ -213,7 +215,7 @@ namespace APIs.Wayland
             {
                 if (_positionKnown)
                     return;
-                var size = _size != Vector2Int.zero ? _size : new Vector2Int(Screen.width, Screen.height);
+                var size = _size != Vector2Int.zero ? _size : _screenSize;
                 _position = new Vector2Int(monitor.x + (monitor.width - size.x) / 2, monitor.y + (monitor.height - size.y) / 2);
                 _positionKnown = true;
                 _positionDirty = true;
@@ -327,6 +329,8 @@ namespace APIs.Wayland
             if (!_active)
                 return;
             LayerInput.BeginFrame();
+            lock (_lock)
+                _screenSize = new Vector2Int(Screen.width, Screen.height);
             ApplyPending();
             if (MEWayland.mew_dispatch() < 0)
             {
