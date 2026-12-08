@@ -1,0 +1,1691 @@
+/*
+ * MEWayland - native Wayland presenter for Mate Engine. See mewayland.h.
+ */
+#define _GNU_SOURCE
+#include "mewayland.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/input-event-codes.h>
+#include <poll.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <wayland-client.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include "cursor-shape-v1-client-protocol.h"
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "wlr-screencopy-unstable-v1-client-protocol.h"
+#include "xdg-output-unstable-v1-client-protocol.h"
+
+#define MAX_OUTPUTS 16
+#define BUFFER_COUNT 3
+#define EVENT_CAP 1024
+#define MAX_CAPTURES 8
+#define FRAME_CALLBACK_TIMEOUT_MS 250
+#define REGION_MIN_INTERVAL_MS 16
+
+struct output {
+    struct wl_output *wl;
+    struct zxdg_output_v1 *xdg;
+    uint32_t global_name;
+    int x, y, w, h;          /* logical layout coordinates */
+    int geom_x, geom_y;      /* wl_output.geometry, used without xdg-output */
+    int mode_w, mode_h;      /* current mode, physical pixels */
+    int scale;
+    int refresh;
+    int has_logical;
+    char name[64];
+};
+
+struct shm_buffer {
+    struct wl_buffer *wl;
+    void *data;
+    size_t size;
+    int width, height, stride;
+    uint32_t format;
+    int busy;
+};
+
+struct capture {
+    int id; /* 0: slot free */
+    int state; /* 0 pending, 1 done, -1 failed */
+    int buffer_ready;
+    struct zwlr_screencopy_frame_v1 *frame;
+    struct shm_buffer buf;
+    float rgb[3];
+};
+
+struct layer_state {
+    int exists;              /* mew_surface_create was called and not destroyed */
+    struct wl_surface *wl;
+    struct zwlr_layer_surface_v1 *layer;
+    struct output *output;
+    struct wl_callback *frame_cb;
+    uint64_t frame_cb_ms;
+    int layer_kind;
+    int x, y;                /* requested global position */
+    int width, height;       /* requested size */
+    int conf_w, conf_h;
+    int configured;
+    int size_pending;
+    int mapped;
+    int visible;
+    int keyboard;
+    int input_mode;
+    int threshold;
+    int cell;
+    int cursor_shape;
+    int closed;
+    struct shm_buffer buffers[BUFFER_COUNT];
+    struct shm_buffer *queued; /* filled frame waiting for the frame callback */
+    int mask_dirty;
+
+    /* input region bookkeeping, in cells */
+    uint8_t *mask;
+    uint8_t *sent_mask;
+    size_t mask_cap;
+    int mask_w, mask_h;
+    int sent_w, sent_h, sent_cell;
+    int sent_mode;           /* -1: nothing sent */
+    int region_rects;
+    uint64_t region_ms;
+};
+
+static struct {
+    struct wl_display *display;
+    struct wl_registry *registry;
+    struct wl_compositor *compositor;
+    struct wl_shm *shm;
+    struct wl_seat *seat;
+    struct wl_pointer *pointer;
+    struct wl_keyboard *keyboard;
+    struct zwlr_layer_shell_v1 *layer_shell;
+    uint32_t layer_shell_version;
+    struct zwlr_screencopy_manager_v1 *screencopy;
+    uint32_t screencopy_version;
+    struct zxdg_output_manager_v1 *xdg_output_manager;
+    struct wp_cursor_shape_manager_v1 *cursor_shape_manager;
+    struct wp_cursor_shape_device_v1 *cursor_shape_device;
+    int has_abgr8888;
+
+    struct output outputs[MAX_OUTPUTS];
+    int output_count;
+
+    char ns[64];
+    char error[512];
+
+    struct layer_state s;
+
+    uint32_t pointer_serial;
+    int pointer_inside;
+    int pending_v120[2];
+    double pending_axis[2];
+    int pending_axis_set[2];
+    uint32_t pending_axis_time;
+
+    struct xkb_context *xkb_ctx;
+    struct xkb_keymap *keymap;
+    struct xkb_state *xkb_state;
+    int repeat_rate, repeat_delay;
+    uint32_t repeat_key;
+    uint64_t repeat_next_ms;
+    int keyboard_focus;
+
+    mew_event events[EVENT_CAP];
+    int ev_head, ev_count;
+
+    struct capture captures[MAX_CAPTURES];
+    int next_capture_id;
+} g;
+
+/* ------------------------------------------------------------------ helpers */
+
+static void set_error(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g.error, sizeof g.error, fmt, ap);
+    va_end(ap);
+}
+
+static uint64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static void push_event(int type, int code, int state, float x, float y, uint32_t time)
+{
+    if (g.ev_count == EVENT_CAP) {
+        /* drop the oldest event; motion floods are the usual cause */
+        g.ev_head = (g.ev_head + 1) % EVENT_CAP;
+        g.ev_count--;
+    }
+    mew_event *e = &g.events[(g.ev_head + g.ev_count) % EVENT_CAP];
+    e->type = type;
+    e->code = code;
+    e->state = state;
+    e->x = x;
+    e->y = y;
+    e->time = time;
+    g.ev_count++;
+}
+
+static int create_shm_fd(size_t size)
+{
+    int fd = memfd_create("mewayland", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (fd < 0)
+        return -1;
+    int ret;
+    do {
+        ret = ftruncate(fd, (off_t)size);
+    } while (ret < 0 && errno == EINTR);
+    if (ret < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static void buffer_release(void *data, struct wl_buffer *buffer)
+{
+    (void)buffer;
+    struct shm_buffer *b = data;
+    b->busy = 0;
+}
+
+static const struct wl_buffer_listener buffer_listener = {
+    .release = buffer_release,
+};
+
+static void shm_buffer_free(struct shm_buffer *b)
+{
+    if (b->wl)
+        wl_buffer_destroy(b->wl);
+    if (b->data && b->data != MAP_FAILED)
+        munmap(b->data, b->size);
+    memset(b, 0, sizeof *b);
+}
+
+static int shm_buffer_alloc(struct shm_buffer *b, int width, int height, int stride, uint32_t format)
+{
+    shm_buffer_free(b);
+    size_t size = (size_t)stride * (size_t)height;
+    int fd = create_shm_fd(size);
+    if (fd < 0) {
+        set_error("memfd_create/ftruncate failed: %s", strerror(errno));
+        return -1;
+    }
+    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (data == MAP_FAILED) {
+        set_error("mmap failed: %s", strerror(errno));
+        close(fd);
+        return -1;
+    }
+    struct wl_shm_pool *pool = wl_shm_create_pool(g.shm, fd, (int32_t)size);
+    b->wl = wl_shm_pool_create_buffer(pool, 0, width, height, stride, format);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    wl_buffer_add_listener(b->wl, &buffer_listener, b);
+    b->data = data;
+    b->size = size;
+    b->width = width;
+    b->height = height;
+    b->stride = stride;
+    b->format = format;
+    b->busy = 0;
+    return 0;
+}
+
+/* ------------------------------------------------------------------ outputs */
+
+static void output_logical(const struct output *o, int *x, int *y, int *w, int *h)
+{
+    if (o->has_logical) {
+        *x = o->x;
+        *y = o->y;
+        *w = o->w;
+        *h = o->h;
+    } else {
+        int scale = o->scale > 0 ? o->scale : 1;
+        *x = o->geom_x;
+        *y = o->geom_y;
+        *w = o->mode_w / scale;
+        *h = o->mode_h / scale;
+    }
+}
+
+/* the output containing the point, or the nearest one */
+static struct output *output_at(int px, int py)
+{
+    struct output *best = NULL;
+    long best_dist = -1;
+    for (int i = 0; i < g.output_count; i++) {
+        int x, y, w, h;
+        output_logical(&g.outputs[i], &x, &y, &w, &h);
+        if (w <= 0 || h <= 0)
+            continue;
+        if (px >= x && px < x + w && py >= y && py < y + h)
+            return &g.outputs[i];
+        long dx = px < x ? x - px : (px >= x + w ? px - (x + w - 1) : 0);
+        long dy = py < y ? y - py : (py >= y + h ? py - (y + h - 1) : 0);
+        long d = dx * dx + dy * dy;
+        if (best_dist < 0 || d < best_dist) {
+            best_dist = d;
+            best = &g.outputs[i];
+        }
+    }
+    return best;
+}
+
+static void wl_output_geometry(void *data, struct wl_output *wl, int32_t x, int32_t y, int32_t pw, int32_t ph,
+                               int32_t subpixel, const char *make, const char *model, int32_t transform)
+{
+    (void)wl; (void)pw; (void)ph; (void)subpixel; (void)make; (void)model; (void)transform;
+    struct output *o = data;
+    o->geom_x = x;
+    o->geom_y = y;
+}
+
+static void wl_output_mode(void *data, struct wl_output *wl, uint32_t flags, int32_t w, int32_t h, int32_t refresh)
+{
+    (void)wl;
+    struct output *o = data;
+    if (flags & WL_OUTPUT_MODE_CURRENT) {
+        o->mode_w = w;
+        o->mode_h = h;
+        o->refresh = refresh;
+    }
+}
+
+static void wl_output_done(void *data, struct wl_output *wl)
+{
+    (void)data; (void)wl;
+    push_event(MEW_EV_OUTPUTS_CHANGED, 0, 0, 0, 0, 0);
+}
+
+static void wl_output_scale(void *data, struct wl_output *wl, int32_t factor)
+{
+    (void)wl;
+    struct output *o = data;
+    o->scale = factor;
+}
+
+static void wl_output_name(void *data, struct wl_output *wl, const char *name)
+{
+    (void)wl;
+    struct output *o = data;
+    snprintf(o->name, sizeof o->name, "%s", name);
+}
+
+static void wl_output_description(void *data, struct wl_output *wl, const char *description)
+{
+    (void)data; (void)wl; (void)description;
+}
+
+static const struct wl_output_listener output_listener = {
+    .geometry = wl_output_geometry,
+    .mode = wl_output_mode,
+    .done = wl_output_done,
+    .scale = wl_output_scale,
+    .name = wl_output_name,
+    .description = wl_output_description,
+};
+
+static void xdg_output_logical_position(void *data, struct zxdg_output_v1 *xdg, int32_t x, int32_t y)
+{
+    (void)xdg;
+    struct output *o = data;
+    o->x = x;
+    o->y = y;
+    o->has_logical = 1;
+}
+
+static void xdg_output_logical_size(void *data, struct zxdg_output_v1 *xdg, int32_t w, int32_t h)
+{
+    (void)xdg;
+    struct output *o = data;
+    o->w = w;
+    o->h = h;
+    o->has_logical = 1;
+}
+
+static void xdg_output_done(void *data, struct zxdg_output_v1 *xdg)
+{
+    (void)data; (void)xdg;
+}
+
+static void xdg_output_name(void *data, struct zxdg_output_v1 *xdg, const char *name)
+{
+    (void)xdg;
+    struct output *o = data;
+    if (!o->name[0])
+        snprintf(o->name, sizeof o->name, "%s", name);
+}
+
+static void xdg_output_description(void *data, struct zxdg_output_v1 *xdg, const char *description)
+{
+    (void)data; (void)xdg; (void)description;
+}
+
+static const struct zxdg_output_v1_listener xdg_output_listener = {
+    .logical_position = xdg_output_logical_position,
+    .logical_size = xdg_output_logical_size,
+    .done = xdg_output_done,
+    .name = xdg_output_name,
+    .description = xdg_output_description,
+};
+
+static void output_attach_xdg(struct output *o)
+{
+    if (!g.xdg_output_manager || o->xdg)
+        return;
+    o->xdg = zxdg_output_manager_v1_get_xdg_output(g.xdg_output_manager, o->wl);
+    zxdg_output_v1_add_listener(o->xdg, &xdg_output_listener, o);
+}
+
+static void output_remove(int index)
+{
+    struct output *o = &g.outputs[index];
+    if (g.s.output == o)
+        g.s.output = NULL;
+    if (o->xdg)
+        zxdg_output_v1_destroy(o->xdg);
+    if (wl_output_get_version(o->wl) >= WL_OUTPUT_RELEASE_SINCE_VERSION)
+        wl_output_release(o->wl);
+    else
+        wl_output_destroy(o->wl);
+    /* keep the array dense; fix the surface's output pointer if it moved */
+    for (int i = index; i < g.output_count - 1; i++) {
+        g.outputs[i] = g.outputs[i + 1];
+        if (g.s.output == &g.outputs[i + 1])
+            g.s.output = &g.outputs[i];
+        wl_output_set_user_data(g.outputs[i].wl, &g.outputs[i]);
+        if (g.outputs[i].xdg)
+            zxdg_output_v1_set_user_data(g.outputs[i].xdg, &g.outputs[i]);
+    }
+    g.output_count--;
+    memset(&g.outputs[g.output_count], 0, sizeof g.outputs[0]);
+    push_event(MEW_EV_OUTPUTS_CHANGED, 0, 0, 0, 0, 0);
+}
+
+/* ------------------------------------------------------------------ seat: pointer */
+
+static void apply_cursor(void)
+{
+    if (!g.pointer || !g.pointer_inside)
+        return;
+    if (g.s.cursor_shape <= 0) {
+        wl_pointer_set_cursor(g.pointer, g.pointer_serial, NULL, 0, 0);
+        return;
+    }
+    if (g.cursor_shape_device)
+        wp_cursor_shape_device_v1_set_shape(g.cursor_shape_device, g.pointer_serial, (uint32_t)g.s.cursor_shape);
+}
+
+static void pointer_enter(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surface,
+                          wl_fixed_t sx, wl_fixed_t sy)
+{
+    (void)data; (void)p;
+    if (!surface || surface != g.s.wl)
+        return;
+    g.pointer_serial = serial;
+    g.pointer_inside = 1;
+    apply_cursor();
+    push_event(MEW_EV_POINTER_ENTER, 0, 0, (float)wl_fixed_to_double(sx), (float)wl_fixed_to_double(sy), 0);
+}
+
+static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surface)
+{
+    (void)data; (void)p; (void)serial; (void)surface;
+    if (!g.pointer_inside)
+        return;
+    g.pointer_inside = 0;
+    push_event(MEW_EV_POINTER_LEAVE, 0, 0, 0, 0, 0);
+}
+
+static void pointer_motion(void *data, struct wl_pointer *p, uint32_t time, wl_fixed_t sx, wl_fixed_t sy)
+{
+    (void)data; (void)p;
+    push_event(MEW_EV_POINTER_MOTION, 0, 0, (float)wl_fixed_to_double(sx), (float)wl_fixed_to_double(sy), time);
+}
+
+static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, uint32_t time, uint32_t button,
+                           uint32_t state)
+{
+    (void)data; (void)p; (void)serial;
+    int code;
+    switch (button) {
+    case BTN_LEFT: code = 0; break;
+    case BTN_RIGHT: code = 1; break;
+    case BTN_MIDDLE: code = 2; break;
+    case BTN_SIDE: code = 3; break;
+    case BTN_EXTRA: code = 4; break;
+    default: return;
+    }
+    push_event(MEW_EV_POINTER_BUTTON, code, state == WL_POINTER_BUTTON_STATE_PRESSED, 0, 0, time);
+}
+
+static void flush_axis(void)
+{
+    for (int a = 0; a < 2; a++) {
+        if (!g.pending_axis_set[a] && !g.pending_v120[a])
+            continue;
+        /* state: wheel steps in 1/120 units when the device has them (0 for touchpads) */
+        push_event(MEW_EV_POINTER_AXIS, a, g.pending_v120[a], (float)g.pending_axis[a], 0, g.pending_axis_time);
+        g.pending_axis[a] = 0;
+        g.pending_axis_set[a] = 0;
+        g.pending_v120[a] = 0;
+    }
+}
+
+static void pointer_axis(void *data, struct wl_pointer *p, uint32_t time, uint32_t axis, wl_fixed_t value)
+{
+    (void)data;
+    int a = axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? 1 : 0;
+    g.pending_axis[a] += wl_fixed_to_double(value);
+    g.pending_axis_set[a] = 1;
+    g.pending_axis_time = time;
+    /* before version 5 there are no frame events to group axis events */
+    if (wl_pointer_get_version(p) < WL_POINTER_FRAME_SINCE_VERSION)
+        flush_axis();
+}
+
+static void pointer_frame(void *data, struct wl_pointer *p)
+{
+    (void)data; (void)p;
+    flush_axis();
+}
+static void pointer_axis_source(void *data, struct wl_pointer *p, uint32_t source) { (void)data; (void)p; (void)source; }
+static void pointer_axis_stop(void *data, struct wl_pointer *p, uint32_t time, uint32_t axis) { (void)data; (void)p; (void)time; (void)axis; }
+static void pointer_axis_discrete(void *data, struct wl_pointer *p, uint32_t axis, int32_t discrete)
+{
+    (void)data; (void)p;
+    g.pending_v120[axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? 1 : 0] += discrete * 120;
+}
+
+static void pointer_axis_value120(void *data, struct wl_pointer *p, uint32_t axis, int32_t value120)
+{
+    (void)data; (void)p;
+    g.pending_v120[axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? 1 : 0] += value120;
+}
+
+static void pointer_axis_relative_direction(void *data, struct wl_pointer *p, uint32_t axis, uint32_t direction)
+{
+    (void)data; (void)p; (void)axis; (void)direction;
+}
+
+static const struct wl_pointer_listener pointer_listener = {
+    .enter = pointer_enter,
+    .leave = pointer_leave,
+    .motion = pointer_motion,
+    .button = pointer_button,
+    .axis = pointer_axis,
+    .frame = pointer_frame,
+    .axis_source = pointer_axis_source,
+    .axis_stop = pointer_axis_stop,
+    .axis_discrete = pointer_axis_discrete,
+    .axis_value120 = pointer_axis_value120,
+    .axis_relative_direction = pointer_axis_relative_direction,
+};
+
+/* ------------------------------------------------------------------ seat: keyboard */
+
+static int current_mods(void)
+{
+    if (!g.xkb_state)
+        return 0;
+    int m = 0;
+    if (xkb_state_mod_name_is_active(g.xkb_state, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0) m |= MEW_MOD_SHIFT;
+    if (xkb_state_mod_name_is_active(g.xkb_state, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0) m |= MEW_MOD_CTRL;
+    if (xkb_state_mod_name_is_active(g.xkb_state, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0) m |= MEW_MOD_ALT;
+    if (xkb_state_mod_name_is_active(g.xkb_state, XKB_MOD_NAME_LOGO, XKB_STATE_MODS_EFFECTIVE) > 0) m |= MEW_MOD_SUPER;
+    if (xkb_state_mod_name_is_active(g.xkb_state, XKB_MOD_NAME_CAPS, XKB_STATE_MODS_EFFECTIVE) > 0) m |= MEW_MOD_CAPS;
+    return m;
+}
+
+static void push_text_for_key(uint32_t key, uint32_t time)
+{
+    if (!g.xkb_state)
+        return;
+    uint32_t cp = xkb_state_key_get_utf32(g.xkb_state, key + 8);
+    if (cp >= 0x20 && cp != 0x7f)
+        push_event(MEW_EV_TEXT, (int)cp, 0, 0, 0, time);
+}
+
+static void keyboard_keymap(void *data, struct wl_keyboard *k, uint32_t format, int32_t fd, uint32_t size)
+{
+    (void)data; (void)k;
+    if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || !g.xkb_ctx) {
+        close(fd);
+        return;
+    }
+    char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (map == MAP_FAILED)
+        return;
+    struct xkb_keymap *keymap = xkb_keymap_new_from_buffer(g.xkb_ctx, map, strnlen(map, size), XKB_KEYMAP_FORMAT_TEXT_V1,
+                                                           XKB_KEYMAP_COMPILE_NO_FLAGS);
+    munmap(map, size);
+    if (!keymap)
+        return;
+    struct xkb_state *state = xkb_state_new(keymap);
+    if (!state) {
+        xkb_keymap_unref(keymap);
+        return;
+    }
+    if (g.xkb_state)
+        xkb_state_unref(g.xkb_state);
+    if (g.keymap)
+        xkb_keymap_unref(g.keymap);
+    g.keymap = keymap;
+    g.xkb_state = state;
+}
+
+static void keyboard_enter(void *data, struct wl_keyboard *k, uint32_t serial, struct wl_surface *surface,
+                           struct wl_array *keys)
+{
+    (void)data; (void)k; (void)serial; (void)surface; (void)keys;
+    g.keyboard_focus = 1;
+    push_event(MEW_EV_KEYBOARD_ENTER, 0, 0, 0, 0, 0);
+}
+
+static void keyboard_leave(void *data, struct wl_keyboard *k, uint32_t serial, struct wl_surface *surface)
+{
+    (void)data; (void)k; (void)serial; (void)surface;
+    g.keyboard_focus = 0;
+    g.repeat_key = 0;
+    push_event(MEW_EV_KEYBOARD_LEAVE, 0, 0, 0, 0, 0);
+}
+
+static void keyboard_key(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key,
+                         uint32_t state)
+{
+    (void)data; (void)k; (void)serial;
+    int pressed = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+    push_event(MEW_EV_KEY, (int)key, pressed, 0, 0, time);
+    if (pressed) {
+        push_text_for_key(key, time);
+        if (g.keymap && g.repeat_rate > 0 && xkb_keymap_key_repeats(g.keymap, key + 8)) {
+            g.repeat_key = key;
+            g.repeat_next_ms = now_ms() + (uint64_t)g.repeat_delay;
+        }
+    } else if (key == g.repeat_key) {
+        g.repeat_key = 0;
+    }
+}
+
+static void keyboard_modifiers(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t depressed,
+                               uint32_t latched, uint32_t locked, uint32_t group)
+{
+    (void)data; (void)k; (void)serial;
+    if (!g.xkb_state)
+        return;
+    xkb_state_update_mask(g.xkb_state, depressed, latched, locked, 0, 0, group);
+    push_event(MEW_EV_MODIFIERS, 0, current_mods(), 0, 0, 0);
+}
+
+static void keyboard_repeat_info(void *data, struct wl_keyboard *k, int32_t rate, int32_t delay)
+{
+    (void)data; (void)k;
+    g.repeat_rate = rate;
+    g.repeat_delay = delay;
+}
+
+static const struct wl_keyboard_listener keyboard_listener = {
+    .keymap = keyboard_keymap,
+    .enter = keyboard_enter,
+    .leave = keyboard_leave,
+    .key = keyboard_key,
+    .modifiers = keyboard_modifiers,
+    .repeat_info = keyboard_repeat_info,
+};
+
+static void key_repeat_tick(void)
+{
+    if (!g.repeat_key || g.repeat_rate <= 0 || !g.keyboard_focus)
+        return;
+    uint64_t now = now_ms();
+    uint64_t interval = 1000u / (uint64_t)g.repeat_rate;
+    if (interval == 0)
+        interval = 1;
+    int guard = 0;
+    while (now >= g.repeat_next_ms && guard++ < 8) {
+        push_event(MEW_EV_KEY, (int)g.repeat_key, 2, 0, 0, (uint32_t)now);
+        push_text_for_key(g.repeat_key, (uint32_t)now);
+        g.repeat_next_ms += interval;
+    }
+    if (now >= g.repeat_next_ms)
+        g.repeat_next_ms = now + interval;
+}
+
+/* ------------------------------------------------------------------ seat */
+
+static void seat_capabilities(void *data, struct wl_seat *seat, uint32_t caps)
+{
+    (void)data;
+    if ((caps & WL_SEAT_CAPABILITY_POINTER) && !g.pointer) {
+        g.pointer = wl_seat_get_pointer(seat);
+        wl_pointer_add_listener(g.pointer, &pointer_listener, NULL);
+        if (g.cursor_shape_manager)
+            g.cursor_shape_device = wp_cursor_shape_manager_v1_get_pointer(g.cursor_shape_manager, g.pointer);
+    } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && g.pointer) {
+        if (g.cursor_shape_device) {
+            wp_cursor_shape_device_v1_destroy(g.cursor_shape_device);
+            g.cursor_shape_device = NULL;
+        }
+        wl_pointer_release(g.pointer);
+        g.pointer = NULL;
+        g.pointer_inside = 0;
+    }
+    if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !g.keyboard) {
+        g.keyboard = wl_seat_get_keyboard(seat);
+        wl_keyboard_add_listener(g.keyboard, &keyboard_listener, NULL);
+    } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && g.keyboard) {
+        wl_keyboard_release(g.keyboard);
+        g.keyboard = NULL;
+        g.keyboard_focus = 0;
+        g.repeat_key = 0;
+    }
+}
+
+static void seat_name(void *data, struct wl_seat *seat, const char *name)
+{
+    (void)data; (void)seat; (void)name;
+}
+
+static const struct wl_seat_listener seat_listener = {
+    .capabilities = seat_capabilities,
+    .name = seat_name,
+};
+
+/* ------------------------------------------------------------------ registry */
+
+static void shm_format(void *data, struct wl_shm *shm, uint32_t format)
+{
+    (void)data; (void)shm;
+    if (format == WL_SHM_FORMAT_ABGR8888)
+        g.has_abgr8888 = 1;
+}
+
+static const struct wl_shm_listener shm_listener = {
+    .format = shm_format,
+};
+
+static uint32_t min_u32(uint32_t a, uint32_t b) { return a < b ? a : b; }
+
+static void registry_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t version)
+{
+    (void)data;
+    if (strcmp(iface, wl_compositor_interface.name) == 0) {
+        g.compositor = wl_registry_bind(reg, name, &wl_compositor_interface, min_u32(version, 4));
+    } else if (strcmp(iface, wl_shm_interface.name) == 0) {
+        g.shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
+        wl_shm_add_listener(g.shm, &shm_listener, NULL);
+    } else if (strcmp(iface, wl_seat_interface.name) == 0 && !g.seat) {
+        g.seat = wl_registry_bind(reg, name, &wl_seat_interface, min_u32(version, 9));
+        wl_seat_add_listener(g.seat, &seat_listener, NULL);
+    } else if (strcmp(iface, wl_output_interface.name) == 0) {
+        if (g.output_count >= MAX_OUTPUTS)
+            return;
+        struct output *o = &g.outputs[g.output_count++];
+        memset(o, 0, sizeof *o);
+        o->global_name = name;
+        o->scale = 1;
+        o->wl = wl_registry_bind(reg, name, &wl_output_interface, min_u32(version, 4));
+        wl_output_add_listener(o->wl, &output_listener, o);
+        output_attach_xdg(o);
+    } else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0) {
+        g.layer_shell_version = min_u32(version, 4);
+        g.layer_shell = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, g.layer_shell_version);
+    } else if (strcmp(iface, zwlr_screencopy_manager_v1_interface.name) == 0) {
+        g.screencopy_version = min_u32(version, 3);
+        g.screencopy = wl_registry_bind(reg, name, &zwlr_screencopy_manager_v1_interface, g.screencopy_version);
+    } else if (strcmp(iface, zxdg_output_manager_v1_interface.name) == 0) {
+        g.xdg_output_manager = wl_registry_bind(reg, name, &zxdg_output_manager_v1_interface, min_u32(version, 3));
+        for (int i = 0; i < g.output_count; i++)
+            output_attach_xdg(&g.outputs[i]);
+    } else if (strcmp(iface, wp_cursor_shape_manager_v1_interface.name) == 0) {
+        g.cursor_shape_manager = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
+        if (g.pointer && !g.cursor_shape_device)
+            g.cursor_shape_device = wp_cursor_shape_manager_v1_get_pointer(g.cursor_shape_manager, g.pointer);
+    }
+}
+
+static void registry_global_remove(void *data, struct wl_registry *reg, uint32_t name)
+{
+    (void)data; (void)reg;
+    for (int i = 0; i < g.output_count; i++) {
+        if (g.outputs[i].global_name == name) {
+            output_remove(i);
+            return;
+        }
+    }
+}
+
+static const struct wl_registry_listener registry_listener = {
+    .global = registry_global,
+    .global_remove = registry_global_remove,
+};
+
+/* ------------------------------------------------------------------ layer surface */
+
+static void surface_teardown(void);
+
+static void layer_configure(void *data, struct zwlr_layer_surface_v1 *layer, uint32_t serial, uint32_t w, uint32_t h)
+{
+    (void)data;
+    zwlr_layer_surface_v1_ack_configure(layer, serial);
+    g.s.conf_w = w ? (int)w : g.s.width;
+    g.s.conf_h = h ? (int)h : g.s.height;
+    g.s.configured = 1;
+    g.s.size_pending = 0;
+    push_event(MEW_EV_SURFACE_CONFIGURED, 0, 0, (float)g.s.conf_w, (float)g.s.conf_h, 0);
+}
+
+static void layer_closed(void *data, struct zwlr_layer_surface_v1 *layer)
+{
+    (void)data; (void)layer;
+    /* the compositor gave up on the surface (e.g. its output went away); rebuild lazily */
+    surface_teardown();
+    g.s.closed = 1;
+    push_event(MEW_EV_SURFACE_CLOSED, 0, 0, 0, 0, 0);
+}
+
+static const struct zwlr_layer_surface_v1_listener layer_listener = {
+    .configure = layer_configure,
+    .closed = layer_closed,
+};
+
+static void set_empty_input_region(void)
+{
+    struct wl_region *r = wl_compositor_create_region(g.compositor);
+    wl_surface_set_input_region(g.s.wl, r);
+    wl_region_destroy(r);
+    g.s.sent_mode = -1;
+    g.s.region_rects = 0;
+}
+
+static void apply_margins(void)
+{
+    if (!g.s.layer || !g.s.output)
+        return;
+    int ox, oy, ow, oh;
+    output_logical(g.s.output, &ox, &oy, &ow, &oh);
+    zwlr_layer_surface_v1_set_margin(g.s.layer, g.s.y - oy, 0, 0, g.s.x - ox);
+}
+
+static uint32_t keyboard_mode_supported(int mode)
+{
+    if (mode == MEW_KEYBOARD_ON_DEMAND && g.layer_shell_version < 4)
+        return ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE;
+    return (uint32_t)mode;
+}
+
+static void surface_teardown(void)
+{
+    if (g.s.frame_cb) {
+        wl_callback_destroy(g.s.frame_cb);
+        g.s.frame_cb = NULL;
+    }
+    if (g.s.layer) {
+        zwlr_layer_surface_v1_destroy(g.s.layer);
+        g.s.layer = NULL;
+    }
+    if (g.s.wl) {
+        wl_surface_destroy(g.s.wl);
+        g.s.wl = NULL;
+    }
+    if (g.pointer_inside) {
+        g.pointer_inside = 0;
+        push_event(MEW_EV_POINTER_LEAVE, 0, 0, 0, 0, 0);
+    }
+    g.s.output = NULL;
+    g.s.queued = NULL;
+    g.s.configured = 0;
+    g.s.size_pending = 0;
+    g.s.mapped = 0;
+    g.s.sent_mode = -1;
+}
+
+static int surface_build(void)
+{
+    struct output *o = output_at(g.s.x + g.s.width / 2, g.s.y + g.s.height / 2);
+    if (!o) {
+        set_error("no output to put the surface on");
+        return -1;
+    }
+    g.s.output = o;
+    g.s.wl = wl_compositor_create_surface(g.compositor);
+    g.s.layer = zwlr_layer_shell_v1_get_layer_surface(g.layer_shell, g.s.wl, o->wl, (uint32_t)g.s.layer_kind, g.ns);
+    zwlr_layer_surface_v1_add_listener(g.s.layer, &layer_listener, NULL);
+    zwlr_layer_surface_v1_set_size(g.s.layer, (uint32_t)g.s.width, (uint32_t)g.s.height);
+    zwlr_layer_surface_v1_set_anchor(g.s.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+    /* -1: do not get pushed around by panels; margins are relative to the output's full area */
+    zwlr_layer_surface_v1_set_exclusive_zone(g.s.layer, -1);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(g.s.layer, keyboard_mode_supported(g.s.keyboard));
+    apply_margins();
+    set_empty_input_region();
+    wl_surface_commit(g.s.wl);
+    g.s.closed = 0;
+    g.s.configured = 0;
+    g.s.size_pending = 0;
+    g.s.mapped = 0;
+    return 0;
+}
+
+static void present(struct shm_buffer *b);
+
+static void frame_done(void *data, struct wl_callback *cb, uint32_t time)
+{
+    (void)data; (void)time;
+    wl_callback_destroy(cb);
+    if (g.s.frame_cb == cb)
+        g.s.frame_cb = NULL;
+    if (!g.s.frame_cb && g.s.queued)
+        present(g.s.queued);
+}
+
+static const struct wl_callback_listener frame_listener = {
+    .done = frame_done,
+};
+
+/* ------------------------------------------------------------------ input region */
+
+static int ensure_mask(int mw, int mh)
+{
+    size_t need = (size_t)mw * (size_t)mh;
+    if (need > g.s.mask_cap) {
+        uint8_t *m = realloc(g.s.mask, need);
+        if (!m)
+            return -1;
+        g.s.mask = m;
+        uint8_t *s = realloc(g.s.sent_mask, need);
+        if (!s)
+            return -1;
+        g.s.sent_mask = s;
+        g.s.mask_cap = need;
+        g.s.sent_mode = -1;
+    }
+    return 0;
+}
+
+/* builds the cell mask from the frame's alpha; returns 1 if it differs from what was sent */
+static int build_mask(const uint8_t *rgba, int w, int h, int stride, int flip_y)
+{
+    int cell = g.s.cell > 0 ? g.s.cell : 1;
+    int mw = (w + cell - 1) / cell;
+    int mh = (h + cell - 1) / cell;
+    if (ensure_mask(mw, mh) < 0)
+        return 0;
+    g.s.mask_w = mw;
+    g.s.mask_h = mh;
+    memset(g.s.mask, 0, (size_t)mw * (size_t)mh);
+    const uint8_t threshold = (uint8_t)(g.s.threshold < 1 ? 1 : (g.s.threshold > 255 ? 255 : g.s.threshold));
+    for (int r = 0; r < h; r++) {
+        int y = flip_y ? h - 1 - r : r;
+        const uint8_t *a = rgba + (size_t)r * (size_t)stride + 3;
+        uint8_t *mrow = g.s.mask + (size_t)(y / cell) * (size_t)mw;
+        if (cell == 1) {
+            for (int x = 0; x < w; x++)
+                mrow[x] |= a[(size_t)x * 4] >= threshold;
+        } else {
+            for (int x = 0; x < w; x++)
+                if (a[(size_t)x * 4] >= threshold)
+                    mrow[x / cell] = 1;
+        }
+    }
+    if (g.s.sent_mode != MEW_INPUT_ALPHA || g.s.sent_w != mw || g.s.sent_h != mh || g.s.sent_cell != cell)
+        return 1;
+    return memcmp(g.s.mask, g.s.sent_mask, (size_t)mw * (size_t)mh) != 0;
+}
+
+/* sends the mask as a region; identical consecutive rows are merged into one band */
+static void send_mask_region(int surface_w, int surface_h)
+{
+    int cell = g.s.cell > 0 ? g.s.cell : 1;
+    int mw = g.s.mask_w, mh = g.s.mask_h;
+    struct wl_region *region = wl_compositor_create_region(g.compositor);
+    int rects = 0;
+    int band_start = 0;
+    for (int y = 1; y <= mh; y++) {
+        const uint8_t *prev = g.s.mask + (size_t)(y - 1) * (size_t)mw;
+        if (y < mh && memcmp(prev, g.s.mask + (size_t)y * (size_t)mw, (size_t)mw) == 0)
+            continue;
+        /* emit spans of rows [band_start, y) */
+        int py = band_start * cell;
+        int ph = y * cell > surface_h ? surface_h - py : (y - band_start) * cell;
+        for (int x = 0; x < mw;) {
+            if (!prev[x]) {
+                x++;
+                continue;
+            }
+            int x0 = x;
+            while (x < mw && prev[x])
+                x++;
+            int px = x0 * cell;
+            int pw = x * cell > surface_w ? surface_w - px : (x - x0) * cell;
+            if (pw > 0 && ph > 0) {
+                wl_region_add(region, px, py, pw, ph);
+                rects++;
+            }
+        }
+        band_start = y;
+    }
+    wl_surface_set_input_region(g.s.wl, region);
+    wl_region_destroy(region);
+    memcpy(g.s.sent_mask, g.s.mask, (size_t)mw * (size_t)mh);
+    g.s.sent_w = mw;
+    g.s.sent_h = mh;
+    g.s.sent_cell = cell;
+    g.s.sent_mode = MEW_INPUT_ALPHA;
+    g.s.region_rects = rects;
+    g.s.region_ms = now_ms();
+}
+
+static void send_simple_region(int mode)
+{
+    if (g.s.sent_mode == mode)
+        return;
+    if (mode == MEW_INPUT_FULL) {
+        /* a NULL region means the whole surface */
+        wl_surface_set_input_region(g.s.wl, NULL);
+        g.s.region_rects = 1;
+    } else {
+        struct wl_region *r = wl_compositor_create_region(g.compositor);
+        wl_surface_set_input_region(g.s.wl, r);
+        wl_region_destroy(r);
+        g.s.region_rects = 0;
+    }
+    g.s.sent_mode = mode;
+    g.s.region_ms = now_ms();
+}
+
+/* ------------------------------------------------------------------ public: lifecycle */
+
+MEW_API const char *mew_last_error(void)
+{
+    return g.error;
+}
+
+MEW_API int mew_init(const char *layer_namespace)
+{
+    if (g.display)
+        return 0;
+    memset(&g, 0, sizeof g);
+    snprintf(g.ns, sizeof g.ns, "%s", layer_namespace && *layer_namespace ? layer_namespace : "mateengine");
+    g.s.sent_mode = -1;
+    g.s.threshold = 8;
+    g.s.cell = 2;
+    g.s.cursor_shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+    g.s.visible = 1;
+    g.next_capture_id = 1;
+    g.repeat_rate = 25;
+    g.repeat_delay = 600;
+
+    g.display = wl_display_connect(NULL);
+    if (!g.display) {
+        set_error("wl_display_connect failed (WAYLAND_DISPLAY=%s)", getenv("WAYLAND_DISPLAY") ? getenv("WAYLAND_DISPLAY") : "");
+        return MEW_ERR_NO_DISPLAY;
+    }
+    g.xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    g.registry = wl_display_get_registry(g.display);
+    wl_registry_add_listener(g.registry, &registry_listener, NULL);
+    /* globals, then output/seat/shm details */
+    wl_display_roundtrip(g.display);
+    wl_display_roundtrip(g.display);
+
+    int err = 0;
+    if (!g.compositor) {
+        set_error("compositor does not offer wl_compositor");
+        err = MEW_ERR_NO_COMPOSITOR;
+    } else if (!g.shm) {
+        set_error("compositor does not offer wl_shm");
+        err = MEW_ERR_NO_SHM;
+    } else if (!g.layer_shell) {
+        set_error("compositor does not offer zwlr_layer_shell_v1");
+        err = MEW_ERR_NO_LAYER_SHELL;
+    } else if (g.output_count == 0) {
+        set_error("compositor has no outputs");
+        err = MEW_ERR_NO_OUTPUT;
+    }
+    if (err) {
+        mew_shutdown();
+        return err;
+    }
+    return 0;
+}
+
+static void capture_free(struct capture *c)
+{
+    if (c->frame)
+        zwlr_screencopy_frame_v1_destroy(c->frame);
+    shm_buffer_free(&c->buf);
+    memset(c, 0, sizeof *c);
+}
+
+MEW_API void mew_shutdown(void)
+{
+    if (!g.display)
+        return;
+    surface_teardown();
+    for (int i = 0; i < BUFFER_COUNT; i++)
+        shm_buffer_free(&g.s.buffers[i]);
+    for (int i = 0; i < MAX_CAPTURES; i++)
+        capture_free(&g.captures[i]);
+    free(g.s.mask);
+    free(g.s.sent_mask);
+    while (g.output_count > 0)
+        output_remove(g.output_count - 1);
+    if (g.cursor_shape_device)
+        wp_cursor_shape_device_v1_destroy(g.cursor_shape_device);
+    if (g.cursor_shape_manager)
+        wp_cursor_shape_manager_v1_destroy(g.cursor_shape_manager);
+    if (g.pointer)
+        wl_pointer_release(g.pointer);
+    if (g.keyboard)
+        wl_keyboard_release(g.keyboard);
+    if (g.seat)
+        wl_seat_destroy(g.seat);
+    if (g.xkb_state)
+        xkb_state_unref(g.xkb_state);
+    if (g.keymap)
+        xkb_keymap_unref(g.keymap);
+    if (g.xkb_ctx)
+        xkb_context_unref(g.xkb_ctx);
+    if (g.screencopy)
+        zwlr_screencopy_manager_v1_destroy(g.screencopy);
+    if (g.xdg_output_manager)
+        zxdg_output_manager_v1_destroy(g.xdg_output_manager);
+    if (g.layer_shell) {
+        if (g.layer_shell_version >= 3)
+            zwlr_layer_shell_v1_destroy(g.layer_shell);
+        else
+            wl_proxy_destroy((struct wl_proxy *)g.layer_shell);
+    }
+    if (g.shm)
+        wl_shm_destroy(g.shm);
+    if (g.compositor)
+        wl_compositor_destroy(g.compositor);
+    if (g.registry)
+        wl_registry_destroy(g.registry);
+    wl_display_flush(g.display);
+    wl_display_disconnect(g.display);
+    char error[sizeof g.error];
+    memcpy(error, g.error, sizeof error);
+    memset(&g, 0, sizeof g);
+    memcpy(g.error, error, sizeof error);
+}
+
+static void check_display_error(void)
+{
+    int err = wl_display_get_error(g.display);
+    if (!err)
+        return;
+    const struct wl_interface *iface = NULL;
+    uint32_t id = 0;
+    uint32_t code = wl_display_get_protocol_error(g.display, &iface, &id);
+    if (err == EPROTO)
+        set_error("protocol error %u on %s@%u", code, iface ? iface->name : "?", id);
+    else
+        set_error("display error: %s", strerror(err));
+}
+
+MEW_API int mew_dispatch(void)
+{
+    if (!g.display)
+        return -1;
+    while (wl_display_prepare_read(g.display) != 0) {
+        if (wl_display_dispatch_pending(g.display) < 0) {
+            check_display_error();
+            return -1;
+        }
+    }
+    if (wl_display_flush(g.display) < 0 && errno != EAGAIN) {
+        wl_display_cancel_read(g.display);
+        check_display_error();
+        return -1;
+    }
+    struct pollfd pfd = { .fd = wl_display_get_fd(g.display), .events = POLLIN };
+    if (poll(&pfd, 1, 0) > 0) {
+        if (wl_display_read_events(g.display) < 0) {
+            check_display_error();
+            return -1;
+        }
+    } else {
+        wl_display_cancel_read(g.display);
+    }
+    if (wl_display_dispatch_pending(g.display) < 0) {
+        check_display_error();
+        return -1;
+    }
+    key_repeat_tick();
+
+    /* the compositor may skip frame callbacks (e.g. output asleep); don't stall forever */
+    if (g.s.frame_cb && now_ms() - g.s.frame_cb_ms > FRAME_CALLBACK_TIMEOUT_MS) {
+        wl_callback_destroy(g.s.frame_cb);
+        g.s.frame_cb = NULL;
+        if (g.s.queued)
+            present(g.s.queued);
+    }
+    /* rebuild a surface the compositor closed, or show a hidden one again */
+    if (g.s.exists && g.s.visible && !g.s.wl)
+        surface_build();
+
+    wl_display_flush(g.display);
+    return 0;
+}
+
+MEW_API int mew_get_outputs(mew_output_info *outputs, int max)
+{
+    int n = 0;
+    for (int i = 0; i < g.output_count && n < max; i++) {
+        mew_output_info *info = &outputs[n++];
+        output_logical(&g.outputs[i], &info->x, &info->y, &info->width, &info->height);
+        info->scale = g.outputs[i].scale;
+        info->refresh_mhz = g.outputs[i].refresh;
+        snprintf(info->name, sizeof info->name, "%s", g.outputs[i].name);
+    }
+    return n;
+}
+
+MEW_API int mew_has_screencopy(void) { return g.screencopy != NULL; }
+MEW_API int mew_has_cursor_shape(void) { return g.cursor_shape_manager != NULL; }
+
+MEW_API int mew_poll_events(mew_event *events, int max)
+{
+    int n = 0;
+    while (g.ev_count > 0 && n < max) {
+        events[n++] = g.events[g.ev_head];
+        g.ev_head = (g.ev_head + 1) % EVENT_CAP;
+        g.ev_count--;
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------------ public: surface */
+
+MEW_API int mew_surface_create(int layer, int x, int y, int width, int height)
+{
+    if (!g.display || !g.layer_shell)
+        return -1;
+    if (g.s.exists)
+        mew_surface_destroy();
+    if (width <= 0 || height <= 0) {
+        set_error("invalid surface size %dx%d", width, height);
+        return -1;
+    }
+    g.s.exists = 1;
+    g.s.layer_kind = layer < 0 ? 0 : (layer > 3 ? 3 : layer);
+    g.s.x = x;
+    g.s.y = y;
+    g.s.width = width;
+    g.s.height = height;
+    g.s.visible = 1;
+    if (surface_build() < 0) {
+        g.s.exists = 0;
+        return -1;
+    }
+    wl_display_flush(g.display);
+    return 0;
+}
+
+MEW_API void mew_surface_destroy(void)
+{
+    if (!g.s.exists)
+        return;
+    surface_teardown();
+    g.s.exists = 0;
+    if (g.display)
+        wl_display_flush(g.display);
+}
+
+MEW_API int mew_surface_exists(void) { return g.s.exists; }
+
+MEW_API void mew_surface_set_position(int x, int y)
+{
+    if (!g.s.exists || (g.s.x == x && g.s.y == y))
+        return;
+    g.s.x = x;
+    g.s.y = y;
+    if (!g.s.wl)
+        return;
+    struct output *o = output_at(x + g.s.width / 2, y + g.s.height / 2);
+    if (o && o != g.s.output) {
+        /* a layer surface lives on one output: move it by recreating it on the new one */
+        surface_teardown();
+        surface_build();
+    } else {
+        apply_margins();
+        wl_surface_commit(g.s.wl);
+    }
+    wl_display_flush(g.display);
+}
+
+MEW_API void mew_surface_get_position(int *x, int *y)
+{
+    *x = g.s.x;
+    *y = g.s.y;
+}
+
+MEW_API void mew_surface_get_size(int *width, int *height)
+{
+    *width = g.s.width;
+    *height = g.s.height;
+}
+
+MEW_API void mew_surface_set_layer(int layer)
+{
+    layer = layer < 0 ? 0 : (layer > 3 ? 3 : layer);
+    if (g.s.layer_kind == layer)
+        return;
+    g.s.layer_kind = layer;
+    if (!g.s.layer)
+        return;
+    if (g.layer_shell_version >= 2) {
+        zwlr_layer_surface_v1_set_layer(g.s.layer, (uint32_t)layer);
+        wl_surface_commit(g.s.wl);
+    } else {
+        surface_teardown();
+        surface_build();
+    }
+    wl_display_flush(g.display);
+}
+
+MEW_API int mew_surface_get_layer(void) { return g.s.layer_kind; }
+
+MEW_API void mew_surface_set_keyboard(int mode)
+{
+    if (mode < 0 || mode > 2 || g.s.keyboard == mode)
+        return;
+    g.s.keyboard = mode;
+    if (!g.s.layer)
+        return;
+    zwlr_layer_surface_v1_set_keyboard_interactivity(g.s.layer, keyboard_mode_supported(mode));
+    wl_surface_commit(g.s.wl);
+    wl_display_flush(g.display);
+}
+
+MEW_API void mew_surface_set_visible(int visible)
+{
+    visible = visible != 0;
+    if (g.s.visible == visible)
+        return;
+    g.s.visible = visible;
+    if (!g.s.exists)
+        return;
+    if (!visible)
+        surface_teardown();
+    else if (!g.s.wl)
+        surface_build();
+    wl_display_flush(g.display);
+}
+
+MEW_API void mew_surface_set_input_mode(int mode)
+{
+    if (mode < 0 || mode > 2)
+        return;
+    g.s.input_mode = mode;
+    if (mode != MEW_INPUT_ALPHA && g.s.wl && g.s.configured) {
+        send_simple_region(mode);
+        wl_surface_commit(g.s.wl);
+        wl_display_flush(g.display);
+    }
+}
+
+MEW_API void mew_surface_set_alpha_threshold(int threshold) { g.s.threshold = threshold; }
+
+MEW_API void mew_surface_set_input_cell(int cell) { g.s.cell = cell < 1 ? 1 : (cell > 64 ? 64 : cell); }
+
+MEW_API void mew_surface_set_cursor(int shape)
+{
+    if (g.s.cursor_shape == shape)
+        return;
+    g.s.cursor_shape = shape;
+    apply_cursor();
+    if (g.display)
+        wl_display_flush(g.display);
+}
+
+MEW_API int mew_surface_get_output(char *name, int len)
+{
+    if (len <= 0)
+        return 0;
+    name[0] = 0;
+    if (!g.s.output)
+        return 0;
+    snprintf(name, (size_t)len, "%s", g.s.output->name);
+    return 1;
+}
+
+static struct shm_buffer *free_buffer(int width, int height)
+{
+    uint32_t format = g.has_abgr8888 ? WL_SHM_FORMAT_ABGR8888 : WL_SHM_FORMAT_ARGB8888;
+    for (int pass = 0; pass < 2; pass++) {
+    for (int i = 0; i < BUFFER_COUNT; i++) {
+        struct shm_buffer *b = &g.s.buffers[i];
+        /* first pass: overwrite a frame that is still waiting; second: any idle buffer */
+        if (b->busy || (pass == 0 && b != g.s.queued))
+            continue;
+        if (!b->wl || b->width != width || b->height != height || b->format != format) {
+            if (shm_buffer_alloc(b, width, height, width * 4, format) < 0)
+                return NULL;
+        }
+        return b;
+    }
+    }
+    return NULL;
+}
+
+static void copy_pixels(struct shm_buffer *b, const uint8_t *src, int width, int height, int stride, int flip_y)
+{
+    size_t row_bytes = (size_t)width * 4;
+    for (int r = 0; r < height; r++) {
+        const uint8_t *s = src + (size_t)r * (size_t)stride;
+        uint8_t *d = (uint8_t *)b->data + (size_t)(flip_y ? height - 1 - r : r) * (size_t)b->stride;
+        if (b->format == WL_SHM_FORMAT_ABGR8888) {
+            /* ABGR8888 is R, G, B, A in memory: same as Unity's RGBA32 */
+            memcpy(d, s, row_bytes);
+        } else {
+            /* ARGB8888 is B, G, R, A in memory */
+            for (int x = 0; x < width; x++) {
+                d[x * 4 + 0] = s[x * 4 + 2];
+                d[x * 4 + 1] = s[x * 4 + 1];
+                d[x * 4 + 2] = s[x * 4 + 0];
+                d[x * 4 + 3] = s[x * 4 + 3];
+            }
+        }
+    }
+}
+
+MEW_API int mew_surface_submit(const void *rgba, int width, int height, int stride, int flip_y)
+{
+    if (!g.display || !g.s.exists || !rgba || width <= 0 || height <= 0)
+        return 0;
+    if (stride < width * 4)
+        stride = width * 4;
+    if (!g.s.visible)
+        return 0;
+    if (!g.s.wl && surface_build() < 0)
+        return 0;
+    if (width != g.s.width || height != g.s.height) {
+        /* resize: request the new size and wait for the configure before attaching */
+        g.s.width = width;
+        g.s.height = height;
+        zwlr_layer_surface_v1_set_size(g.s.layer, (uint32_t)width, (uint32_t)height);
+        g.s.size_pending = 1;
+        wl_surface_commit(g.s.wl);
+        wl_display_flush(g.display);
+        return 0;
+    }
+    if (!g.s.configured || g.s.size_pending)
+        return 0;
+
+    struct shm_buffer *b = free_buffer(width, height);
+    if (!b)
+        return 0;
+    copy_pixels(b, rgba, width, height, stride, flip_y);
+    if (g.s.input_mode == MEW_INPUT_ALPHA && build_mask(rgba, width, height, stride, flip_y))
+        g.s.mask_dirty = 1;
+
+    g.s.queued = b;
+    /* the compositor has not shown the last frame yet: keep this one for the frame callback */
+    if (!g.s.frame_cb)
+        present(b);
+    wl_display_flush(g.display);
+    return 1;
+}
+
+static void present(struct shm_buffer *b)
+{
+    if (!g.s.wl || !g.s.configured || b->busy)
+        return;
+    if (g.s.input_mode == MEW_INPUT_ALPHA) {
+        if (g.s.mask_dirty &&
+            (g.s.sent_mode != MEW_INPUT_ALPHA || now_ms() - g.s.region_ms >= REGION_MIN_INTERVAL_MS)) {
+            send_mask_region(b->width, b->height);
+            g.s.mask_dirty = 0;
+        }
+    } else {
+        send_simple_region(g.s.input_mode);
+    }
+    wl_surface_attach(g.s.wl, b->wl, 0, 0);
+    wl_surface_damage_buffer(g.s.wl, 0, 0, b->width, b->height);
+    g.s.frame_cb = wl_surface_frame(g.s.wl);
+    g.s.frame_cb_ms = now_ms();
+    wl_callback_add_listener(g.s.frame_cb, &frame_listener, NULL);
+    wl_surface_commit(g.s.wl);
+    b->busy = 1;
+    g.s.queued = NULL;
+    g.s.mapped = 1;
+}
+
+MEW_API int mew_surface_hit_test(int x, int y)
+{
+    if (!g.s.wl || !g.s.mapped || x < 0 || y < 0 || x >= g.s.width || y >= g.s.height)
+        return 0;
+    switch (g.s.sent_mode) {
+    case MEW_INPUT_FULL:
+        return 1;
+    case MEW_INPUT_ALPHA: {
+        int cell = g.s.sent_cell > 0 ? g.s.sent_cell : 1;
+        int cx = x / cell, cy = y / cell;
+        if (cx >= g.s.sent_w || cy >= g.s.sent_h)
+            return 0;
+        return g.s.sent_mask[(size_t)cy * (size_t)g.s.sent_w + (size_t)cx] != 0;
+    }
+    default:
+        return 0;
+    }
+}
+
+MEW_API int mew_surface_region_rects(void) { return g.s.region_rects; }
+
+/* ------------------------------------------------------------------ screencopy */
+
+static int average_pixels(struct capture *c)
+{
+    struct shm_buffer *b = &c->buf;
+    double r = 0, gr = 0, bl = 0;
+    long count = 0;
+    const int step = 2; /* every other pixel in each direction is plenty for an average */
+    for (int y = 0; y < b->height; y += step) {
+        const uint8_t *row = (const uint8_t *)b->data + (size_t)y * (size_t)b->stride;
+        for (int x = 0; x < b->width; x += step) {
+            uint32_t px;
+            double pr, pg, pb;
+            switch (b->format) {
+            case WL_SHM_FORMAT_ARGB8888:
+            case WL_SHM_FORMAT_XRGB8888:
+                memcpy(&px, row + (size_t)x * 4, 4);
+                pr = ((px >> 16) & 0xff) / 255.0; pg = ((px >> 8) & 0xff) / 255.0; pb = (px & 0xff) / 255.0;
+                break;
+            case WL_SHM_FORMAT_ABGR8888:
+            case WL_SHM_FORMAT_XBGR8888:
+                memcpy(&px, row + (size_t)x * 4, 4);
+                pr = (px & 0xff) / 255.0; pg = ((px >> 8) & 0xff) / 255.0; pb = ((px >> 16) & 0xff) / 255.0;
+                break;
+            case WL_SHM_FORMAT_XRGB2101010:
+            case WL_SHM_FORMAT_ARGB2101010:
+                memcpy(&px, row + (size_t)x * 4, 4);
+                pr = ((px >> 20) & 0x3ff) / 1023.0; pg = ((px >> 10) & 0x3ff) / 1023.0; pb = (px & 0x3ff) / 1023.0;
+                break;
+            case WL_SHM_FORMAT_XBGR2101010:
+            case WL_SHM_FORMAT_ABGR2101010:
+                memcpy(&px, row + (size_t)x * 4, 4);
+                pr = (px & 0x3ff) / 1023.0; pg = ((px >> 10) & 0x3ff) / 1023.0; pb = ((px >> 20) & 0x3ff) / 1023.0;
+                break;
+            case WL_SHM_FORMAT_BGR888: /* R, G, B in memory */
+                pr = row[x * 3] / 255.0; pg = row[x * 3 + 1] / 255.0; pb = row[x * 3 + 2] / 255.0;
+                break;
+            case WL_SHM_FORMAT_RGB888: /* B, G, R in memory */
+                pr = row[x * 3 + 2] / 255.0; pg = row[x * 3 + 1] / 255.0; pb = row[x * 3] / 255.0;
+                break;
+            default:
+                return -1;
+            }
+            r += pr;
+            gr += pg;
+            bl += pb;
+            count++;
+        }
+    }
+    if (count == 0)
+        return -1;
+    c->rgb[0] = (float)(r / count);
+    c->rgb[1] = (float)(gr / count);
+    c->rgb[2] = (float)(bl / count);
+    return 0;
+}
+
+static void capture_finish(struct capture *c, int ok)
+{
+    c->state = ok ? 1 : -1;
+    if (c->frame) {
+        zwlr_screencopy_frame_v1_destroy(c->frame);
+        c->frame = NULL;
+    }
+    shm_buffer_free(&c->buf);
+}
+
+static void sc_buffer(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t format, uint32_t w, uint32_t h,
+                      uint32_t stride)
+{
+    struct capture *c = data;
+    if (c->buf.wl || c->state != 0)
+        return;
+    if (shm_buffer_alloc(&c->buf, (int)w, (int)h, (int)stride, format) < 0) {
+        capture_finish(c, 0);
+        return;
+    }
+    c->buffer_ready = 1;
+    /* before version 3 there is no buffer_done: copy right away */
+    if (g.screencopy_version < 3)
+        zwlr_screencopy_frame_v1_copy(frame, c->buf.wl);
+}
+
+static void sc_flags(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t flags)
+{
+    (void)data; (void)frame; (void)flags; /* orientation does not matter for an average */
+}
+
+static void sc_ready(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t a, uint32_t b, uint32_t ns)
+{
+    (void)frame; (void)a; (void)b; (void)ns;
+    struct capture *c = data;
+    capture_finish(c, average_pixels(c) == 0);
+}
+
+static void sc_failed(void *data, struct zwlr_screencopy_frame_v1 *frame)
+{
+    (void)frame;
+    capture_finish(data, 0);
+}
+
+static void sc_damage(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+{
+    (void)data; (void)frame; (void)x; (void)y; (void)w; (void)h;
+}
+
+static void sc_linux_dmabuf(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t format, uint32_t w, uint32_t h)
+{
+    (void)data; (void)frame; (void)format; (void)w; (void)h;
+}
+
+static void sc_buffer_done(void *data, struct zwlr_screencopy_frame_v1 *frame)
+{
+    struct capture *c = data;
+    if (c->state != 0)
+        return;
+    if (!c->buffer_ready) {
+        capture_finish(c, 0); /* only dmabuf offered */
+        return;
+    }
+    zwlr_screencopy_frame_v1_copy(frame, c->buf.wl);
+}
+
+static const struct zwlr_screencopy_frame_v1_listener screencopy_listener = {
+    .buffer = sc_buffer,
+    .flags = sc_flags,
+    .ready = sc_ready,
+    .failed = sc_failed,
+    .damage = sc_damage,
+    .linux_dmabuf = sc_linux_dmabuf,
+    .buffer_done = sc_buffer_done,
+};
+
+MEW_API int mew_screencopy_request(int x, int y, int width, int height)
+{
+    if (!g.display || !g.screencopy || width <= 0 || height <= 0)
+        return 0;
+    struct output *o = output_at(x + width / 2, y + height / 2);
+    if (!o)
+        return 0;
+    int ox, oy, ow, oh;
+    output_logical(o, &ox, &oy, &ow, &oh);
+    /* clamp to the output */
+    int x0 = x - ox, y0 = y - oy, x1 = x0 + width, y1 = y0 + height;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > ow) x1 = ow;
+    if (y1 > oh) y1 = oh;
+    if (x1 <= x0 || y1 <= y0)
+        return 0;
+
+    struct capture *c = NULL;
+    for (int i = 0; i < MAX_CAPTURES; i++) {
+        if (g.captures[i].id == 0) {
+            c = &g.captures[i];
+            break;
+        }
+    }
+    if (!c) {
+        /* recycle the oldest finished slot */
+        for (int i = 0; i < MAX_CAPTURES; i++) {
+            if (g.captures[i].state != 0) {
+                c = &g.captures[i];
+                capture_free(c);
+                break;
+            }
+        }
+    }
+    if (!c)
+        return 0;
+    memset(c, 0, sizeof *c);
+    c->id = g.next_capture_id++;
+    if (g.next_capture_id <= 0)
+        g.next_capture_id = 1;
+    c->frame = zwlr_screencopy_manager_v1_capture_output_region(g.screencopy, 0, o->wl, x0, y0, x1 - x0, y1 - y0);
+    zwlr_screencopy_frame_v1_add_listener(c->frame, &screencopy_listener, c);
+    wl_display_flush(g.display);
+    return c->id;
+}
+
+MEW_API int mew_screencopy_poll(int id, float *rgb)
+{
+    for (int i = 0; i < MAX_CAPTURES; i++) {
+        struct capture *c = &g.captures[i];
+        if (c->id != id)
+            continue;
+        if (c->state == 0)
+            return 0;
+        int result = c->state;
+        if (result == 1 && rgb) {
+            rgb[0] = c->rgb[0];
+            rgb[1] = c->rgb[1];
+            rgb[2] = c->rgb[2];
+        }
+        capture_free(c); /* results are handed out once */
+        return result;
+    }
+    return -1;
+}

@@ -1,0 +1,146 @@
+/*
+ * MEWayland - native Wayland presenter for Mate Engine.
+ *
+ * Opens its own connection to the compositor, owns a wlr-layer-shell surface,
+ * shows RGBA frames handed over by Unity through wl_shm, derives the input
+ * region from the frame's alpha channel and forwards pointer/keyboard input.
+ * It also offers wlr-screencopy region averages for the desktop ambient probe.
+ *
+ * Every function must be called from the same thread (Unity's main thread).
+ * Nothing blocks except mew_init(), which does the initial roundtrips.
+ */
+#ifndef MEWAYLAND_H
+#define MEWAYLAND_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define MEW_API __attribute__((visibility("default")))
+
+/* layers, same values as zwlr_layer_shell_v1.layer */
+enum {
+    MEW_LAYER_BACKGROUND = 0,
+    MEW_LAYER_BOTTOM = 1,
+    MEW_LAYER_TOP = 2,
+    MEW_LAYER_OVERLAY = 3,
+};
+
+/* keyboard interactivity, same values as zwlr_layer_surface_v1.keyboard_interactivity */
+enum {
+    MEW_KEYBOARD_NONE = 0,
+    MEW_KEYBOARD_EXCLUSIVE = 1,
+    MEW_KEYBOARD_ON_DEMAND = 2,
+};
+
+/* how the input region is chosen */
+enum {
+    MEW_INPUT_ALPHA = 0, /* pixels with alpha >= threshold */
+    MEW_INPUT_FULL = 1,  /* the whole surface */
+    MEW_INPUT_NONE = 2,  /* click-through everywhere */
+};
+
+enum {
+    MEW_EV_POINTER_ENTER = 1,   /* x, y: surface coordinates */
+    MEW_EV_POINTER_LEAVE = 2,
+    MEW_EV_POINTER_MOTION = 3,  /* x, y */
+    MEW_EV_POINTER_BUTTON = 4,  /* code: 0 left, 1 right, 2 middle, 3 back, 4 forward; state: 1 pressed */
+    MEW_EV_POINTER_AXIS = 5,    /* code: 0 vertical, 1 horizontal; x: continuous value (positive: down/right);
+                                   state: wheel steps in 1/120 units (120 per notch), 0 for touchpads */
+    MEW_EV_KEY = 6,             /* code: evdev key code; state: 1 pressed, 2 repeat, 0 released */
+    MEW_EV_TEXT = 7,            /* code: unicode code point produced by a key press or repeat */
+    MEW_EV_MODIFIERS = 8,       /* state: MEW_MOD_* mask */
+    MEW_EV_KEYBOARD_ENTER = 9,
+    MEW_EV_KEYBOARD_LEAVE = 10,
+    MEW_EV_SURFACE_CLOSED = 11, /* the compositor closed the surface (it is recreated on the next frame) */
+    MEW_EV_OUTPUTS_CHANGED = 12,
+    MEW_EV_SURFACE_CONFIGURED = 13, /* x, y: configured size */
+};
+
+enum {
+    MEW_MOD_SHIFT = 1,
+    MEW_MOD_CTRL = 2,
+    MEW_MOD_ALT = 4,
+    MEW_MOD_SUPER = 8,
+    MEW_MOD_CAPS = 16,
+};
+
+typedef struct {
+    int type;
+    int code;
+    int state;
+    float x;
+    float y;
+    unsigned int time;
+} mew_event;
+
+typedef struct {
+    int x, y, width, height; /* logical, global layout coordinates */
+    int scale;
+    int refresh_mhz;
+    char name[64];
+} mew_output_info;
+
+/* Connects and binds globals. Returns 0, or a negative MEW_ERR_* value. */
+enum {
+    MEW_ERR_NO_DISPLAY = -1,
+    MEW_ERR_NO_COMPOSITOR = -2,
+    MEW_ERR_NO_SHM = -3,
+    MEW_ERR_NO_LAYER_SHELL = -4,
+    MEW_ERR_NO_OUTPUT = -5,
+};
+MEW_API int mew_init(const char *layer_namespace);
+MEW_API void mew_shutdown(void);
+/* Reads and dispatches pending events without blocking. Returns 0, or -1 if the connection is gone. */
+MEW_API int mew_dispatch(void);
+MEW_API const char *mew_last_error(void);
+
+MEW_API int mew_get_outputs(mew_output_info *outputs, int max);
+MEW_API int mew_has_screencopy(void);
+MEW_API int mew_has_cursor_shape(void);
+
+/* Creates the layer surface at (x, y) in global layout coordinates. Returns 0 on success. */
+MEW_API int mew_surface_create(int layer, int x, int y, int width, int height);
+MEW_API void mew_surface_destroy(void);
+MEW_API int mew_surface_exists(void);
+/* Moves the surface; switches output when its center crosses onto another one. */
+MEW_API void mew_surface_set_position(int x, int y);
+MEW_API void mew_surface_get_position(int *x, int *y);
+MEW_API void mew_surface_get_size(int *width, int *height);
+MEW_API void mew_surface_set_layer(int layer);
+MEW_API int mew_surface_get_layer(void);
+MEW_API void mew_surface_set_keyboard(int mode);
+/* Hidden surfaces are unmapped; they keep their state and come back on the next frame after showing. */
+MEW_API void mew_surface_set_visible(int visible);
+MEW_API void mew_surface_set_input_mode(int mode);
+MEW_API void mew_surface_set_alpha_threshold(int threshold);
+/* Input region granularity in pixels (1 = exact). */
+MEW_API void mew_surface_set_input_cell(int cell);
+/* wp_cursor_shape_device_v1 shape; 0 hides the cursor. */
+MEW_API void mew_surface_set_cursor(int shape);
+/* Name of the output the surface is on, or "" when there is none. */
+MEW_API int mew_surface_get_output(char *name, int len);
+/*
+ * Hands over a frame: tightly packed or strided RGBA8 rows, top row first unless flip_y.
+ * Returns 1 when accepted (shown now, or on the next frame callback), 0 when dropped
+ * (hidden, not configured yet, resizing or no free buffer).
+ */
+MEW_API int mew_surface_submit(const void *rgba, int width, int height, int stride, int flip_y);
+/* Whether (x, y) in surface coordinates is inside the current input region. */
+MEW_API int mew_surface_hit_test(int x, int y);
+/* Number of rectangles in the last input region that was sent. */
+MEW_API int mew_surface_region_rects(void);
+
+MEW_API int mew_poll_events(mew_event *events, int max);
+
+/* Starts an asynchronous capture of a region (global layout coordinates, one output).
+ * Returns an id > 0, or <= 0 if screencopy is unavailable or the region is not on an output. */
+MEW_API int mew_screencopy_request(int x, int y, int width, int height);
+/* 1: done and rgb[0..2] filled with the average colour (0..1); 0: pending; -1: failed or unknown id. */
+MEW_API int mew_screencopy_poll(int id, float *rgb);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
