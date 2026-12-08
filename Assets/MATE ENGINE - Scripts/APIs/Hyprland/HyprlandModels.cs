@@ -33,6 +33,8 @@ namespace APIs.Hyprland
         public int y;
         public Vector2Int position => new Vector2Int(x, y);
         public HyprlandWorkspace activeWorkspace;
+        // the special workspace shown on top of this monitor (id 0 when none)
+        public HyprlandWorkspace specialWorkspace;
         public bool disabled;
     }
 

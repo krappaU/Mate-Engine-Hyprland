@@ -900,6 +900,13 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     public void RaiseWindow(IntPtr window = default)
     {
+        if (_display == IntPtr.Zero)
+        {
+            // native Wayland: the layer surface is always on its layer; bring it to the workspace being looked at
+            if (_windowManagerImplementation is HyprlandManager hyprland)
+                hyprland.BringAvatarToCurrentWorkspace();
+            return;
+        }
         if (window == IntPtr.Zero) window = _unityWindow;
         if (_display != IntPtr.Zero && window != IntPtr.Zero)
         {

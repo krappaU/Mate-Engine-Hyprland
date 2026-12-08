@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Collections.Concurrent;
 using Random = System.Random;
 using static APIs.Hyprland.HyprlandUtils;
+using APIs.Wayland;
 
 namespace APIs.Hyprland
 {
@@ -39,12 +40,29 @@ namespace APIs.Hyprland
             get => _IsDragging;
             set
             {
+                var ended = _IsDragging && !value;
                 _IsDragging = value;
+                // dropped somewhere: it now belongs to the workspace shown there (unless it sits on something)
+                if (ended && LayerMode && _SnappedWindow == null && _Monitors != null)
+                    _AvatarHome = AvatarMonitorWorkspace() ?? _AvatarHome;
                 //ShowError(value.ToString());
             }
         }
 
         HyprlandClient _Window = null;
+
+        // --- native Wayland ---
+        // Unity's own toplevel is kept floating in this hidden special workspace (it only renders, at the avatar
+        // window size); what the user sees and clicks is the layer surface of WaylandLayerHost.
+        const string _HiddenWorkspace = "special:mateengine";
+        static bool LayerMode => WaylandLayerHost.Active;
+        readonly int _OwnPid = Process.GetCurrentProcess().Id;
+        // workspace the avatar belongs to: it is only shown while this workspace is visible. Follows the window it
+        // sits on; otherwise the workspace it was dropped on. null: every workspace (sitting on a pinned window or a bar)
+        volatile HyprlandWorkspace _AvatarHome;
+        bool _AvatarHomeInitialized;
+        volatile bool _PresenterStopped;
+        bool _UnityWindowRestored;
 
         HyprlandEventReader _HyprlandEventReader;
         HyprlandDispatcher _HyprlandDispatcher;
@@ -62,6 +80,8 @@ namespace APIs.Hyprland
             _HyprlandDispatcher.Initialize();
 
             ShowError($"LUA Config: {_HyprlandDispatcher.LUAConfigMode}");
+
+            WaylandLayerHost.Stopped += () => _PresenterStopped = true;
 
             _HyprlandEventReader = new HyprlandEventReader();
             _HyprlandEventReader.HyprlandEvent += HyprlandEvent;
@@ -97,6 +117,7 @@ namespace APIs.Hyprland
                             // workspacev2>>WORKSPACEID,WORKSPACENAME
                             if (hyprlandEventArgs.Parameters.Length > 0 && int.TryParse(hyprlandEventArgs.Parameters[0], out var wsId))
                                 _CurrentWorkspace = wsId;
+                            await RefreshAvatarVisibilityAsync();
                             break;
                         }
                     case HyprlandEventNames.FocusMonitor:
@@ -104,6 +125,13 @@ namespace APIs.Hyprland
                             // switching monitor also switches the workspace, but there wont be an workspace event
                             var ws = await _HyprlandDispatcher.GetActiveWorkspace();
                             _CurrentWorkspace = ws.id;
+                            await RefreshAvatarVisibilityAsync();
+                            break;
+                        }
+                    case HyprlandEventNames.ActivateSpecialWorkspaceV2:
+                        {
+                            // a special workspace was shown or hidden on a monitor
+                            await RefreshAvatarVisibilityAsync();
                             break;
                         }
                     case HyprlandEventNames.MoveWindowToWorkspaceV2:
@@ -114,13 +142,29 @@ namespace APIs.Hyprland
                                 break;
 
                             var movedWindow = AddressToIntPtr(p[0]);
+                            var targetName = p.Length > 2 ? string.Join(",", p, 2, p.Length - 2) : null;
+
+                            if (LayerMode)
+                            {
+                                if (_Window != null && movedWindow == _Window.addressIntPtr && targetName != _HiddenWorkspace)
+                                {
+                                    // something (a keybind, a window rule) brought Unity's window out: it must stay hidden
+                                    await HideUnityWindowAsync();
+                                }
+                                else if (movedWindow == _SnappedWindow)
+                                {
+                                    // the avatar follows the window it sits on
+                                    _AvatarHome = new HyprlandWorkspace { id = targetWorkspace, name = targetName };
+                                    await RefreshAvatarVisibilityAsync();
+                                }
+                                break;
+                            }
 
                             // check if the snapped window move to a different window and move the avatar window to the same workspace
                             if (movedWindow == _SnappedWindow && _Window != null && _Window.workspace.id != targetWorkspace)
                             {
                                 // special/named workspaces can't be addressed by id; use the name ("special:foo", "name:bar")
-                                // the name itself may contain commas, so re-join the remaining parameters
-                                var targetName = p.Length > 2 ? string.Join(",", p, 2, p.Length - 2) : null;
+                                // the name itself may contain commas, so the remaining parameters were re-joined
                                 if (targetWorkspace > 0 || string.IsNullOrEmpty(targetName))
                                     await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, targetWorkspace, true);
                                 else
@@ -143,7 +187,9 @@ namespace APIs.Hyprland
                     case HyprlandEventNames.PinState:
                         {
                             var ptr = AddressToIntPtr(hyprlandEventArgs.Parameters[0]);
-                            if (ptr == _SnappedWindow)
+                            if (ptr == _SnappedWindow && LayerMode)
+                                SetSnappedWindowLayer(ptr);
+                            else if (ptr == _SnappedWindow)
                                 await SetPinStateAsync();
                             // ShowError(hyprlandEventArgs.EventName);
                             break;
@@ -152,6 +198,7 @@ namespace APIs.Hyprland
                     case HyprlandEventNames.MonitorRemoved:
                         {
                             _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
+                            await RefreshAvatarVisibilityAsync(false);
                             // ShowError(hyprlandEventArgs.EventName);
                             break;
                         }
@@ -219,6 +266,120 @@ namespace APIs.Hyprland
             }
             if (size != Vector2Int.zero)
                 SetWindowSize(size);
+
+            if (LayerMode)
+            {
+                await _HyprlandDispatcher.SetPropAsync(_Window.address, "no_anim", true);
+                await _HyprlandDispatcher.SetPropAsync(_Window.address, "no_shadow", true);
+                await HideUnityWindowAsync();
+                await PlaceLayerOnFocusedMonitorAsync();
+            }
+        }
+
+        /// <summary>Moves Unity's own toplevel into the hidden special workspace.</summary>
+        async Task HideUnityWindowAsync()
+        {
+            if (_Window == null)
+                return;
+            await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, _HiddenWorkspace, true);
+        }
+
+        /// <summary>Starts the avatar centered on the monitor under the cursor, on that monitor's workspace.</summary>
+        async Task PlaceLayerOnFocusedMonitorAsync()
+        {
+            if (WaylandLayerHost.Instance is not { } host)
+                return;
+            var cursor = await _HyprlandDispatcher.GetCursorPositionAsync();
+            var monitor = _Monitors?.FirstOrDefault(m => new RectInt(m.position, m.size).Contains(cursor)) ?? _Monitors?.FirstOrDefault();
+            if (monitor == null)
+                return;
+            host.SetInitialMonitor(new RectInt(monitor.position, monitor.size));
+            if (!_AvatarHomeInitialized)
+            {
+                _AvatarHomeInitialized = true;
+                _AvatarHome = monitor.activeWorkspace;
+            }
+            await RefreshAvatarVisibilityAsync(false);
+        }
+
+        /// <summary>The presenter stopped: show Unity's own window again so the avatar doesn't vanish.</summary>
+        async Task RestoreUnityWindowAsync()
+        {
+            _UnityWindowRestored = true;
+            var ws = await _HyprlandDispatcher.GetActiveWorkspace();
+            await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, ws.id, true);
+        }
+
+        /// <summary>Layer surfaces are on every workspace: show the avatar only while its home workspace is visible.</summary>
+        async Task RefreshAvatarVisibilityAsync(bool refreshMonitors = true)
+        {
+            if (!LayerMode || WaylandLayerHost.Instance is not { } host)
+                return;
+            if (refreshMonitors)
+                _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
+            var home = _AvatarHome;
+            var visible = home == null || _Monitors == null ||
+                          _Monitors.Any(m => m.activeWorkspace?.id == home.id || (m.specialWorkspace != null && m.specialWorkspace.id != 0 && m.specialWorkspace.id == home.id));
+            host.SetVisible(visible);
+        }
+
+        /// <summary>Active workspace of the monitor the layer surface is on.</summary>
+        HyprlandWorkspace AvatarMonitorWorkspace()
+        {
+            var monitor = AvatarMonitor();
+            return monitor?.activeWorkspace;
+        }
+
+        HyprlandMonitor AvatarMonitor()
+        {
+            if (_Monitors == null || WaylandLayerHost.Instance is not { } host)
+                return null;
+            var name = host.OutputName;
+            var monitor = string.IsNullOrEmpty(name) ? null : _Monitors.FirstOrDefault(m => m.name == name);
+            if (monitor != null)
+                return monitor;
+            var r = host.Rect;
+            var center = new Vector2Int(r.x + r.width / 2, r.y + r.height / 2);
+            return _Monitors.FirstOrDefault(m => new RectInt(m.position, m.size).Contains(center)) ?? _Monitors.FirstOrDefault();
+        }
+
+        /// <summary>The avatar as a client: Unity's window, or in layer mode the layer surface's geometry.</summary>
+        HyprlandClient Avatar
+        {
+            get
+            {
+                if (!LayerMode || _Window == null || WaylandLayerHost.Instance is not { } host)
+                    return _Window;
+                var r = host.Rect;
+                var monitor = AvatarMonitor();
+                return new HyprlandClient
+                {
+                    address = _Window.address,
+                    at = new[] { r.x, r.y },
+                    size = new[] { r.width, r.height },
+                    initialClass = _Window.initialClass,
+                    title = _Window.title,
+                    pid = _OwnPid,
+                    floating = true,
+                    pinned = _AvatarHome == null,
+                    hidden = !host.Visible,
+                    fullscreen = 0,
+                    monitor = monitor?.id ?? _Window.monitor,
+                    workspace = _AvatarHome ?? monitor?.activeWorkspace ?? _Window.workspace,
+                    focusHistoryID = _Window.focusHistoryID,
+                };
+            }
+        }
+
+        /// <summary>Brings the avatar to the workspace shown on its monitor (tray "raise window").</summary>
+        public async void BringAvatarToCurrentWorkspace()
+        {
+            if (!LayerMode)
+                return;
+            _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
+            if (_SnappedWindow == null)
+                _AvatarHome = AvatarMonitorWorkspace();
+            await RefreshAvatarVisibilityAsync(false);
         }
 
         void TriggerImidiateUpdates()
@@ -249,13 +410,17 @@ namespace APIs.Hyprland
                     }
                     else
                     {
+                        if (_PresenterStopped && !_UnityWindowRestored)
+                            await RestoreUnityWindowAsync();
                         // update tracking variables
                         if (c % 50 == 0 || _ImidiateStopWatch.IsRunning || _MouseOverWindow)
                             _LastCursorPosition = await _HyprlandDispatcher.GetCursorPositionAsync();
                         if (c == 250 || _ImidiateStopWatch.IsRunning || _MouseOverWindow)
                         {
                             await UpdateWindowsAsync();
-                            await UpdateFocusableAsync();
+                            // with the layer surface the input region comes from the frame's alpha
+                            if (!LayerMode)
+                                await UpdateFocusableAsync();
                             c = 0;
                         }
                     }
@@ -289,6 +454,9 @@ namespace APIs.Hyprland
                         foreach (var layer in layers)
                         {
                             if(layer.posVector.y == 0)
+                                continue;
+                            // the avatar's own layer surface
+                            if (layer.pid == _OwnPid)
                                 continue;
                             _Layers[layer.addressIntPtr] = new HyprlandClient
                             {
@@ -382,7 +550,8 @@ namespace APIs.Hyprland
                 return;
             
             // hyprland does not immidiatly update the monitor and workspace of the avatar window
-            if(_Monitors?.Any() == true)
+            // (in layer mode the window is hidden and the layer surface tells where the avatar is)
+            if(!LayerMode && _Monitors?.Any() == true)
             {
                 var centerX = _Window.atVector.x + (_Window.sizeVector.x / 2);
                 var centerY = _Window.atVector.y + (_Window.sizeVector.y / 2);
@@ -413,8 +582,11 @@ namespace APIs.Hyprland
             if(lastWindowSize != null && _Window.sizeVector != lastWindowSize)
                 SetWindowSize(lastWindowSize.Value);
 
-            if(lastWindowPos != null && _Window.atVector != lastWindowPos)
+            if(!LayerMode && lastWindowPos != null && _Window.atVector != lastWindowPos)
                 SetWindowPosition(lastWindowPos.Value);
+
+            if (LayerMode && _Window.workspace?.name != _HiddenWorkspace)
+                await HideUnityWindowAsync();
 
             //ShowError($"Size: {_Window.sizeVector}, Postion: {_Window.atVector}");
             // sync other windows
@@ -425,7 +597,15 @@ namespace APIs.Hyprland
             foreach (var client in clients.clients)
             {
                 // workspace changed of the snapped window before the event caught it
-                if(client.addressIntPtr == _SnappedWindow && client.workspace.id != _Window.workspace.id)
+                if (LayerMode)
+                {
+                    if (client.addressIntPtr == _SnappedWindow && _AvatarHome != null && client.workspace.id != _AvatarHome.id && !client.pinned)
+                    {
+                        _AvatarHome = client.workspace;
+                        await RefreshAvatarVisibilityAsync(false);
+                    }
+                }
+                else if(client.addressIntPtr == _SnappedWindow && client.workspace.id != _Window.workspace.id)
                 {
                     await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, client.workspace.id, true);
                     _Window.workspace = client.workspace;
@@ -502,6 +682,9 @@ namespace APIs.Hyprland
 
         public Vector2Int GetMousePosition()
         {
+            // main thread: while the pointer is over the layer surface (or dragging it) its events are exact
+            if (LayerMode && LayerInput.HasGlobalPosition)
+                return LayerInput.GlobalPosition;
             //ShowError(_LastCursorPosition);
             return _LastCursorPosition;
         }
@@ -520,6 +703,11 @@ namespace APIs.Hyprland
 
         public async void SetWindowPosition(Vector2Int position)
         {
+            if (LayerMode)
+            {
+                WaylandLayerHost.Instance?.SetPosition(position);
+                return;
+            }
             //ShowError(position);
             await _HyprlandDispatcher.MoveWindowPixelExactAsync(_Window.address, position);
             _Window.at = new int[] { position.x, position.y };
@@ -536,6 +724,8 @@ namespace APIs.Hyprland
 
         public Vector2Int GetWindowPosition()
         {
+            if (LayerMode && WaylandLayerHost.Instance is { } host)
+                return host.Position;
             return _Window.atVector;
         }
 
@@ -548,7 +738,11 @@ namespace APIs.Hyprland
         {
             var pid = -1;
             if (window == _XUnityWindow)
+            {
+                if (_Window == null)
+                    return _OwnPid;
                 window = _Window.addressIntPtr;
+            }
             if (_Clients.ContainsKey(window))
                 pid = _Clients[window].pid;
             // ShowError($"{IntPtrToHex(window)} {pid}");
@@ -579,9 +773,13 @@ namespace APIs.Hyprland
 
         public void SetTopmost(bool topmost)
         {
-            // hyprland does not support this
-            // this can either be done with full native wayland support window (by creating it as a layer) 
-            // or with a hyprland plugin that wraps the window (similar to hyprwinwrap)
+            // native Wayland: overlay layer = above everything, bottom layer = below all windows
+            if (LayerMode)
+            {
+                WaylandLayerHost.Instance?.SetTopmost(topmost);
+                return;
+            }
+            // an XWayland window can't be kept on top by Hyprland
         }
 
         public bool IsWindowFullscreen(IntPtr window)
@@ -604,8 +802,8 @@ namespace APIs.Hyprland
         {
             var w = FindClientByWindowId(window);
             if (w == null)
-                w = _Window;
-            return w.sizeVector;
+                w = Avatar;
+            return w?.sizeVector ?? Vector2Int.zero;
         }
 
         public Vector2Int GetTotalDisplaySize()
@@ -637,7 +835,7 @@ namespace APIs.Hyprland
             var pos = w.atVector;
             var size = w.sizeVector;
             // tiled windows returned  with reduced height to enable snapping
-            if (w != _Window && !w.floating)
+            if (w.address != _Window?.address && !w.floating)
                 size = new Vector2Int(w.sizeVector.x, 100); 
             rect = new RectInt(pos, size);
             // ShowError($"{IntPtrToHex(window)} {rect} {w.initialClass}");
@@ -648,8 +846,8 @@ namespace APIs.Hyprland
         {
             if (_Window == null)
                 return null;
-            if (window == _XUnityWindow)
-                window = _Window.addressIntPtr;
+            if (window == _XUnityWindow || window == _Window.addressIntPtr)
+                return Avatar;
             if (_Clients.ContainsKey(window))
                 return _Clients[window];
             if (_Layers.ContainsKey(window))
@@ -662,9 +860,10 @@ namespace APIs.Hyprland
             if (_Window == null)
                 return null;
             var windows = new Dictionary<IntPtr, HyprlandClient>();
+            var workspace = Avatar.workspace;
             foreach (var client in _Clients.ToList())
             {
-                if (client.Value.workspace.id == _Window.workspace.id || client.Value.pinned)
+                if (client.Value.workspace.id == workspace?.id || client.Value.pinned)
                     windows.Add(client.Key, client.Value);
             }
             return windows;
@@ -680,7 +879,8 @@ namespace APIs.Hyprland
                 // remove the avatar window
                 windowsOnWorkspace.Remove(_Window.addressIntPtr);
                 // add surfaces in selected layers
-                stacking.AddRange(_Layers.Where(a => a.Value.monitor == _Window.monitor).Select(a => a.Key));
+                var monitor = Avatar.monitor;
+                stacking.AddRange(_Layers.Where(a => a.Value.monitor == monitor).Select(a => a.Key));
             }
             // add the tiled windows
             stacking.AddRange(windowsOnWorkspace.Where(a => !a.Value.floating).Select(a => a.Key));
@@ -692,6 +892,8 @@ namespace APIs.Hyprland
 
         public List<(IntPtr Id, RectInt Rect)> GetAllMonitors()
         {
+            if (_Monitors == null)
+                return new List<(IntPtr Id, RectInt Rect)>();
             var monitors = _Monitors.Select(a => (new IntPtr(a.id), new RectInt(a.position, a.size))).ToList();
             // ShowError(string.Join(";", monitors.Select(a => $"{a.Item1}:({a.Item2})")));
             return monitors;
@@ -730,6 +932,11 @@ namespace APIs.Hyprland
 
         public async void SetSnapedWindow(IntPtr window)
         {
+            if (LayerMode)
+            {
+                SetSnappedWindowLayer(window);
+                return;
+            }
             // set the snapped window and sync the pin state
             if (window != IntPtr.Zero)
             {
@@ -742,6 +949,33 @@ namespace APIs.Hyprland
                 await RestorePinStateAsync();
             }
             //ShowError($"SnappedWindow: {IntPtrToHex(window)}");
+        }
+
+        async void SetSnappedWindowLayer(IntPtr window)
+        {
+            try
+            {
+                if (window != IntPtr.Zero)
+                {
+                    _SnappedWindow = window;
+                    // sitting on a pinned window or a bar: shown everywhere; on a window: shown with its workspace
+                    if (_Layers.ContainsKey(window))
+                        _AvatarHome = null;
+                    else if (_Clients.TryGetValue(window, out var client))
+                        _AvatarHome = client.pinned ? null : client.workspace;
+                }
+                else
+                {
+                    _SnappedWindow = null;
+                    // stays where it was dropped
+                    _AvatarHome = AvatarMonitorWorkspace();
+                }
+                await RefreshAvatarVisibilityAsync(false);
+            }
+            catch (Exception ex)
+            {
+                ShowError(ex.ToString());
+            }
         }
 
         async Task RestorePinStateAsync()
