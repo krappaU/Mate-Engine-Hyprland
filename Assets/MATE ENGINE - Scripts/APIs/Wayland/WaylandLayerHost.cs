@@ -1,0 +1,579 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Threading;
+using TMPro;
+using Unity.Collections.LowLevel.Unsafe;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
+
+namespace APIs.Wayland
+{
+    /// <summary>
+    /// Shows the app through a wlr-layer-shell surface instead of Unity's own window when running as a native
+    /// Wayland client. Every frame Unity's back buffer is copied into a render texture, read back asynchronously and
+    /// handed to libMEWayland, which presents it and derives the input region from its alpha. Pointer and keyboard
+    /// input of that surface is fed to <see cref="LayerInput"/> (and through it to uGUI and <see cref="MEInput"/>).
+    ///
+    /// Position, layer and visibility can be set from any thread (the Hyprland integration runs on worker threads);
+    /// they are applied on the main thread.
+    /// </summary>
+    [DefaultExecutionOrder(-10000)]
+    public class WaylandLayerHost : MonoBehaviour
+    {
+        public static WaylandLayerHost Instance { get; private set; }
+
+        /// <summary>The presenter is running: Unity's own window should stay hidden.</summary>
+        public static bool Active => _active;
+        static volatile bool _active;
+
+        /// <summary>Raised on the main thread when the presenter stops (the compositor went away or the plugin failed).</summary>
+        public static event Action Stopped;
+
+        const string Namespace = "mateengine";
+        const int MaxReadbacksInFlight = 3;
+        const float InitialPlacementTimeout = 3f;
+
+        int _mainThread;
+        bool _surfaceCreated;
+        bool _flip;
+        RenderTexture _captureTexture;
+        int _readbacksInFlight;
+        float _minFrameInterval;
+        float _lastCapture;
+        readonly MEWayland.Event[] _events = new MEWayland.Event[256];
+
+        LayerBaseInput _baseInput;
+        FieldInfo _eventSystemFocus;
+        float _nextModuleScan;
+
+        // desired state, written from any thread
+        readonly object _lock = new();
+        Vector2Int _position;
+        bool _positionKnown;
+        bool _positionDirty;
+        int _layer = MEWayland.LayerOverlay;
+        bool _layerDirty;
+        bool _visible = true;
+        bool _visibleDirty;
+        Vector2Int _size;
+        float _waitForPlacementUntil;
+
+        // main-thread state
+        int _keyboardMode = -1;
+        int _inputMode = -1;
+        int _cursor = -1;
+        string _outputName = string.Empty;
+        List<(string Name, RectInt Rect)> _outputs = new();
+
+        /// <summary>Starts the presenter. Returns null if it can't run (no plugin, no layer-shell, ...).</summary>
+        public static WaylandLayerHost Create()
+        {
+            if (Instance)
+                return Instance;
+            var go = new GameObject(nameof(WaylandLayerHost));
+            DontDestroyOnLoad(go);
+            var host = go.AddComponent<WaylandLayerHost>();
+            if (!_active)
+            {
+                Destroy(go);
+                return null;
+            }
+            return host;
+        }
+
+        void Awake()
+        {
+            _mainThread = Thread.CurrentThread.ManagedThreadId;
+            int err;
+            try
+            {
+                err = MEWayland.mew_init(Namespace);
+            }
+            catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException)
+            {
+                Log($"libMEWayland is not available: {e.Message}");
+                return;
+            }
+            if (err != 0)
+            {
+                Log($"cannot start the layer-shell presenter ({err}): {MEWayland.LastError}");
+                return;
+            }
+
+            Instance = this;
+            _active = true;
+            LayerInput.Reset();
+            LayerInput.Active = true;
+            Application.runInBackground = true;
+
+            // GL reads back bottom-up; MATEENGINE_LAYER_FLIP=0/1 overrides it for other graphics APIs
+            var flip = Environment.GetEnvironmentVariable("MATEENGINE_LAYER_FLIP");
+            _flip = string.IsNullOrEmpty(flip) ? !SystemInfo.graphicsUVStartsAtTop : flip != "0";
+            if (int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_ALPHA_THRESHOLD"), out var threshold))
+                MEWayland.mew_surface_set_alpha_threshold(threshold);
+            if (int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_FPS"), out var fps) && fps > 0)
+                _minFrameInterval = 1f / fps;
+
+            _baseInput = gameObject.AddComponent<LayerBaseInput>();
+            _eventSystemFocus = typeof(EventSystem).GetField("m_HasFocus", BindingFlags.Instance | BindingFlags.NonPublic);
+            RefreshOutputs();
+            _waitForPlacementUntil = Time.realtimeSinceStartup + InitialPlacementTimeout;
+            Log($"layer-shell presenter started (flip {_flip}, screencopy {MEWayland.mew_has_screencopy() != 0}, " +
+                $"cursor-shape {MEWayland.mew_has_cursor_shape() != 0}, outputs {string.Join(", ", _outputs.ConvertAll(o => $"{o.Name} {o.Rect}"))})");
+            StartCoroutine(CaptureLoop());
+        }
+
+        void OnDestroy()
+        {
+            if (Instance != this)
+                return;
+            Shutdown();
+            Instance = null;
+        }
+
+        void OnApplicationQuit() => Shutdown();
+
+        void Shutdown()
+        {
+            if (!_active)
+                return;
+            _active = false;
+            LayerInput.Active = false;
+            LayerInput.Reset();
+            MEWayland.mew_surface_destroy();
+            MEWayland.mew_shutdown();
+            if (_captureTexture)
+            {
+                _captureTexture.Release();
+                Destroy(_captureTexture);
+            }
+        }
+
+        void Fail(string reason)
+        {
+            Log($"presenter stopped: {reason}");
+            Shutdown();
+            Stopped?.Invoke();
+        }
+
+        #region Public API (any thread unless noted)
+
+        public Vector2Int Position
+        {
+            get { lock (_lock) return _position; }
+        }
+
+        /// <summary>Size of the surface: the size of Unity's back buffer.</summary>
+        public Vector2Int Size
+        {
+            get { lock (_lock) return _size; }
+        }
+
+        public RectInt Rect
+        {
+            get { lock (_lock) return new RectInt(_position, _size); }
+        }
+
+        public bool Visible
+        {
+            get { lock (_lock) return _visible; }
+        }
+
+        public bool Topmost
+        {
+            get { lock (_lock) return _layer == MEWayland.LayerOverlay; }
+        }
+
+        /// <summary>Name of the output the surface is on (empty before the first frame).</summary>
+        public string OutputName => _outputName;
+
+        /// <summary>Logical rectangles of the outputs, in global layout coordinates.</summary>
+        public List<(string Name, RectInt Rect)> Outputs => _outputs;
+
+        public void SetPosition(Vector2Int position)
+        {
+            lock (_lock)
+            {
+                _position = position;
+                _positionKnown = true;
+                _positionDirty = true;
+            }
+            if (OnMainThread)
+                ApplyPending();
+        }
+
+        /// <summary>Places the surface centered on a monitor unless something already chose a position.</summary>
+        public void SetInitialMonitor(RectInt monitor)
+        {
+            lock (_lock)
+            {
+                if (_positionKnown)
+                    return;
+                var size = _size != Vector2Int.zero ? _size : new Vector2Int(Screen.width, Screen.height);
+                _position = new Vector2Int(monitor.x + (monitor.width - size.x) / 2, monitor.y + (monitor.height - size.y) / 2);
+                _positionKnown = true;
+                _positionDirty = true;
+            }
+        }
+
+        /// <summary>true: overlay layer (above windows, even fullscreen ones); false: bottom layer (below windows).</summary>
+        public void SetTopmost(bool topmost)
+        {
+            lock (_lock)
+            {
+                var layer = topmost ? MEWayland.LayerOverlay : MEWayland.LayerBottom;
+                if (layer == _layer)
+                    return;
+                _layer = layer;
+                _layerDirty = true;
+            }
+            if (OnMainThread)
+                ApplyPending();
+        }
+
+        /// <summary>Hidden surfaces are unmapped (used when the avatar's workspace is not shown).</summary>
+        public void SetVisible(bool visible)
+        {
+            lock (_lock)
+            {
+                if (visible == _visible)
+                    return;
+                _visible = visible;
+                _visibleDirty = true;
+            }
+            if (OnMainThread)
+                ApplyPending();
+        }
+
+        /// <summary>Main thread: starts averaging a screen region with wlr-screencopy. Returns an id, or 0.</summary>
+        public int RequestRegionAverage(RectInt region)
+        {
+            if (!_active || !OnMainThread || MEWayland.mew_has_screencopy() == 0)
+                return 0;
+            return Math.Max(0, MEWayland.mew_screencopy_request(region.x, region.y, region.width, region.height));
+        }
+
+        readonly float[] _rgb = new float[3];
+
+        /// <summary>Main thread: 1 done (colour set), 0 pending, -1 failed.</summary>
+        public int PollRegionAverage(int id, out Color color)
+        {
+            color = Color.black;
+            if (!_active || id <= 0)
+                return -1;
+            var result = MEWayland.mew_screencopy_poll(id, _rgb);
+            if (result == 1)
+                color = new Color(_rgb[0], _rgb[1], _rgb[2], 1f);
+            return result;
+        }
+
+        public bool HasScreencopy => _active && MEWayland.mew_has_screencopy() != 0;
+
+        /// <summary>Main thread: is the surface point (top-left origin) inside the current input region.</summary>
+        public bool HitTest(Vector2 surfacePoint) => _active && MEWayland.mew_surface_hit_test((int)surfacePoint.x, (int)surfacePoint.y) != 0;
+
+        /// <summary>Main thread: cursor shape while over the surface (wp_cursor_shape_device_v1.shape).</summary>
+        public void SetCursor(int shape)
+        {
+            if (!_active || shape == _cursor)
+                return;
+            _cursor = shape;
+            MEWayland.mew_surface_set_cursor(shape);
+        }
+
+        #endregion
+
+        bool OnMainThread => Thread.CurrentThread.ManagedThreadId == _mainThread;
+
+        void ApplyPending()
+        {
+            if (!_active || !_surfaceCreated)
+                return;
+            Vector2Int? position = null;
+            int? layer = null;
+            bool? visible = null;
+            lock (_lock)
+            {
+                if (_positionDirty)
+                {
+                    position = _position;
+                    _positionDirty = false;
+                }
+                if (_layerDirty)
+                {
+                    layer = _layer;
+                    _layerDirty = false;
+                }
+                if (_visibleDirty)
+                {
+                    visible = _visible;
+                    _visibleDirty = false;
+                }
+            }
+            if (position.HasValue)
+                MEWayland.mew_surface_set_position(position.Value.x, position.Value.y);
+            if (layer.HasValue)
+                MEWayland.mew_surface_set_layer(layer.Value);
+            if (visible.HasValue)
+                MEWayland.mew_surface_set_visible(visible.Value ? 1 : 0);
+        }
+
+        void Update()
+        {
+            if (!_active)
+                return;
+            LayerInput.BeginFrame();
+            ApplyPending();
+            if (MEWayland.mew_dispatch() < 0)
+            {
+                Fail(MEWayland.LastError);
+                return;
+            }
+            int count;
+            while ((count = MEWayland.mew_poll_events(_events, _events.Length)) > 0)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    LayerInput.OnEvent(_events[i]);
+                    if (_events[i].type == MEWayland.EvOutputsChanged)
+                        RefreshOutputs();
+                }
+            }
+            if (_surfaceCreated)
+                _outputName = MEWayland.SurfaceOutput;
+
+            HookEventSystem();
+            UpdateSurfaceModes();
+            InjectTyping();
+        }
+
+        void RefreshOutputs()
+        {
+            var infos = new MEWayland.OutputInfo[16];
+            var n = MEWayland.mew_get_outputs(infos, infos.Length);
+            var list = new List<(string, RectInt)>(n);
+            for (int i = 0; i < n; i++)
+                list.Add((infos[i].name, new RectInt(infos[i].x, infos[i].y, infos[i].width, infos[i].height)));
+            _outputs = list;
+        }
+
+        /// <summary>uGUI reads the layer surface's pointer, and never ignores it for lack of window focus.</summary>
+        void HookEventSystem()
+        {
+            if (Time.unscaledTime >= _nextModuleScan)
+            {
+                _nextModuleScan = Time.unscaledTime + 0.5f;
+                foreach (var module in FindObjectsByType<BaseInputModule>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    if (module.inputOverride != _baseInput)
+                        module.inputOverride = _baseInput;
+            }
+            // Unity's window is hidden and never focused; StandaloneInputModule drops all input without focus
+            var es = EventSystem.current;
+            if (es && !es.isFocused && _eventSystemFocus != null)
+                _eventSystemFocus.SetValue(es, true);
+        }
+
+        void UpdateSurfaceModes()
+        {
+            if (!_surfaceCreated)
+                return;
+            // keyboard only while a menu is open: then a click on the surface focuses it, typing goes to the menu
+            bool menuOpen = MenuActions.IsAnyMenuOpen();
+            var keyboard = menuOpen ? MEWayland.KeyboardOnDemand : MEWayland.KeyboardNone;
+            if (keyboard != _keyboardMode)
+            {
+                _keyboardMode = keyboard;
+                MEWayland.mew_surface_set_keyboard(keyboard);
+            }
+            // exact input region from alpha; everything clickable while the avatar fills the screen
+            bool bigScreen = AvatarBigScreenHandler.ActiveHandlers.Count > 0 && AvatarBigScreenHandler.ActiveHandlers[0] &&
+                             AvatarBigScreenHandler.ActiveHandlers[0].IsBigScreenActive;
+            var input = bigScreen ? MEWayland.InputFull : MEWayland.InputAlpha;
+            if (input != _inputMode)
+            {
+                _inputMode = input;
+                MEWayland.mew_surface_set_input_mode(input);
+            }
+        }
+
+        IEnumerator CaptureLoop()
+        {
+            var endOfFrame = new WaitForEndOfFrame();
+            while (_active)
+            {
+                yield return endOfFrame;
+                if (!_active)
+                    yield break;
+                if (_readbacksInFlight >= MaxReadbacksInFlight || !Visible)
+                    continue;
+                if (_minFrameInterval > 0 && Time.unscaledTime - _lastCapture < _minFrameInterval)
+                    continue;
+                int w = Screen.width, h = Screen.height;
+                if (w <= 0 || h <= 0)
+                    continue;
+                if (!_captureTexture || _captureTexture.width != w || _captureTexture.height != h)
+                {
+                    if (_captureTexture)
+                    {
+                        _captureTexture.Release();
+                        Destroy(_captureTexture);
+                    }
+                    // the back buffer holds sRGB-encoded values in a linear project; keep them as they are
+                    _captureTexture = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+                    {
+                        name = "WaylandLayerCapture"
+                    };
+                    _captureTexture.Create();
+                }
+                ScreenCapture.CaptureScreenshotIntoRenderTexture(_captureTexture);
+                _readbacksInFlight++;
+                _lastCapture = Time.unscaledTime;
+                AsyncGPUReadback.Request(_captureTexture, 0, TextureFormat.RGBA32, OnReadback);
+            }
+        }
+
+        unsafe void OnReadback(AsyncGPUReadbackRequest request)
+        {
+            _readbacksInFlight--;
+            if (!_active || request.hasError)
+                return;
+            int w = request.width, h = request.height;
+            lock (_lock)
+                _size = new Vector2Int(w, h);
+            if (!_surfaceCreated && !CreateSurface(w, h))
+                return;
+            var data = request.GetData<byte>();
+            MEWayland.mew_surface_submit(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(data), w, h, w * 4, _flip ? 1 : 0);
+        }
+
+        bool CreateSurface(int w, int h)
+        {
+            Vector2Int position;
+            int layer;
+            bool visible;
+            lock (_lock)
+            {
+                // give the window manager integration a moment to say which monitor to start on
+                if (!_positionKnown && Time.realtimeSinceStartup < _waitForPlacementUntil)
+                    return false;
+                if (!_positionKnown && _outputs.Count > 0)
+                {
+                    var o = _outputs[0].Rect;
+                    _position = new Vector2Int(o.x + (o.width - w) / 2, o.y + (o.height - h) / 2);
+                    _positionKnown = true;
+                }
+                position = _position;
+                layer = _layer;
+                visible = _visible;
+                _positionDirty = _layerDirty = _visibleDirty = false;
+            }
+            if (MEWayland.mew_surface_create(layer, position.x, position.y, w, h) != 0)
+            {
+                Fail($"cannot create the layer surface: {MEWayland.LastError}");
+                return false;
+            }
+            if (!visible)
+                MEWayland.mew_surface_set_visible(0);
+            if (_cursor >= 0)
+                MEWayland.mew_surface_set_cursor(_cursor);
+            _surfaceCreated = true;
+            _keyboardMode = -1;
+            _inputMode = -1;
+            UpdateSurfaceModes();
+            Log($"layer surface created at {position} ({w}x{h}) on layer {layer}");
+            return true;
+        }
+
+        #region Text input
+
+        /// <summary>
+        /// Unity's text fields read keyboard events from the (hidden) Unity window. Hand them the layer surface's
+        /// key presses instead.
+        /// </summary>
+        void InjectTyping()
+        {
+            if (LayerInput.Typed.Count == 0)
+                return;
+            var es = EventSystem.current;
+            var selected = es ? es.currentSelectedGameObject : null;
+            if (!selected)
+                return;
+            var tmp = selected.GetComponent<TMP_InputField>();
+            var legacy = tmp ? null : selected.GetComponent<InputField>();
+            if (!(tmp && tmp.isFocused) && !(legacy && legacy.isFocused))
+                return;
+
+            foreach (var (key, codePoint, mods) in LayerInput.Typed)
+            {
+                var modifiers = EventModifiers.None;
+                if ((mods & MEWayland.ModShift) != 0) modifiers |= EventModifiers.Shift;
+                if ((mods & MEWayland.ModCtrl) != 0) modifiers |= EventModifiers.Control;
+                if ((mods & MEWayland.ModAlt) != 0) modifiers |= EventModifiers.Alt;
+                if ((mods & MEWayland.ModSuper) != 0) modifiers |= EventModifiers.Command;
+                if ((mods & MEWayland.ModCaps) != 0) modifiers |= EventModifiers.CapsLock;
+
+                if (key == KeyCode.Return || key == KeyCode.KeypadEnter)
+                {
+                    bool multiLine = tmp ? tmp.lineType == TMP_InputField.LineType.MultiLineNewline
+                                         : legacy.lineType == InputField.LineType.MultiLineNewline;
+                    if (!multiLine)
+                    {
+                        if (tmp)
+                        {
+                            tmp.onSubmit?.Invoke(tmp.text);
+                            tmp.DeactivateInputField();
+                        }
+                        else
+                        {
+                            legacy.onSubmit?.Invoke(legacy.text);
+                            legacy.DeactivateInputField();
+                        }
+                        return;
+                    }
+                    Send(tmp, legacy, new Event { type = EventType.KeyDown, keyCode = key, character = '\n', modifiers = modifiers });
+                    continue;
+                }
+                if (key == KeyCode.Escape)
+                {
+                    if (tmp) tmp.DeactivateInputField();
+                    else legacy.DeactivateInputField();
+                    return;
+                }
+
+                bool commandChord = (modifiers & (EventModifiers.Control | EventModifiers.Command)) != 0;
+                if (codePoint != 0 && !commandChord)
+                {
+                    // characters outside the BMP become a surrogate pair
+                    foreach (var ch in char.ConvertFromUtf32(codePoint))
+                        Send(tmp, legacy, new Event { type = EventType.KeyDown, character = ch, modifiers = modifiers & ~EventModifiers.Shift });
+                }
+                else if (key != KeyCode.None)
+                {
+                    Send(tmp, legacy, new Event { type = EventType.KeyDown, keyCode = key, modifiers = modifiers });
+                }
+            }
+        }
+
+        static void Send(TMP_InputField tmp, InputField legacy, Event e)
+        {
+            if (tmp)
+            {
+                tmp.ProcessEvent(e);
+                tmp.ForceLabelUpdate();
+            }
+            else
+            {
+                legacy.ProcessEvent(e);
+                legacy.ForceLabelUpdate();
+            }
+        }
+
+        #endregion
+
+        static void Log(string message) => Console.WriteLine($"\u001b[36m{nameof(WaylandLayerHost)}: {message}\u001b[0m");
+    }
+}

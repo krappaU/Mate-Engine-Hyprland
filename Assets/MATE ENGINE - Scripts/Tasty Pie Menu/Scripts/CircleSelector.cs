@@ -155,7 +155,7 @@ namespace Xamin
                     _cursor.fillAmount = Mathf.Lerp(_cursor.fillAmount, _desiredFill, 0.2f);
 
                     Vector3 screenBounds = Camera.main.WorldToScreenPoint(transform.position);
-                    Vector2 vector = (Input.mousePosition - screenBounds);
+                    Vector2 vector = (MEInput.mousePosition - screenBounds);
                     if (tiltTowardsMouse)
                     {
                         float x = vector.x / screenBounds.x, y = vector.y / screenBounds.y;
@@ -176,17 +176,17 @@ namespace Xamin
                         controlType == ControlType.mouseAndTouch
                             ? Mathf.Atan2(vector.x, vector.y)
                             : controlType == ControlType.gamepad
-                                ? Mathf.Atan2(Input.GetAxis(gamepadAxisX), Input.GetAxis(gamepadAxisY))
+                                ? Mathf.Atan2(MEInput.GetAxis(gamepadAxisX), MEInput.GetAxis(gamepadAxisY))
                                 : Mathf.Atan2(CustomInputVector.x, CustomInputVector.y)
                     );
                     if (mouseRotation < 0f) mouseRotation += 360f;
                     float cursorRotation = -(mouseRotation - _cursor.fillAmount * 360f / 2f) + zRotation;
 
-                    float mouseDistanceFromCenter = Vector2.Distance(Camera.main.WorldToScreenPoint(transform.position), Input.mousePosition);
+                    float mouseDistanceFromCenter = Vector2.Distance(Camera.main.WorldToScreenPoint(transform.position), MEInput.mousePosition);
 
                     if ((selectOnlyOnHover && controlType == ControlType.mouseAndTouch && mouseDistanceFromCenter > pieThickness) ||
                         (selectOnlyOnHover && controlType == ControlType.gamepad &&
-                         (Mathf.Abs(Input.GetAxisRaw(gamepadAxisX) + Mathf.Abs(Input.GetAxisRaw(gamepadAxisY)))) != 0) ||
+                         (Mathf.Abs(MEInput.GetAxisRaw(gamepadAxisX) + Mathf.Abs(MEInput.GetAxisRaw(gamepadAxisY)))) != 0) ||
                         !selectOnlyOnHover)
                     {
                         _cursor.enabled = true;
@@ -261,7 +261,7 @@ namespace Xamin
                     }
                     if (_cursor.isActiveAndEnabled)
                         CheckForInput();
-                    else if (Input.GetButtonUp(activationButton))
+                    else if (MEInput.GetButtonUp(activationButton))
                         Close();
                 }
                 _previousUseSeparators = UseSeparators;
@@ -296,15 +296,15 @@ namespace Xamin
 
             var btn = instancedButtons[SelectedSegment];
             _cursor.rectTransform.localPosition = Vector3.Lerp(_cursor.rectTransform.localPosition,
-                Input.GetButton(activationButton) ? new Vector3(0, 0, RaiseOnSelection ? -10 : 0) : Vector3.zero, LerpAmount);
+                MEInput.GetButton(activationButton) ? new Vector3(0, 0, RaiseOnSelection ? -10 : 0) : Vector3.zero, LerpAmount);
 
-            if (Input.GetButton(activationButton))
+            if (MEInput.GetButton(activationButton))
             {
                 if (btn.unlocked)
                     SelectedSegment.transform.localScale = new Vector2(.8f, .8f);
             }
 
-            if (Input.GetButtonUp(activationButton))
+            if (MEInput.GetButtonUp(activationButton))
             {
                 if (btn.unlocked)
                 {

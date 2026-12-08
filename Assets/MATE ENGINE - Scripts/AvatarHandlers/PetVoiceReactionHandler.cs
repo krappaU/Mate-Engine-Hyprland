@@ -188,7 +188,7 @@ public class PetVoiceReactionHandler : MonoBehaviour
             nextCheck = Time.time + checkInterval;
         }
 
-        Vector2 mouse = Input.mousePosition;
+        Vector2 mouse = MEInput.mousePosition;
         bool menuBlocked = MenuActions.IsReactionBlocked();
         bool occluded = blockWhenCovered && IsOccludedByOS();
         bool anyBlocked = menuBlocked || bigScreenBlocked || occluded;

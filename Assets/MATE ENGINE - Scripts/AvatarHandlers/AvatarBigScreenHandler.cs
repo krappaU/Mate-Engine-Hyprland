@@ -96,7 +96,7 @@ public class AvatarBigScreenHandler : MonoBehaviour
     {
         foreach (var key in ToggleKeys)
         {
-            if (Input.GetKeyDown(key))
+            if (MEInput.GetKeyDown(key))
             {
                 if (!isBigScreenActive && !isFading)
                     ActivateBigScreen();

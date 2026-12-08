@@ -30,7 +30,7 @@ public class KeyBindHandler : MonoBehaviour
             {
                 foreach (KeyCode code in Enum.GetValues(typeof(KeyCode)))
                 {
-                    if (Input.GetKeyDown(code))
+                    if (MEInput.GetKeyDown(code))
                     {
                         bind.key = code;
                         bind.waitForKey = false;
@@ -39,7 +39,7 @@ public class KeyBindHandler : MonoBehaviour
                     }
                 }
             }
-            else if (Application.isPlaying && bind.target != null && bind.key != KeyCode.None && Input.GetKeyDown(bind.key))
+            else if (Application.isPlaying && bind.target != null && bind.key != KeyCode.None && MEInput.GetKeyDown(bind.key))
             {
                 bool newState = !bind.target.activeSelf;
                 bind.target.SetActive(newState);

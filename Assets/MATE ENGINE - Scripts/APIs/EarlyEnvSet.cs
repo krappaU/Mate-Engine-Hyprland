@@ -46,7 +46,10 @@ public static class EarlyEnvSet
         #if UNITY_EDITOR
         return;
         #endif
-        string[] candidates = {"libX11.so.6", "libXext.so.6", "libXrender.so.1", "libXdamage.so.1", "libXrandr.so.2", "libXcursor.so.1", "libXcomposite.so.1", "libpulse.so.0", "libgdk-3.so.0", "libgtk-3.so.0", "libayatana-appindicator3.so.1"};
+        bool nativeWayland = APIs.Wayland.NativeWayland.IsSession;
+        string[] candidates = nativeWayland
+            ? new[] {"libwayland-client.so.0", "libxkbcommon.so.0", "libpulse.so.0", "libgdk-3.so.0", "libgtk-3.so.0", "libayatana-appindicator3.so.1"}
+            : new[] {"libX11.so.6", "libXext.so.6", "libXrender.so.1", "libXdamage.so.1", "libXrandr.so.2", "libXcursor.so.1", "libXcomposite.so.1", "libpulse.so.0", "libgdk-3.so.0", "libgtk-3.so.0", "libayatana-appindicator3.so.1"};
         List<string> missing = new();
         foreach (var name in candidates)
         {
@@ -66,6 +69,18 @@ public static class EarlyEnvSet
         if (!Gtk.Application.InitCheck(string.Empty, ref argc))
         {
             throw new Exception("Gtk initialization failed.");
+        }
+        if (nativeWayland)
+        {
+            // Unity's window is a Wayland surface: no X11 window, visual or compositing manager to check.
+            // Transparency comes from SDL's EGL alpha path (launch.sh sets it up).
+            GtkX11Helper.InitWithoutParent();
+            if (missing.Count > 0)
+            {
+                ShowMissingLibraries(missing);
+                UnityEngine.Application.Quit(11);
+            }
+            return;
         }
         var display = XOpenDisplay(null);
         if (display == IntPtr.Zero)
@@ -127,33 +142,7 @@ public static class EarlyEnvSet
         }
         if (missingLibs.Count > 0)
         {
-            var dialog = new MessageDialog(GtkX11Helper.Instance.DummyParent, DialogFlags.DestroyWithParent, MessageType.Warning, ButtonsType.Ok, false, "Some required native libraries could not be loaded.");
-            dialog.SecondaryText = "This app relies on these dependencies to run.";
-            dialog.MessageType = MessageType.Warning;
-            var textView = new TextView();
-            textView.Editable = false;
-            textView.CursorVisible = false;
-            textView.AcceptsTab = false;
-            textView.WrapMode = Gtk.WrapMode.Word;
-            
-            var buffer = textView.Buffer;
-        
-            buffer.Text = missingLibs.Count == 0 ? "How do you get here?" : string.Join("\n", missingLibs);
-            
-            dialog.ContentArea.PackStart(textView, true, true, 12);
-            
-            dialog.Response += (_, _) =>
-            {
-                dialog.Hide();
-                Gtk.Application.Quit();
-            };
-            dialog.DestroyEvent += (_, _) =>
-            {
-                dialog.Hide();
-                Gtk.Application.Quit();
-            };
-            dialog.ShowAll();
-            Gtk.Application.Run();
+            ShowMissingLibraries(missingLibs);
             return false;
         }
         
@@ -173,6 +162,37 @@ public static class EarlyEnvSet
         }
 
         return true;
+    }
+
+    static void ShowMissingLibraries(List<string> missingLibs)
+    {
+        var dialog = new MessageDialog(GtkX11Helper.Instance.DummyParent, DialogFlags.DestroyWithParent, MessageType.Warning, ButtonsType.Ok, false, "Some required native libraries could not be loaded.");
+        dialog.SecondaryText = "This app relies on these dependencies to run.";
+        dialog.MessageType = MessageType.Warning;
+        var textView = new TextView();
+        textView.Editable = false;
+        textView.CursorVisible = false;
+        textView.AcceptsTab = false;
+        textView.WrapMode = Gtk.WrapMode.Word;
+        
+        var buffer = textView.Buffer;
+    
+        buffer.Text = missingLibs.Count == 0 ? "How do you get here?" : string.Join("\n", missingLibs);
+        
+        dialog.ContentArea.PackStart(textView, true, true, 12);
+        
+        dialog.Response += (_, _) =>
+        {
+            dialog.Hide();
+            Gtk.Application.Quit();
+        };
+        dialog.DestroyEvent += (_, _) =>
+        {
+            dialog.Hide();
+            Gtk.Application.Quit();
+        };
+        dialog.ShowAll();
+        Gtk.Application.Run();
     }
     
     private static bool IsArgbVisual(IntPtr display, IntPtr visual)

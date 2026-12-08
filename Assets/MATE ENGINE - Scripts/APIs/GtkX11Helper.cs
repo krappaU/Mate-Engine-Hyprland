@@ -45,6 +45,17 @@ public class GtkX11Helper
         Debug.LogError("Cannot SetParent for window.");
     }
 
+    /// <summary>Native Wayland: there is no X11 window to parent the dummy window to; dialogs just get a hidden parent.</summary>
+    public static void InitWithoutParent()
+    {
+        if (Instance != null)
+            return;
+        Instance = new GtkX11Helper();
+        Instance.DummyParent.SkipTaskbarHint = true;
+        Instance.DummyParent.SkipPagerHint = true;
+        Instance.DummyParent.Decorated = false;
+    }
+
     private static Window ForeignNewForDisplay(IntPtr x11WindowXid)
     {
         if (x11WindowXid == IntPtr.Zero)

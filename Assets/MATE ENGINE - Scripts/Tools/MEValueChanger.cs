@@ -144,7 +144,7 @@ public class MEValueChanger : MonoBehaviour
 
     void Update()
     {
-        if (Input.GetKeyDown(toggleKey))
+        if (MEInput.GetKeyDown(toggleKey))
         {
             showUI = !showUI;
             ApplyDeactivateWhileOpen(showUI);

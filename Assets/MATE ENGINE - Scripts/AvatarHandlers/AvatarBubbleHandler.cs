@@ -78,7 +78,7 @@ public class AvatarBubbleHandler : MonoBehaviour
         if (!Application.isPlaying || animator == null || attachTarget == null) return;
         if (bone == null)
             bone = animator.GetBoneTransform(attachBone);
-        if (IsDragging() && Input.GetKeyDown(activationKey))
+        if (IsDragging() && MEInput.GetKeyDown(activationKey))
         {
             bool isWindowSit = animator.GetBool("isWindowSit");
             if (!isWindowSit)

@@ -14,6 +14,7 @@ using Debug = UnityEngine.Debug;
 using Unity.Burst;
 using Unity.Collections;
 using APIs.Hyprland;
+using APIs.Wayland;
 
 public enum DesktopEnvironments
 {
@@ -122,7 +123,8 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
                 _currentSessionType = SessionTypes.Unknown;
             }
 
-            if (_currentSessionType == SessionTypes.Wayland)
+            // natively on Hyprland the layer-shell presenter and the hyprctl integration cover what X11 did
+            if (_currentSessionType == SessionTypes.Wayland && !(NativeWayland.IsSession && _currentDesktopEnv == DesktopEnvironments.Hyprland))
             {
                 // Removed _WaylandWarningPosted here because later OnEnable calls are blocked
                 Singleton<DBusNotificationHelper>.Instance.Init(_dBusConnection);
@@ -144,7 +146,9 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     private void Update()
     {
-        if (_mouseOver)
+        if (NativeWayland.IsSession)
+            UpdateLayerCursor();
+        else if (_mouseOver)
             UpdateCursorState();
         if (_isDragging)
         {
@@ -159,6 +163,11 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     private void Awake()
     {
+        if (NativeWayland.IsSession)
+        {
+            AwakeNativeWayland();
+            return;
+        }
         Init();
         CheckSingleInstanceForNoNetWmPidSupportCompositors();
         var pid = Process.GetCurrentProcess().Id;
@@ -182,6 +191,24 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         ShowError($"No matching windows found for PID {pid}.");
     }
     
+    /// <summary>
+    /// Unity's window is a Wayland surface: there is no X11 connection. The window manager integration
+    /// (HyprlandManager) and the layer-shell presenter stand in for the X11 calls.
+    /// </summary>
+    private void AwakeNativeWayland()
+    {
+        _unityWindow = NativeWayland.AvatarHandle;
+#if !UNITY_EDITOR
+        if (NativeWayland.IsHyprland && !SaveLoadHandler.Instance.safeMode)
+        {
+            if (WaylandLayerHost.Create() == null)
+                ShowError("The layer-shell presenter could not start; Unity's own window stays visible.");
+        }
+#endif
+        QueryMonitors();
+        print($"{GetType()} initialization completed (native Wayland, presenter {WaylandLayerHost.Active}).");
+    }
+
     private void CheckSingleInstanceForNoNetWmPidSupportCompositors()
     {
         var allWindows = GetAllWindows();
@@ -574,6 +601,11 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     public void SetWindowPosition(Vector2Int position)
     {
+        if (_display == IntPtr.Zero)
+        {
+            _windowManagerImplementation?.SetWindowPosition(position);
+            return;
+        }
         if (SaveLoadHandler.Instance.data.useLegacyMoveResizeCalls)
         { 
             SetWindowPositionLegacy(position);
@@ -652,12 +684,13 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     
     public void SetTransientFor(IntPtr parentWindow, bool force = false)
     {
-        if (_display == IntPtr.Zero || _unityWindow == IntPtr.Zero || _closing & !force) return;
+        if (_closing & !force) return;
         if(_windowManagerImplementation != null)
         {
             _windowManagerImplementation.SetSnapedWindow(parentWindow);
             return;
         }
+        if (_display == IntPtr.Zero || _unityWindow == IntPtr.Zero) return;
     
         XSetTransientForHint(_display, _unityWindow, parentWindow);
         XFlush(_display);
@@ -674,10 +707,26 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
             return;
         }
 
+        if (NativeWayland.IsSession && WaylandLayerHost.Active)
+        {
+            // the outputs the layer surface can be placed on, in global layout coordinates
+            var outputs = WaylandLayerHost.Instance.Outputs;
+            for (int i = 0; i < outputs.Count; i++)
+                _monitors[new IntPtr(i + 1)] = outputs[i].Rect;
+            return;
+        }
+
         if (_windowManagerImplementation != null && _currentDesktopEnv != DesktopEnvironments.Kde)
         {
-            foreach (var m in _windowManagerImplementation.GetAllMonitors())
-                _monitors[m.Id] = m.Rect;
+            try
+            {
+                foreach (var m in _windowManagerImplementation.GetAllMonitors())
+                    _monitors[m.Id] = m.Rect;
+            }
+            catch (Exception e)
+            {
+                ShowError($"Monitors are not known yet: {e.Message}");
+            }
             return;
         }
 
@@ -803,6 +852,11 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     public void SetWindowSize(Vector2Int size)
     {
+        if (_display == IntPtr.Zero)
+        {
+            _windowManagerImplementation?.SetWindowSize(size);
+            return;
+        }
         if (SaveLoadHandler.Instance.data.useLegacyMoveResizeCalls)
         {
             SetWindowSizeLegacy(size);
@@ -909,7 +963,8 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     public bool GetMouseButton(KeyCode button) // 0=left, 1=right, 2=middle
     {
-        if (_display == IntPtr.Zero) return false;
+        // Wayland has no global pointer state; the layer surface's buttons are what the app can see
+        if (_display == IntPtr.Zero) return MEInput.GetKey(button);
             
         IntPtr rootReturn = IntPtr.Zero, childReturn = IntPtr.Zero;
         int winX = 0, winY = 0;
@@ -932,11 +987,11 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     public bool IsAnyKeyDown()
     {
-        if (SaveLoadHandler.Instance.safeMode)
+        if (SaveLoadHandler.Instance.safeMode || _display == IntPtr.Zero)
         {
-            return Input.anyKeyDown;
+            // no global keyboard state without X11
+            return MEInput.anyKeyDown;
         }
-        if (_display == IntPtr.Zero) return false;
 
         byte[] keymap = new byte[32];
 
@@ -1319,6 +1374,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     public void SetOverrideRedirect(bool value)
     {
+        if (_display == IntPtr.Zero || _unityWindow == IntPtr.Zero) return;
         XSetWindowAttributes attrs = new()
         {
             override_redirect = value
@@ -1999,6 +2055,19 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         _grabbingCursor = LoadThemedCursor("grabbing", XC_HAND2);
     }
     
+    /// <summary>Native Wayland: the presenter sets the cursor shape of the layer surface.</summary>
+    private void UpdateLayerCursor()
+    {
+        var host = WaylandLayerHost.Instance;
+        if (!host) return;
+        if (_isDragging)
+            host.SetCursor(MEWayland.CursorGrabbing);
+        else if (LayerInput.PointerInside && !_dontUpdateCursor)
+            host.SetCursor(MEWayland.CursorGrab);
+        else
+            host.SetCursor(MEWayland.CursorDefault);
+    }
+
     private void UpdateCursorState()
     {
         if (_dontUpdateCursor)

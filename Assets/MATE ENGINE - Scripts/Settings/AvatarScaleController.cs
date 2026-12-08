@@ -69,7 +69,7 @@ public class AvatarScaleController : MonoBehaviour
             return;
 
 
-        float scroll = Input.mouseScrollDelta.y;
+        float scroll = MEInput.mouseScrollDelta.y;
         if (scroll != 0f)
         {
             targetSize = Mathf.Clamp(

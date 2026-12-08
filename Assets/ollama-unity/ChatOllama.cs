@@ -264,7 +264,7 @@ public class ChatOllama : MonoBehaviour
     void onInputFieldSubmit(string newText)
     {
         inputBubble.ActivateInputField();
-        if (blockInput || newText.Trim() == "" || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+        if (blockInput || newText.Trim() == "" || MEInput.GetKey(KeyCode.LeftShift) || MEInput.GetKey(KeyCode.RightShift))
         {
             StartCoroutine(BlockInteraction());
             return;
@@ -336,7 +336,7 @@ public class ChatOllama : MonoBehaviour
 
     void onValueChanged(string newText)
     {
-        if (Input.GetKey(KeyCode.Return))
+        if (MEInput.GetKey(KeyCode.Return))
         {
             if (inputBubble.GetText().Trim() == "")
                 inputBubble.SetText("");

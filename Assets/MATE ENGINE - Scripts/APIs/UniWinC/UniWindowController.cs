@@ -675,7 +675,7 @@ namespace Kirurobo
             //   Gameウィンドウ単体ではなかったり、Scaleが異なる場合があるため単純計算では求まらない
 #if UNITY_EDITOR 
     #if ENABLE_LEGACY_INPUT_MANAGER
-            return Input.mousePosition;
+            return MEInput.mousePosition;
     #elif UNITY_EDITOR && ENABLE_INPUT_SYSTEM
             return Mouse.current.position.ReadValue();
     #else

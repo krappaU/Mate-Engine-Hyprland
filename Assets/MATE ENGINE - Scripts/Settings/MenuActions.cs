@@ -101,7 +101,7 @@ public class MenuActions : MonoBehaviour
     {
         if (radialMenu == null) return;
 
-        bool keyDown = Input.GetKeyDown(radialMenuKey);
+        bool keyDown = MEInput.GetKeyDown(radialMenuKey);
         if (!keyDown)
         {
             if (followBone && IsRadialOpen() && radialRect != null && currentAnimator != null)

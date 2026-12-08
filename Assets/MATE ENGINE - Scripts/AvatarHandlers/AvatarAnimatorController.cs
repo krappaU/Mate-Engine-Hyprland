@@ -165,14 +165,14 @@ public class AvatarAnimatorController : MonoBehaviour
             if (isDancing) SetDancing(false);
             return;
         }
-        if (Input.GetMouseButtonDown(0))
+        if (MEInput.GetMouseButtonDown(0))
         {
             SetDragging(true);
             mouseHeld = true;
             dragLockTimer = 0.30f;
             SetDancing(false);
         }
-        if (Input.GetMouseButtonUp(0)) mouseHeld = false;
+        if (MEInput.GetMouseButtonUp(0)) mouseHeld = false;
         if (dragLockTimer > 0f)
         {
             dragLockTimer -= Time.deltaTime;
