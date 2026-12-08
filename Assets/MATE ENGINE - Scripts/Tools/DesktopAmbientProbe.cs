@@ -1,7 +1,11 @@
 using UnityEngine;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using APIs.Wayland;
 
 public class DesktopAmbientProbe : MonoBehaviour
 {
@@ -78,6 +82,19 @@ public class DesktopAmbientProbe : MonoBehaviour
     bool inited;
     bool hasSample;
 
+    // Wayland: wlr-screencopy (asynchronous, one capture per band) or the xdg-desktop-portal fallback
+    const float PortalIntervalSeconds = 3f;
+    const float ScreencopyTimeoutSeconds = 2f;
+    int[] screencopyIds;
+    readonly Color[] screencopyColors = new Color[4];
+    float screencopyDeadline;
+    PortalScreenshot portal;
+    Task<string> portalTask;
+    RectInt[] portalBands;
+    Vector2Int portalOrigin;
+    float nextPortal;
+    static readonly bool WaylandSession = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+
     void Start()
     {
         TryLoadToggle();
@@ -124,6 +141,8 @@ public class DesktopAmbientProbe : MonoBehaviour
     {
         if (!inited) return;
         if (!enabledAuto) return;
+        PollScreencopy();
+        PollPortal();
         if (Time.unscaledTime >= nextTick)
         {
             nextTick = Time.unscaledTime + 1f / Mathf.Max(1f, captureHz);
@@ -136,7 +155,19 @@ public class DesktopAmbientProbe : MonoBehaviour
     void CaptureAndAnalyze()
     {
         var wm = WindowManager.Instance;
-        if (wm == null || wm.Display == IntPtr.Zero) return;
+        if (wm == null) return;
+
+        // Under Wayland (native or XWayland) the X11 root window has no desktop content: reading it fails or crashes.
+        if (WaylandSession)
+        {
+            if (WaylandScreencopy.Available)
+                StartScreencopy(wm);
+            else
+                StartPortalScreenshot(wm);
+            return;
+        }
+
+        if (wm.Display == IntPtr.Zero) return;
 
         bool haveWnd = wm.GetWindowRect(out var wr);
         
@@ -151,6 +182,118 @@ public class DesktopAmbientProbe : MonoBehaviour
             AvgColor(leftRect), AvgColor(rightRect));
     }
     
+    /// <summary>The four bands around the avatar, in global coordinates, within the monitor it is on.</summary>
+    bool CalculateGlobalBands(WindowManager wm, out RectInt[] bands)
+    {
+        bands = null;
+        bool haveWnd = wm.GetWindowRect(wm.UnityWindow, out var wr);
+        var monitor = haveWnd ? wm.GetMonitorRectFromWindow(wm.UnityWindow) : new RectInt();
+        if (monitor.width <= 0 || monitor.height <= 0)
+        {
+            var all = wm.GetAllMonitors();
+            if (all == null || all.Count == 0) return false;
+            monitor = all.Values.First();
+        }
+        CalculateSampleRects(monitor.width, monitor.height, wr.x - monitor.x, wr.y - monitor.y, wr.width, wr.height,
+            bandThicknessPx, excludeMarginPx, haveWnd,
+            out var topRect, out var botRect, out var leftRect, out var rightRect);
+        bands = new[] { topRect, botRect, leftRect, rightRect };
+        for (int i = 0; i < bands.Length; i++)
+            bands[i].position += monitor.position;
+        return true;
+    }
+
+    void StartScreencopy(WindowManager wm)
+    {
+        if (screencopyIds != null) return; // the previous capture is still running
+        if (!CalculateGlobalBands(wm, out var bands)) return;
+        screencopyIds = new int[bands.Length];
+        for (int i = 0; i < bands.Length; i++)
+        {
+            screencopyIds[i] = WaylandScreencopy.Request(bands[i]);
+            screencopyColors[i] = Color.black;
+        }
+        screencopyDeadline = Time.unscaledTime + ScreencopyTimeoutSeconds;
+    }
+
+    void PollScreencopy()
+    {
+        if (screencopyIds == null) return;
+        bool pending = false;
+        for (int i = 0; i < screencopyIds.Length; i++)
+        {
+            if (screencopyIds[i] <= 0) continue;
+            var result = WaylandScreencopy.Poll(screencopyIds[i], out var color);
+            if (result == 0)
+            {
+                pending = true;
+                continue;
+            }
+            if (result == 1) screencopyColors[i] = color;
+            screencopyIds[i] = 0;
+        }
+        if (pending && Time.unscaledTime < screencopyDeadline) return;
+        screencopyIds = null;
+        SetHSVTargets(screencopyColors[0], screencopyColors[1], screencopyColors[2], screencopyColors[3]);
+    }
+
+    void StartPortalScreenshot(WindowManager wm)
+    {
+        portal ??= new PortalScreenshot();
+        if (portal.Broken || portalTask != null || Time.unscaledTime < nextPortal) return;
+        if (!CalculateGlobalBands(wm, out portalBands)) return;
+        var monitors = wm.GetAllMonitors();
+        // the portal's image spans the bounding box of all outputs
+        portalOrigin = monitors.Count > 0
+            ? new Vector2Int(monitors.Values.Min(m => m.x), monitors.Values.Min(m => m.y))
+            : Vector2Int.zero;
+        nextPortal = Time.unscaledTime + PortalIntervalSeconds;
+        portalTask = portal.TakeAsync();
+    }
+
+    void PollPortal()
+    {
+        if (portalTask == null || !portalTask.IsCompleted) return;
+        var path = portalTask.Status == TaskStatus.RanToCompletion ? portalTask.Result : null;
+        portalTask = null;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        try
+        {
+            if (!tex.LoadImage(File.ReadAllBytes(path))) return;
+            var pixels = tex.GetPixels32();
+            var colors = new Color[portalBands.Length];
+            for (int i = 0; i < portalBands.Length; i++)
+                colors[i] = AverageOf(pixels, tex.width, tex.height, portalBands[i]);
+            SetHSVTargets(colors[0], colors[1], colors[2], colors[3]);
+        }
+        finally
+        {
+            Destroy(tex);
+            // the portal wrote this file for this request only
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    Color AverageOf(Color32[] pixels, int width, int height, RectInt r)
+    {
+        long rb = 0, gb = 0, bb = 0, count = 0;
+        int x0 = Mathf.Clamp(r.x - portalOrigin.x, 0, width), x1 = Mathf.Clamp(r.xMax - portalOrigin.x, 0, width);
+        int y0 = Mathf.Clamp(r.y - portalOrigin.y, 0, height), y1 = Mathf.Clamp(r.yMax - portalOrigin.y, 0, height);
+        for (int y = y0; y < y1; y += 4)
+        {
+            // textures are bottom-up, screen rectangles top-down
+            int row = (height - 1 - y) * width;
+            for (int x = x0; x < x1; x += 4)
+            {
+                var p = pixels[row + x];
+                rb += p.r; gb += p.g; bb += p.b; count++;
+            }
+        }
+        if (count == 0) return Color.black;
+        return new Color(rb / (255f * count), gb / (255f * count), bb / (255f * count), 1f);
+    }
+
     void CalculateSampleRects(int screenW, int screenH, int wx0, int wy0, int winW, int winH, 
                               int band, int margin, bool haveWnd, 
                               out RectInt topRect, out RectInt botRect, out RectInt leftRect, out RectInt rightRect)
