@@ -63,6 +63,10 @@ namespace APIs.Hyprland
         bool _AvatarHomeInitialized;
         volatile bool _PresenterStopped;
         bool _UnityWindowRestored;
+        bool? _LastShowOnAllWorkspaces;
+
+        /// <summary>Setting: the avatar is on every workspace instead of having a home workspace.</summary>
+        static bool ShowOnAllWorkspaces => SaveLoadHandler.Instance?.data?.hyprlandShowOnAllWorkspaces ?? false;
 
         HyprlandEventReader _HyprlandEventReader;
         HyprlandDispatcher _HyprlandDispatcher;
@@ -318,7 +322,7 @@ namespace APIs.Hyprland
             if (refreshMonitors)
                 _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
             var home = _AvatarHome;
-            var visible = home == null || _Monitors == null ||
+            var visible = ShowOnAllWorkspaces || home == null || _Monitors == null ||
                           _Monitors.Any(m => m.activeWorkspace?.id == home.id || (m.specialWorkspace != null && m.specialWorkspace.id != 0 && m.specialWorkspace.id == home.id));
             host.SetVisible(visible);
         }
@@ -361,7 +365,7 @@ namespace APIs.Hyprland
                     title = _Window.title,
                     pid = _OwnPid,
                     floating = true,
-                    pinned = _AvatarHome == null,
+                    pinned = ShowOnAllWorkspaces || _AvatarHome == null,
                     hidden = !host.Visible,
                     fullscreen = 0,
                     monitor = monitor?.id ?? _Window.monitor,
@@ -412,6 +416,12 @@ namespace APIs.Hyprland
                     {
                         if (_PresenterStopped && !_UnityWindowRestored)
                             await RestoreUnityWindowAsync();
+                        // the "show on all workspaces" setting was changed
+                        if (LayerMode && _LastShowOnAllWorkspaces != ShowOnAllWorkspaces)
+                        {
+                            _LastShowOnAllWorkspaces = ShowOnAllWorkspaces;
+                            await RefreshAvatarVisibilityAsync();
+                        }
                         // update tracking variables
                         if (c % 50 == 0 || _ImidiateStopWatch.IsRunning || _MouseOverWindow)
                             _LastCursorPosition = await _HyprlandDispatcher.GetCursorPositionAsync();

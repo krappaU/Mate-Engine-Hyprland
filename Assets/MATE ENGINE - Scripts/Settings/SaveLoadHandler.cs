@@ -194,6 +194,8 @@ public class SaveLoadHandler : MonoBehaviour
         public string ollamaModel = string.Empty;
         public bool useKWinApi = false;
         public bool allowHyprlandMonitorSitting = false;
+        // native Wayland on Hyprland: show the avatar on every workspace instead of the one it was dropped on
+        public bool hyprlandShowOnAllWorkspaces = false;
         public bool overrideRedirect = false;
 
         //ALARM

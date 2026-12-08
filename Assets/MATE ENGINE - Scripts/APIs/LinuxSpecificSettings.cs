@@ -20,6 +20,7 @@ public class LinuxSpecificSettings : MonoBehaviour
     private bool enableAutoMemoryTrim;
     private bool forceKWin;
     private bool allowHyprlandMonitorSitting;
+    private bool hyprlandShowOnAllWorkspaces;
     private bool overrideRedirect;
     private WindowType windowType;
     
@@ -43,6 +44,8 @@ public class LinuxSpecificSettings : MonoBehaviour
     private Label forceKWinDesc;
     private CheckButton allowHyprlandMonitorSittingToggle;
     private Label allowHyprlandMonitorSittingDesc;
+    private CheckButton hyprlandAllWorkspacesToggle;
+    private Label hyprlandAllWorkspacesDesc;
     private CheckButton overrideRedirectToggle;
     private Label overrideRedirectDesc;
     private Button cancelBtn;
@@ -80,6 +83,7 @@ public class LinuxSpecificSettings : MonoBehaviour
             enableAutoMemoryTrim = SaveLoadHandler.Instance.data.enableAutoMemoryTrim;
             forceKWin = SaveLoadHandler.Instance.data.useKWinApi;
             allowHyprlandMonitorSitting = SaveLoadHandler.Instance.data.allowHyprlandMonitorSitting;
+            hyprlandShowOnAllWorkspaces = SaveLoadHandler.Instance.data.hyprlandShowOnAllWorkspaces;
             overrideRedirect = SaveLoadHandler.Instance.data.overrideRedirect;
             windowType = SaveLoadHandler.Instance.data.windowType;
             background.SetActive(true);
@@ -101,6 +105,17 @@ public class LinuxSpecificSettings : MonoBehaviour
         Application.Quit();
     }
     
+    const string AllWorkspacesLabel = "Show on All Workspaces (Hyprland, native Wayland)";
+    const string AllWorkspacesTip = "Shows the avatar on every workspace. Otherwise it stays on the workspace it was dropped on, or follows the window it sits on.";
+
+    /// <summary>Localized text, or the English fallback for entries the string table doesn't have yet.</summary>
+    string Text(string key, string fallback)
+    {
+        var entry = stringTable ? stringTable.GetEntry(key) : null;
+        var text = entry?.GetLocalizedString();
+        return string.IsNullOrEmpty(text) ? fallback : text;
+    }
+
     private void UpdateTexts()
     {
         if (!stringTable) return;
@@ -130,6 +145,8 @@ public class LinuxSpecificSettings : MonoBehaviour
 
         ((Label)allowHyprlandMonitorSittingToggle.Child).Text = stringTable.GetEntry("LSS_HYPR_MS").GetLocalizedString();
         allowHyprlandMonitorSittingDesc.Text = stringTable.GetEntry("LSS_HYPR_MS_TIP").GetLocalizedString();
+        ((Label)hyprlandAllWorkspacesToggle.Child).Text = Text("LSS_HYPR_PIN", AllWorkspacesLabel);
+        hyprlandAllWorkspacesDesc.Text = Text("LSS_HYPR_PIN_TIP", AllWorkspacesTip);
 
         cancelBtn.Label = stringTable.GetEntry("CANCEL").GetLocalizedString();
         saveBtn.Label = stringTable.GetEntry("SAVE").GetLocalizedString();
@@ -249,6 +266,15 @@ public class LinuxSpecificSettings : MonoBehaviour
         
         allowHyprlandMonitorSittingDesc = CreateDescriptionLabel(allowHyprlandMonitorSittingDescText);
         cardBox.PackStart(allowHyprlandMonitorSittingDesc, false, false, 0);
+
+        hyprlandAllWorkspacesToggle = new CheckButton(Text("LSS_HYPR_PIN", AllWorkspacesLabel)) {Active = SaveLoadHandler.Instance.data.hyprlandShowOnAllWorkspaces, UseUnderline = false};
+        hyprlandAllWorkspacesToggle.Accessible.Description = Text("LSS_HYPR_PIN_TIP", AllWorkspacesTip);
+        ((Label)hyprlandAllWorkspacesToggle.Child).Xalign = 0.0f;
+        ((Label)hyprlandAllWorkspacesToggle.Child).Yalign = 0.5f;
+        cardBox.PackStart(hyprlandAllWorkspacesToggle, false, false, 0);
+
+        hyprlandAllWorkspacesDesc = CreateDescriptionLabel(Text("LSS_HYPR_PIN_TIP", AllWorkspacesTip));
+        cardBox.PackStart(hyprlandAllWorkspacesDesc, false, false, 0);
         
         overrideRedirectToggle = new CheckButton(stringTable.GetEntry("LSS_OVRR").GetLocalizedString()) {Active = SaveLoadHandler.Instance.data.overrideRedirect, UseUnderline = false};
         var overrideRedirectDescText = stringTable.GetEntry("LSS_OVRR_TIP").GetLocalizedString();
@@ -279,6 +305,7 @@ public class LinuxSpecificSettings : MonoBehaviour
             SaveLoadHandler.Instance.data.windowType = (WindowType)winTypeCombo.Active;
             SaveLoadHandler.Instance.data.useKWinApi = forceKWinToggle.Active;
             SaveLoadHandler.Instance.data.allowHyprlandMonitorSitting = allowHyprlandMonitorSittingToggle.Active;
+            SaveLoadHandler.Instance.data.hyprlandShowOnAllWorkspaces = hyprlandAllWorkspacesToggle.Active;
             SaveLoadHandler.Instance.data.overrideRedirect = overrideRedirectToggle.Active;
             FindFirstObjectByType<SettingsHandlerToggles>().ApplySettings();
             SaveLoadHandler.Instance.SaveToDisk();
@@ -408,6 +435,12 @@ public class LinuxSpecificSettings : MonoBehaviour
         allowHyprlandMonitorSitting = GUILayout.Toggle(allowHyprlandMonitorSitting, stringTable.GetEntry("LSS_HYPR_MS").GetLocalizedString());
 
         GUILayout.Label(stringTable.GetEntry("LSS_HYPR_MS_TIP").GetLocalizedString());
+
+        GUILayout.Space(10f);
+
+        hyprlandShowOnAllWorkspaces = GUILayout.Toggle(hyprlandShowOnAllWorkspaces, Text("LSS_HYPR_PIN", AllWorkspacesLabel));
+
+        GUILayout.Label(Text("LSS_HYPR_PIN_TIP", AllWorkspacesTip));
         
         GUILayout.Space(10f);
         
@@ -431,6 +464,7 @@ public class LinuxSpecificSettings : MonoBehaviour
             SaveLoadHandler.Instance.data.useKWinApi = forceKWin;
             SaveLoadHandler.Instance.data.windowType = windowType;
             SaveLoadHandler.Instance.data.allowHyprlandMonitorSitting = allowHyprlandMonitorSitting;
+            SaveLoadHandler.Instance.data.hyprlandShowOnAllWorkspaces = hyprlandShowOnAllWorkspaces;
             SaveLoadHandler.Instance.data.overrideRedirect = overrideRedirect;
             FindFirstObjectByType<SettingsHandlerToggles>().ApplySettings();
             SaveLoadHandler.Instance.SaveToDisk();
