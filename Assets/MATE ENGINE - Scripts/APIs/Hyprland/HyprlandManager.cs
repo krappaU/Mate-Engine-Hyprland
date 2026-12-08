@@ -13,7 +13,7 @@ using APIs.Wayland;
 
 namespace APIs.Hyprland
 {
-    public class HyprlandManager : Singleton<HyprlandManager>, IWindowManagerImplementation
+    public class HyprlandManager : Singleton<HyprlandManager>, IWindowManagerImplementation, IDisposable
     {
         const int _LayerBackground = 0;
         const int _LayerBottom = 1;
@@ -105,17 +105,34 @@ namespace APIs.Hyprland
             });
         }
 
+        volatile bool _Disposed;
+
+        /// <summary>
+        /// Stops the polling loop and the sockets. Called when the app quits (WindowManager.Dispose): replies that
+        /// arrive while the engine shuts down must not be handled anymore.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_Disposed)
+                return;
+            _Disposed = true;
+            _CancellationTokenSource?.Cancel();
+            _HyprlandEventReader?.Dispose();
+            _HyprlandDispatcher?.Dispose();
+            if (ReferenceEquals(WaylandLayerHost.CursorPositionFallback?.Target, this))
+                WaylandLayerHost.CursorPositionFallback = null;
+        }
+
         // deconstructor
         ~HyprlandManager()
         {
-            _CancellationTokenSource.Cancel();
-            _LoopTask?.Dispose();
-            _HyprlandDispatcher?.Dispose();
-            _HyprlandEventReader?.Dispose();
+            Dispose();
         }
 
         async void HyprlandEvent(object sender, HyprlandEventArgs hyprlandEventArgs)
         {
+            if (_Disposed)
+                return;
             try
             {
                 switch (hyprlandEventArgs.EventName)

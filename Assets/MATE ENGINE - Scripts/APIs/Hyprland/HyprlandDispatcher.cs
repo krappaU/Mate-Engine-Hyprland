@@ -115,7 +115,9 @@ namespace APIs.Hyprland
             var response = await DispatchCommandAsync("-j/clients");
             response = $"{{ \"clients\" : {response} }}";
             var hashcode = response.GetHashCode();
-            var clients = JsonUtility.FromJson<HyprlandClients>(response);
+            // Newtonsoft, not JsonUtility: this runs on a worker thread, and JsonUtility is native Unity code
+            // that crashes when the reply arrives while the engine shuts down
+            var clients = JsonConvert.DeserializeObject<HyprlandClients>(response);
             clients.hashCode = hashcode;
             return clients;
         }
@@ -124,7 +126,7 @@ namespace APIs.Hyprland
         {
             var response = await DispatchCommandAsync("-j/monitors");
             response = $"{{ \"monitors\" : {response} }}";
-            var monitors = JsonUtility.FromJson<HyprlandMonitors>(response);
+            var monitors = JsonConvert.DeserializeObject<HyprlandMonitors>(response);
             return monitors.monitors;
         }
 
@@ -137,7 +139,7 @@ namespace APIs.Hyprland
         public async Task<HyprlandWorkspace> GetActiveWorkspace()
         {
             var response = await DispatchCommandAsync("-j/activeworkspace");
-            return JsonUtility.FromJson<HyprlandWorkspace>(response);
+            return JsonConvert.DeserializeObject<HyprlandWorkspace>(response);
         }
 
         public async Task<Vector2Int> GetCursorPositionAsync()

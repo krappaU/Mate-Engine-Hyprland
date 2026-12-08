@@ -27,8 +27,11 @@ namespace APIs.Hyprland
     /// </summary>
     public class HyprlandEventReader : HyprlandSocketBase, IDisposable
     {
+        volatile bool _Disposed;
+
         public void Dispose()
         {
+            _Disposed = true;
             _StreamReader?.Dispose();
             _Socket?.Dispose();
         }
@@ -41,6 +44,22 @@ namespace APIs.Hyprland
 
         public async void Start(IList<string> eventFilter)
         {
+            try
+            {
+                await ReadEventsAsync(eventFilter);
+            }
+            catch (Exception) when (_Disposed)
+            {
+                // the socket was closed on shutdown
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"HyprlandEventReader: {e.Message}");
+            }
+        }
+
+        async System.Threading.Tasks.Task ReadEventsAsync(IList<string> eventFilter)
+        {
             var eventSocketPath = GetSocketPath(_SocketName);
 
             _Socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
@@ -51,7 +70,7 @@ namespace APIs.Hyprland
             var stream = new NetworkStream(_Socket, ownsSocket: true);
             _StreamReader = new StreamReader(stream);
 
-            while (true)
+            while (!_Disposed)
             {
                 // events are terminated by \n
                 var output = await _StreamReader.ReadLineAsync();
