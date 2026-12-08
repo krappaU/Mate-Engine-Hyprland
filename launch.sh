@@ -24,7 +24,7 @@ if [[ "$backend" == wayland ]]; then
   echo "Hyprland detected: running as a native Wayland client"
   export SDL_VIDEODRIVER=wayland
   export GDK_BACKEND=wayland
-  # SDL otherwise picks an EGL config without alpha and the avatar would sit on a black box
+  # only matters with -force-glcore: SDL otherwise picks an EGL config without alpha
   export SDL_VIDEO_EGL_ALLOW_TRANSPARENCY=1
 
   # Let Unity's window open directly in the hidden workspace, unfocused, so it never flashes on screen.
@@ -37,8 +37,9 @@ if [[ "$backend" == wayland ]]; then
     fi
   fi
 
-  # transparency needs the OpenGL path; keep any graphics API the caller asked for
-  graphics=(-force-glcore)
+  # Vulkan by default: it renders like the XWayland build (OpenGL looks different and some shaders exceed its
+  # texture limits). The presenter copies Unity's back buffer, so any API works; keep one the caller asked for.
+  graphics=(-force-vulkan)
   for arg in "$@"; do
     case "$arg" in
       -force-glcore*|-force-vulkan|-force-gles*|-force-opengl) graphics=() ;;
