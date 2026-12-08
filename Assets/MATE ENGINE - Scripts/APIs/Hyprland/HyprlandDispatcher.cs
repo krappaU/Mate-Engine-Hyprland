@@ -148,6 +148,34 @@ namespace APIs.Hyprland
             return HyprlandVectorToVector2Int(response);
         }
 
+        /// <summary>
+        /// The cursor position right now, asked synchronously (one short socket round trip, any thread).
+        /// Null if Hyprland doesn't answer within the timeout.
+        /// </summary>
+        public Vector2Int? GetCursorPositionNow(int timeoutMs = 50)
+        {
+            try
+            {
+                using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+                {
+                    SendTimeout = timeoutMs,
+                    ReceiveTimeout = timeoutMs
+                };
+                socket.Connect(_EndPoint);
+                socket.Send(Encoding.UTF8.GetBytes("cursorpos"));
+                var buffer = new byte[128];
+                int total = 0, received;
+                while (total < buffer.Length && (received = socket.Receive(buffer, total, buffer.Length - total, SocketFlags.None)) > 0)
+                    total += received;
+                var text = Encoding.UTF8.GetString(buffer, 0, total);
+                return text.Contains(',') ? HyprlandVectorToVector2Int(text) : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private static Vector2Int HyprlandVectorToVector2Int(string hyprlandVector)
         {
             var parts = hyprlandVector.Trim().Split(',');

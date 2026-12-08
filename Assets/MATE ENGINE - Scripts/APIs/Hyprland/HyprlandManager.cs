@@ -86,11 +86,14 @@ namespace APIs.Hyprland
             ShowError($"LUA Config: {_HyprlandDispatcher.LUAConfigMode}");
 
             WaylandLayerHost.Stopped += () => _PresenterStopped = true;
-            // the layer surface sometimes gets pointer focus without coordinates; hyprctl's cursor position is exact
-            // while the pointer stands still, which is exactly when that happens
+            // Hyprland usually gives the layer surface pointer focus without coordinates; ask for the cursor right then
+            // (the polled position can be a second old while nothing happens)
             WaylandLayerHost.CursorPositionFallback = () =>
             {
                 TriggerImidiateUpdates();
+                var now = _HyprlandDispatcher?.GetCursorPositionNow();
+                if (now.HasValue)
+                    _LastCursorPosition = now.Value;
                 return _LastCursorPosition == Vector2Int.zero ? (Vector2Int?)null : _LastCursorPosition;
             };
 
