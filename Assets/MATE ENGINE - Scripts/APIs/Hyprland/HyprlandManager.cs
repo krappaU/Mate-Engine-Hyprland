@@ -188,7 +188,7 @@ namespace APIs.Hyprland
                         {
                             var ptr = AddressToIntPtr(hyprlandEventArgs.Parameters[0]);
                             if (ptr == _SnappedWindow && LayerMode)
-                                SetSnappedWindowLayer(ptr);
+                                SetSnappedWindowLayer(ptr, true);
                             else if (ptr == _SnappedWindow)
                                 await SetPinStateAsync();
                             // ShowError(hyprlandEventArgs.EventName);
@@ -951,10 +951,14 @@ namespace APIs.Hyprland
             //ShowError($"SnappedWindow: {IntPtrToHex(window)}");
         }
 
-        async void SetSnappedWindowLayer(IntPtr window)
+        async void SetSnappedWindowLayer(IntPtr window, bool force = false)
         {
             try
             {
+                // AvatarWindowHandler repeats this every frame (e.g. "not sitting" while sitting is off): only changes count
+                var current = _SnappedWindow ?? IntPtr.Zero;
+                if (!force && window == current)
+                    return;
                 if (window != IntPtr.Zero)
                 {
                     _SnappedWindow = window;

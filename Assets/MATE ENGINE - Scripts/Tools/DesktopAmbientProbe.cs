@@ -94,6 +94,15 @@ public class DesktopAmbientProbe : MonoBehaviour
     Vector2Int portalOrigin;
     float nextPortal;
     static readonly bool WaylandSession = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+    string loggedMethod;
+    bool loggedSample;
+
+    void LogMethod(string method)
+    {
+        if (loggedMethod == method) return;
+        loggedMethod = method;
+        Debug.Log($"[DesktopAmbientProbe] sampling the desktop with {method}");
+    }
 
     void Start()
     {
@@ -161,13 +170,20 @@ public class DesktopAmbientProbe : MonoBehaviour
         if (WaylandSession)
         {
             if (WaylandScreencopy.Available)
+            {
+                LogMethod("wlr-screencopy");
                 StartScreencopy(wm);
+            }
             else
+            {
+                LogMethod("xdg-desktop-portal screenshots");
                 StartPortalScreenshot(wm);
+            }
             return;
         }
 
         if (wm.Display == IntPtr.Zero) return;
+        LogMethod("the X11 root window");
 
         bool haveWnd = wm.GetWindowRect(out var wr);
         
@@ -234,6 +250,11 @@ public class DesktopAmbientProbe : MonoBehaviour
         }
         if (pending && Time.unscaledTime < screencopyDeadline) return;
         screencopyIds = null;
+        if (!loggedSample)
+        {
+            loggedSample = true;
+            Debug.Log($"[DesktopAmbientProbe] first sample: top {screencopyColors[0]}, bottom {screencopyColors[1]}, left {screencopyColors[2]}, right {screencopyColors[3]}");
+        }
         SetHSVTargets(screencopyColors[0], screencopyColors[1], screencopyColors[2], screencopyColors[3]);
     }
 

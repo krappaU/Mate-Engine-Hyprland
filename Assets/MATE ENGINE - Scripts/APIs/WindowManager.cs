@@ -198,6 +198,13 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     private void AwakeNativeWayland()
     {
         _unityWindow = NativeWayland.AvatarHandle;
+        // OnEnable only assigns the implementation after awaiting D-Bus, and other scripts call into
+        // WindowManager before that; without X11 there is nothing to fall back to.
+        if (NativeWayland.IsHyprland)
+        {
+            _windowManagerImplementation = Singleton<HyprlandManager>.Instance;
+            _windowManagerImplementation.SetXUnityWindow(_unityWindow);
+        }
 #if !UNITY_EDITOR
         if (NativeWayland.IsHyprland && !SaveLoadHandler.Instance.safeMode)
         {
@@ -802,7 +809,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     
     private string GetWindowType(IntPtr hwnd)  // Returns type atom name or empty
     {
-        if (_netWmWindowType == IntPtr.Zero) return "";
+        if (_display == IntPtr.Zero || _netWmWindowType == IntPtr.Zero) return "";
         var status = XGetWindowProperty(_display, hwnd, _netWmWindowType, 0, 1, false, (IntPtr)XaAtom, out _, out _, out var nItems, out _, out var prop);
         if (status != 0 || prop == IntPtr.Zero || nItems == 0) { if (prop != IntPtr.Zero) XFree(prop); return ""; }
         var typeAtom = Marshal.ReadIntPtr(prop);
@@ -934,6 +941,8 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     {
         if (_windowManagerImplementation != null)
             return _windowManagerImplementation.GetMousePosition();
+        if (_display == IntPtr.Zero)
+            return LayerInput.HasGlobalPosition ? LayerInput.GlobalPosition : Vector2Int.zero;
         // Query mouse position
         int rootX = 0, rootY = 0;
         IntPtr rootReturn = IntPtr.Zero, childReturn = IntPtr.Zero;
@@ -956,6 +965,11 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         {
             position = _windowManagerImplementation.GetMousePosition();
             return true;
+        }
+        if (_display == IntPtr.Zero)
+        {
+            position = LayerInput.HasGlobalPosition ? LayerInput.GlobalPosition : Vector2Int.zero;
+            return LayerInput.HasGlobalPosition;
         }
         // Query mouse position
         int rootX = 0, rootY = 0;
@@ -1083,6 +1097,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     {
         if(_windowManagerImplementation != null)
             return _windowManagerImplementation.GetTotalDisplaySize();
+        if (_display == IntPtr.Zero) return Vector2.zero;
         XGetWindowAttributes(_display, _unityWindow, out var attr);
         return new Vector2(attr.width, attr.height);
     }
@@ -1122,6 +1137,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     {
         if(_windowManagerImplementation != null)
             return _windowManagerImplementation.GetWindowPid(window);
+        if (_display == IntPtr.Zero) return -1;
         var pidAtom = XInternAtom(_display, "_NET_WM_PID", false);
 
         if (pidAtom == IntPtr.Zero)
@@ -1153,6 +1169,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     {
         if (_windowManagerImplementation != null)
             return _windowManagerImplementation.GetAllWindows();
+        if (_display == IntPtr.Zero) return new List<IntPtr>();
         if (_cachedVisibleWindows != null && !((DateTime.Now - _lastCacheTime).TotalSeconds > CacheRefreshSeconds))
             return _cachedVisibleWindows;
         var result = new List<IntPtr>();
@@ -1189,6 +1206,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     private void EnumerateWindows(IntPtr window, List<IntPtr> accumulator)
     {
+        if (_display == IntPtr.Zero) return;
         var result = XGetWindowAttributes(_display, window, out var attr);
         if (result != 0 && attr.map_state == IsViewable)
         {
@@ -1230,6 +1248,13 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         rect = new RectInt();
         if(_windowManagerImplementation != null)
             return _windowManagerImplementation.GetWindowRect(window, out rect);
+        if (_display == IntPtr.Zero)
+        {
+            // no window manager integration: only the avatar's own surface is known
+            if (window != _unityWindow || !WaylandLayerHost.Active) return false;
+            rect = WaylandLayerHost.Instance.Rect;
+            return true;
+        }
         var result = XGetWindowAttributes(_display, window, out var attr);
         if (result == 0) return false;
 
@@ -1336,6 +1361,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     
     private void ChangeProperty<T>(IntPtr property, IntPtr type, int format, int mode, T data, int nelements)
     {
+        if (_display == IntPtr.Zero || _unityWindow == IntPtr.Zero) return;
         GCHandle handle = GCHandle.Alloc(data, GCHandleType.Pinned);
         try
         {
@@ -1394,6 +1420,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     {
         if(_windowManagerImplementation != null)
             return _windowManagerImplementation.GetClassName(window);
+        if (_display == IntPtr.Zero) return "";
         if (XGetClassHint(_display, window, out var hint) != 0)
         {
             var cls = Marshal.PtrToStringAnsi(hint.res_class);
@@ -1618,6 +1645,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     {
         if(_windowManagerImplementation != null)
             return _windowManagerImplementation.GetClientStackingList();
+        if (_display == IntPtr.Zero) return new List<IntPtr>();
         var atom = XInternAtom(_display, "_NET_CLIENT_LIST_STACKING", false);
         if (atom == IntPtr.Zero) return new List<IntPtr>();
 
