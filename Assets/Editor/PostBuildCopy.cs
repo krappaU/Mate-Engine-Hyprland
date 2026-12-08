@@ -5,6 +5,9 @@ using UnityEngine;
 
 public abstract class PostBuildCopy
 {
+    static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), System.StringComparison.Ordinal);
+
     [PostProcessBuild]
     public static void OnPostprocessBuild(BuildTarget target, string pathToBuiltProject)
     {
@@ -17,7 +20,10 @@ public abstract class PostBuildCopy
         {
             string scriptDestination = Path.Combine(buildDir, "launch.sh");
             
-            if (File.Exists(launcherScript))
+            // building into the project folder: copying a file onto itself empties it
+            if (SamePath(launcherScript, scriptDestination))
+                Debug.Log("Build folder is the project folder; launch.sh is already there.");
+            else if (File.Exists(launcherScript))
             {
                 File.Copy(launcherScript, scriptDestination, true);
                 Debug.Log("Copied launch.sh to build folder.");
@@ -29,7 +35,9 @@ public abstract class PostBuildCopy
             
             scriptDestination = Path.Combine(buildDir, "..", "install.sh");
             
-            if (File.Exists(installerScript))
+            if (SamePath(installerScript, scriptDestination))
+                Debug.Log("install.sh is already in place.");
+            else if (File.Exists(installerScript))
             {
                 File.Copy(installerScript, scriptDestination, true);
                 Debug.Log("Copied install.sh outside the build folder.");
