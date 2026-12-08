@@ -132,6 +132,8 @@ MEW_API int mew_surface_submit(const void *rgba, int width, int height, int stri
 MEW_API int mew_surface_hit_test(int x, int y);
 /* Number of rectangles in the last input region that was sent. */
 MEW_API int mew_surface_region_rects(void);
+/* Number of layer surfaces showing the avatar: one per output it overlaps. */
+MEW_API int mew_surface_view_count(void);
 
 MEW_API int mew_poll_events(mew_event *events, int max);
 

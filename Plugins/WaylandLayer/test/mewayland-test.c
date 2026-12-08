@@ -92,7 +92,8 @@ int main(int argc, char **argv)
 {
     const char *output = NULL;
     int x = -1, y = -1, w = 400, h = 600, layer = MEW_LAYER_OVERLAY, keyboard = 0, input_mode = 0, move = 0, flip = 0;
-    double seconds = 5, hide_at = -1, layer_at = -1;
+    double seconds = 5, hide_at = -1, layer_at = -1, keyboard_at = -1;
+    int keyboard_to = 0, keyboard_changed = 0;
     int layer_to = MEW_LAYER_BOTTOM;
     int sc[4] = { 0 }, want_sc = 0;
     for (int i = 1; i < argc; i++) {
@@ -107,6 +108,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--hide-at") && i + 1 < argc) hide_at = atof(argv[++i]);
         else if (!strcmp(argv[i], "--layer-at") && i + 2 < argc) { layer_at = atof(argv[++i]); layer_to = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--keyboard") && i + 1 < argc) keyboard = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--keyboard-at") && i + 2 < argc) { keyboard_at = atof(argv[++i]); keyboard_to = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--input-mode") && i + 1 < argc) input_mode = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--screencopy") && i + 4 < argc) {
             for (int k = 0; k < 4; k++) sc[k] = atoi(argv[++i]);
@@ -177,6 +179,11 @@ int main(int argc, char **argv)
             hidden = 2;
             printf("[%.2f] shown\n", t);
         }
+        if (keyboard_at >= 0 && !keyboard_changed && t >= keyboard_at) {
+            mew_surface_set_keyboard(keyboard_to);
+            keyboard_changed = 1;
+            printf("[%.2f] keyboard -> %d\n", t, keyboard_to);
+        }
         if (layer_at >= 0 && !layer_changed && t >= layer_at) {
             mew_surface_set_layer(layer_to);
             layer_changed = 1;
@@ -203,8 +210,8 @@ int main(int argc, char **argv)
             mew_surface_get_position(&sx, &sy);
             char out[64];
             mew_surface_get_output(out, sizeof out);
-            printf("[%.2f] presented=%d dropped=%d rects=%d pos=%d,%d output=%s layer=%d\n", t, presented, dropped,
-                   mew_surface_region_rects(), sx, sy, out, mew_surface_get_layer());
+            printf("[%.2f] presented=%d dropped=%d rects=%d views=%d pos=%d,%d output=%s layer=%d\n", t, presented, dropped,
+                   mew_surface_region_rects(), mew_surface_view_count(), sx, sy, out, mew_surface_get_layer());
             fflush(stdout);
             last_report = now_s();
         }
