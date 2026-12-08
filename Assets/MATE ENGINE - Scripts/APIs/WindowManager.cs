@@ -143,6 +143,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     IWindowManagerImplementation _windowManagerImplementation = null;
 
     private Vector2 _lastPos;
+    private float _nextDragLog;
 
     private void Update()
     {
@@ -155,6 +156,11 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
             var currentMousePos = GetMousePosition();
             var delta = currentMousePos - _initialMousePos;
             var newPos = _initialWindowPos + delta;
+            if (WaylandLayerHost.DebugLog && Time.unscaledTime >= _nextDragLog)
+            {
+                _nextDragLog = Time.unscaledTime + 0.1f;
+                WaylandLayerHost.Log($"dragging: mouse {currentMousePos} (layer {(LayerInput.HasGlobalPosition ? LayerInput.GlobalPosition.ToString() : "-")}, age {Time.unscaledTime - LayerInput.LastMotionTime:F2}s), window -> {newPos}");
+            }
             if (newPos == _lastPos) return;
             SetWindowPosition(newPos);
             _lastPos = newPos;
@@ -247,6 +253,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     public void OnPointerDown(PointerEventData eventData)
     {
+        if (WaylandLayerHost.DebugLog) WaylandLayerHost.Log($"drag start at {GetMousePosition()}, window {GetWindowPosition()}");
         _initialMousePos = GetMousePosition();
         _initialWindowPos = GetWindowPosition();
         _isDragging = true;

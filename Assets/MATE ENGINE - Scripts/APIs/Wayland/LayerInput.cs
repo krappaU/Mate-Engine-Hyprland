@@ -22,6 +22,13 @@ namespace APIs.Wayland
         /// <summary>Pointer position in global layout coordinates, valid while <see cref="HasGlobalPosition"/>.</summary>
         public static Vector2Int GlobalPosition { get; private set; }
         public static bool HasGlobalPosition { get; private set; }
+        /// <summary>
+        /// False after an enter without usable coordinates: Hyprland focuses a surface whose input region appeared
+        /// under a still pointer only on the next button press, and reports (-1, -1) then.
+        /// </summary>
+        public static bool PositionKnown { get; private set; }
+        /// <summary>Time.unscaledTime of the last pointer position from the compositor.</summary>
+        public static float LastMotionTime { get; private set; } = -1f;
         public static int Modifiers { get; private set; }
 
         const int ButtonCount = 5;
@@ -59,6 +66,7 @@ namespace APIs.Wayland
             PointerInside = false;
             KeyboardFocus = false;
             HasGlobalPosition = false;
+            PositionKnown = false;
             Modifiers = 0;
         }
 
@@ -68,7 +76,13 @@ namespace APIs.Wayland
             {
                 case MEWayland.EvPointerEnter:
                     PointerInside = true;
-                    SetPointer(e);
+                    if (e.x >= 0 && e.y >= 0)
+                        SetPointer(e);
+                    else
+                    {
+                        PositionKnown = false;
+                        HasGlobalPosition = false;
+                    }
                     break;
                 case MEWayland.EvPointerMotion:
                     SetPointer(e);
@@ -76,6 +90,7 @@ namespace APIs.Wayland
                 case MEWayland.EvPointerLeave:
                     PointerInside = false;
                     HasGlobalPosition = false;
+                    PositionKnown = false;
                     break;
                 case MEWayland.EvPointerButton:
                     if (e.code < 0 || e.code >= ButtonCount)
@@ -160,6 +175,17 @@ namespace APIs.Wayland
             SurfacePosition = new Vector2(e.x, e.y);
             GlobalPosition = new Vector2Int(Mathf.RoundToInt(e.gx), Mathf.RoundToInt(e.gy));
             HasGlobalPosition = true;
+            PositionKnown = true;
+            LastMotionTime = Time.unscaledTime;
+        }
+
+        /// <summary>Fills an unknown pointer position from the window manager's cursor position.</summary>
+        internal static void SetFromGlobal(Vector2Int global, Vector2Int surfaceOrigin)
+        {
+            GlobalPosition = global;
+            SurfacePosition = global - surfaceOrigin;
+            HasGlobalPosition = true;
+            PositionKnown = true;
         }
 
         /// <summary>Unity screen coordinates (origin bottom-left) of the pointer.</summary>

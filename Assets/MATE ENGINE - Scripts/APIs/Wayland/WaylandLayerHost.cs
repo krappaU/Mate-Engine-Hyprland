@@ -33,6 +33,16 @@ namespace APIs.Wayland
         /// <summary>Raised on the main thread when the presenter stops (the compositor went away or the plugin failed).</summary>
         public static event Action Stopped;
 
+        /// <summary>
+        /// The window manager's idea of the cursor position (global layout coordinates), used when the compositor
+        /// gave the layer surface focus without coordinates. Set by the window manager integration.
+        /// </summary>
+        public static Func<Vector2Int?> CursorPositionFallback;
+
+        /// <summary>MATEENGINE_LAYER_DEBUG=1: log the layer surface's input events (except motion).</summary>
+        public static readonly bool DebugLog = Environment.GetEnvironmentVariable("MATEENGINE_LAYER_DEBUG") == "1";
+        int _debugMotions = 40;
+
         const string Namespace = "mateengine";
         const int MaxReadbacksInFlight = 3;
         const float InitialPlacementTimeout = 3f;
@@ -342,10 +352,17 @@ namespace APIs.Wayland
             {
                 for (int i = 0; i < count; i++)
                 {
+                    if (DebugLog && (_events[i].type != MEWayland.EvPointerMotion || _debugMotions-- > 0))
+                        Log($"event {_events[i].type} code {_events[i].code} state {_events[i].state} at {_events[i].x},{_events[i].y} (global {_events[i].gx},{_events[i].gy})");
                     LayerInput.OnEvent(_events[i]);
                     if (_events[i].type == MEWayland.EvOutputsChanged)
                         RefreshOutputs();
                 }
+            }
+            if (LayerInput.PointerInside && !LayerInput.PositionKnown && CursorPositionFallback?.Invoke() is Vector2Int cursor)
+            {
+                LayerInput.SetFromGlobal(cursor, Position);
+                if (DebugLog) Log($"pointer position from the window manager: {cursor}");
             }
             if (_surfaceCreated)
                 _outputName = MEWayland.SurfaceOutput;
@@ -385,9 +402,10 @@ namespace APIs.Wayland
         {
             if (!_surfaceCreated)
                 return;
-            // keyboard only while a menu is open: then a click on the surface focuses it, typing goes to the menu
-            bool menuOpen = MenuActions.IsAnyMenuOpen();
-            var keyboard = menuOpen ? MEWayland.KeyboardOnDemand : MEWayland.KeyboardNone;
+            // The avatar takes the keyboard on demand (click, or hover with follow_mouse), like a window: text fields
+            // get typing, and Hyprland only keeps a drag going across monitors while some surface has keyboard
+            // focus. (The plugin keeps new surfaces unfocusable until they show their first frame.)
+            var keyboard = MEWayland.KeyboardOnDemand;
             if (keyboard != _keyboardMode)
             {
                 _keyboardMode = keyboard;
@@ -578,6 +596,6 @@ namespace APIs.Wayland
 
         #endregion
 
-        static void Log(string message) => Console.WriteLine($"\u001b[36m{nameof(WaylandLayerHost)}: {message}\u001b[0m");
+        internal static void Log(string message) => Console.WriteLine($"\u001b[36m{nameof(WaylandLayerHost)}: {message}\u001b[0m");
     }
 }

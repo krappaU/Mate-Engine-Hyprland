@@ -77,8 +77,9 @@ public class AvatarHideHandler : MonoBehaviour
             if (anchorLeftDesk < 0) anchorLeftDesk = wrCur.x + Math.Max(1, wrCur.width / 2);
             if (anchorRightDesk < 0) anchorRightDesk = wrCur.x + Math.Max(1, wrCur.width / 2);
 
-            bool nearLeft = anchorLeftDesk - mon.x <= Math.Max(1, snapThresholdPx);
-            bool nearRight = mon.x + mon.width - anchorRightDesk <= Math.Max(1, snapThresholdPx);
+            // only outer edges hide the avatar; between two monitors it just moves on to the next one
+            bool nearLeft = anchorLeftDesk - mon.x <= Math.Max(1, snapThresholdPx) && !HasNeighbour(mon, Side.Left, cp.y);
+            bool nearRight = mon.x + mon.width - anchorRightDesk <= Math.Max(1, snapThresholdPx) && !HasNeighbour(mon, Side.Right, cp.y);
 
             if (snappedSide == Side.None)
             {
@@ -185,7 +186,8 @@ public class AvatarHideHandler : MonoBehaviour
         SetHide(false, false);
         smoothingActive = false;
         velX = velY = 0;
-        SetTopMost(false);
+        // back to what the user chose (forcing "not topmost" sends the avatar below all windows on Wayland)
+        SetTopMost(SaveLoadHandler.Instance == null || SaveLoadHandler.Instance.data.isTopmost);
     }
 
     void SetHide(bool left, bool right)
@@ -224,6 +226,18 @@ public class AvatarHideHandler : MonoBehaviour
             WindowManager.Instance.SetWindowPosition(ix, iy);
             WindowManager.Instance.SetWindowSize(w, h);
         }
+    }
+
+    /// <summary>Is there another monitor directly beyond this monitor's left/right edge at height y?</summary>
+    bool HasNeighbour(RectInt mon, Side side, int y)
+    {
+        foreach (var other in WindowManager.Instance.GetAllMonitors().Values)
+        {
+            if (other.Equals(mon) || y < other.y || y >= other.y + other.height) continue;
+            if (side == Side.Left && Math.Abs(other.x + other.width - mon.x) <= 1) return true;
+            if (side == Side.Right && Math.Abs(other.x - (mon.x + mon.width)) <= 1) return true;
+        }
+        return false;
     }
 
     RectInt GetCurrentMonitorRect(Vector2Int cp)

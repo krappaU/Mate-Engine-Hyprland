@@ -86,6 +86,13 @@ namespace APIs.Hyprland
             ShowError($"LUA Config: {_HyprlandDispatcher.LUAConfigMode}");
 
             WaylandLayerHost.Stopped += () => _PresenterStopped = true;
+            // the layer surface sometimes gets pointer focus without coordinates; hyprctl's cursor position is exact
+            // while the pointer stands still, which is exactly when that happens
+            WaylandLayerHost.CursorPositionFallback = () =>
+            {
+                TriggerImidiateUpdates();
+                return _LastCursorPosition == Vector2Int.zero ? (Vector2Int?)null : _LastCursorPosition;
+            };
 
             _HyprlandEventReader = new HyprlandEventReader();
             _HyprlandEventReader.HyprlandEvent += HyprlandEvent;
@@ -423,7 +430,7 @@ namespace APIs.Hyprland
                             await RefreshAvatarVisibilityAsync();
                         }
                         // update tracking variables
-                        if (c % 50 == 0 || _ImidiateStopWatch.IsRunning || _MouseOverWindow)
+                        if (c % 50 == 0 || _ImidiateStopWatch.IsRunning || _MouseOverWindow || (LayerMode && IsDragging))
                             _LastCursorPosition = await _HyprlandDispatcher.GetCursorPositionAsync();
                         if (c == 250 || _ImidiateStopWatch.IsRunning || _MouseOverWindow)
                         {
@@ -692,8 +699,11 @@ namespace APIs.Hyprland
 
         public Vector2Int GetMousePosition()
         {
-            // main thread: while the pointer is over the layer surface (or dragging it) its events are exact
-            if (LayerMode && LayerInput.HasGlobalPosition)
+            // main thread: while the pointer is over the layer surface its events are exact. During a drag Hyprland
+            // stops sending them once the pointer is on another monitor; then hyprctl's position (polled fast while
+            // dragging) takes over.
+            if (LayerMode && LayerInput.HasGlobalPosition &&
+                (!IsDragging || Time.unscaledTime - LayerInput.LastMotionTime < 0.05f))
                 return LayerInput.GlobalPosition;
             //ShowError(_LastCursorPosition);
             return _LastCursorPosition;
