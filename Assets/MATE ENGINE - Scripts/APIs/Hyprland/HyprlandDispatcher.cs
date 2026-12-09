@@ -3,11 +3,13 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace APIs.Hyprland
@@ -140,6 +142,52 @@ namespace APIs.Hyprland
         {
             var response = await DispatchCommandAsync("-j/activeworkspace");
             return JsonConvert.DeserializeObject<HyprlandWorkspace>(response);
+        }
+
+        /// <summary>
+        /// A numeric config option: an int, a bool (0/1), or the first value of a list such as gaps ("top right
+        /// bottom left"). Null if Hyprland has no such option (e.g. a plugin's option while it isn't loaded).
+        /// </summary>
+        public async Task<int?> GetOptionIntAsync(string option)
+        {
+            var response = await DispatchCommandAsync($"-j/getoption {option}");
+            try
+            {
+                var json = JObject.Parse(response);
+                if (json.TryGetValue("int", out var i))
+                    return (int)i;
+                if (json.TryGetValue("bool", out var b))
+                    return (bool)b ? 1 : 0;
+                // gaps: "css" in current versions, "custom" in older ones
+                var list = json.TryGetValue("css", out var css) ? (string)css : json.TryGetValue("custom", out var custom) ? (string)custom : null;
+                var first = list?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (int.TryParse(first, out var value))
+                    return value;
+            }
+            catch (Exception)
+            {
+                // not JSON: "no such option"
+            }
+            return null;
+        }
+
+        /// <summary>Like <see cref="GetOptionIntAsync"/>, every value of a list option such as gaps (top, right, bottom, left).</summary>
+        public async Task<int[]> GetOptionIntsAsync(string option)
+        {
+            var response = await DispatchCommandAsync($"-j/getoption {option}");
+            try
+            {
+                var json = JObject.Parse(response);
+                if (json.TryGetValue("int", out var i))
+                    return new[] { (int)i };
+                var list = json.TryGetValue("css", out var css) ? (string)css : json.TryGetValue("custom", out var custom) ? (string)custom : null;
+                var values = list?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => int.TryParse(v, out var n) ? n : 0).ToArray();
+                return values is { Length: > 0 } ? values : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         public async Task<Vector2Int> GetCursorPositionAsync()

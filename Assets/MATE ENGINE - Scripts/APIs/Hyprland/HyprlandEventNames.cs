@@ -61,6 +61,9 @@ namespace APIs.Hyprland
         // A surface was removed from a layer
         public const string LayerRemoved = "closelayer";
 
+        // The config was (re)loaded
+        public const string ConfigReloaded = "configreloaded";
+
         // A windows was moved into a windowgroup
         public const string MoveWindowIntoGroup = "moveintogroup";
         // A windows was moved out of a windowgroup

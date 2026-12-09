@@ -204,6 +204,13 @@ namespace APIs.Hyprland
                                 await MoveUnityWindowToAsync(target);
                             break;
                         }
+                    case HyprlandEventNames.ConfigReloaded:
+                        {
+                            await UpdateDecorationSettingsAsync();
+                            _LastHashCode = 0;
+                            TriggerImidiateUpdates();
+                            break;
+                        }
                     case HyprlandEventNames.CreateWorkspace:
                     case HyprlandEventNames.DestroyWorkspace:
                     case HyprlandEventNames.MoveToWorkspaceToMonitor:
@@ -488,6 +495,8 @@ namespace APIs.Hyprland
                         var workspace = await _HyprlandDispatcher.GetActiveWorkspace();
                         _CurrentWorkspace = workspace.id;
                         _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
+                        if (!_DecorationsKnown)
+                            await UpdateDecorationSettingsAsync();
                         await UpdateLayersAsync();
                         await UpdateWindowsAsync();
                         if (_Window != null)
@@ -686,6 +695,9 @@ namespace APIs.Hyprland
                 _Clients.TryRemove(closedWindow, out _);
 
             foreach (var client in clients.clients)
+                client.topDecoration = TopDecoration(client, clients.clients);
+
+            foreach (var client in clients.clients)
             {
                 // workspace changed of the snapped window before the event caught it
                 if (LayerMode)
@@ -707,6 +719,67 @@ namespace APIs.Hyprland
             TriggerImidiateUpdates();
             // foreach(var client in _Clients)
             //     ShowError($"{client.Key}: {client.Value.address}, {client.Value.title}, {client.Value.atVector}, {client.Value.sizeVector}");
+        }
+
+        // --- window decorations ---
+        // hyprctl reports a window's client area. Its visible top edge is higher: above it are the border and, with
+        // the hyprbars plugin, a title bar (unless a rule turns it off for that window, which can't be queried).
+        volatile bool _DecorationsKnown;
+        int _BorderSize;
+        int _BarHeight;
+        int _GapsOutTop;
+        int _GapsIn;
+
+        async Task UpdateDecorationSettingsAsync()
+        {
+            _BorderSize = await _HyprlandDispatcher.GetOptionIntAsync("general:border_size") ?? 0;
+            // null while the plugin isn't loaded
+            var barsEnabled = await _HyprlandDispatcher.GetOptionIntAsync("plugin:hyprbars:enabled");
+            var barHeight = await _HyprlandDispatcher.GetOptionIntAsync("plugin:hyprbars:bar_height");
+            _BarHeight = barsEnabled == 0 ? 0 : barHeight ?? 0;
+            var gapsOut = await _HyprlandDispatcher.GetOptionIntsAsync("general:gaps_out");
+            var gapsIn = await _HyprlandDispatcher.GetOptionIntsAsync("general:gaps_in");
+            _GapsOutTop = gapsOut is { Length: > 0 } ? gapsOut[0] : 0;
+            // gaps_in is top, right, bottom, left: between two windows lie one's bottom and the other's top gap
+            _GapsIn = gapsIn is { Length: > 2 } ? gapsIn[0] + gapsIn[2] : gapsIn is { Length: > 0 } ? gapsIn[0] * 2 : 0;
+            _DecorationsKnown = true;
+        }
+
+        /// <summary>Pixels between a window's visible top edge and its client area.</summary>
+        int TopDecoration(HyprlandClient window, HyprlandClient[] all)
+        {
+            if (window.at == null || window.size == null || window.fullscreen != 0 || window.pid == _OwnPid)
+                return 0;
+            // floating windows: border plus a title bar if hyprbars is loaded
+            var guess = _BorderSize + _BarHeight;
+            if (window.floating)
+                return guess;
+            // tiled windows: their tile starts gaps_out below the monitor's bars, or gaps_in below the tile above; what
+            // lies between that edge and the client area is decoration (border, title bar, group bar)
+            var top = window.at[1];
+            var edge = int.MinValue;
+            var monitor = _Monitors?.FirstOrDefault(m => m.id == window.monitor);
+            if (monitor != null)
+            {
+                var candidate = monitor.y + (monitor.reserved is { Length: > 1 } ? monitor.reserved[1] : 0) + _GapsOutTop;
+                if (candidate <= top)
+                    edge = candidate;
+            }
+            foreach (var other in all)
+            {
+                if (other == window || other.floating || other.at == null || other.size == null || other.fullscreen != 0 ||
+                    !SameWorkspace(other.workspace, window.workspace))
+                    continue;
+                // only tiles that overlap horizontally can be above this one
+                if (other.at[0] >= window.at[0] + window.size[0] || other.at[0] + other.size[0] <= window.at[0])
+                    continue;
+                var candidate = other.at[1] + other.size[1] + _BorderSize + _GapsIn;
+                if (candidate <= top && candidate > edge)
+                    edge = candidate;
+            }
+            var decoration = top - edge;
+            // no edge found, or one far off (e.g. special workspaces are scaled down): guess
+            return edge != int.MinValue && decoration <= _BorderSize + _BarHeight + 40 ? decoration : guess;
         }
 
         async Task UpdateFocusableAsync()
@@ -927,6 +1000,12 @@ namespace APIs.Hyprland
             }
             var pos = w.atVector;
             var size = w.sizeVector;
+            // the visible top edge: the avatar sits on the border / title bar, not on the client area below them
+            if (w.topDecoration > 0)
+            {
+                pos.y -= w.topDecoration;
+                size.y += w.topDecoration;
+            }
             // tiled windows returned  with reduced height to enable snapping
             if (w.address != _Window?.address && !w.floating)
                 size = new Vector2Int(w.sizeVector.x, 100); 

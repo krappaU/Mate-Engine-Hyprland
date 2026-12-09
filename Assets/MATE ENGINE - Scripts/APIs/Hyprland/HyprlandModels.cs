@@ -33,8 +33,10 @@ namespace APIs.Hyprland
         public int y;
         public Vector2Int position => new Vector2Int(x, y);
         public HyprlandWorkspace activeWorkspace;
-        // the special workspace shown on top of this monitor (id 0 when none)
+        // the special workspace shown on top of this monitor (empty name when none; Hyprland 0.57 gives no id)
         public HyprlandWorkspace specialWorkspace;
+        // space taken by bars (exclusive layer surfaces): left, top, right, bottom
+        public int[] reserved;
         public bool disabled;
     }
 
@@ -65,6 +67,9 @@ namespace APIs.Hyprland
         public bool xwayland;
         public HyprlandWorkspace workspace;
         public int focusHistoryID;
+        // pixels of decoration (border, title bar) above the client area that "at" reports; -1: not known
+        [JsonIgnore]
+        public int topDecoration = -1;
     }
 
     [JsonObject]
