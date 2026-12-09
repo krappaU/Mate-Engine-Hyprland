@@ -40,6 +40,8 @@ public static class SteamWorkshop
     static List<string> _contentDirectories;
     static List<Item> _items;
     static string _lastSummary;
+    static string _signature;
+    static string _appliedSignature; // what the library and mod list last loaded
 
     /// <summary>MateEngine's Workshop content folders that exist on this machine.</summary>
     public static IReadOnlyList<string> ContentDirectories
@@ -61,9 +63,13 @@ public static class SteamWorkshop
         }
     }
 
-    /// <summary>Looks for the Steam libraries and the items in them again (subscriptions may have changed).</summary>
-    public static void Refresh()
+    /// <summary>
+    /// Looks for the Steam libraries and the items in them again (subscriptions may have changed). Returns whether
+    /// the items differ from the last scan.
+    /// </summary>
+    public static bool Refresh()
     {
+        string before = _signature;
         try
         {
             _contentDirectories = FindContentDirectories();
@@ -75,6 +81,13 @@ public static class SteamWorkshop
                 : $"{_items.Count - mods} models, {mods} mods in {string.Join(", ", _contentDirectories)}";
             if (summary != _lastSummary) Debug.Log("[SteamWorkshop] " + summary);
             _lastSummary = summary;
+
+            var sig = new StringBuilder();
+            foreach (var item in _items)
+                sig.Append(item.Id).Append('=').Append(item.File).Append('@')
+                   .Append(System.IO.File.GetLastWriteTimeUtc(item.File).Ticks).Append(';');
+            _signature = sig.ToString();
+            _appliedSignature ??= _signature; // the first scan is the one the lists load at startup
         }
         catch (Exception e)
         {
@@ -82,6 +95,50 @@ public static class SteamWorkshop
             _contentDirectories ??= new List<string>();
             _items ??= new List<Item>();
         }
+        return before != null && before != _signature;
+    }
+
+    /// <summary>Scans again and reloads the avatar library and the mod list (the refresh buttons).</summary>
+    public static void RefreshAll()
+    {
+        Refresh();
+        var library = UnityEngine.Object.FindFirstObjectByType<AvatarLibraryMenu>(FindObjectsInactive.Include);
+        if (library != null) library.ReloadAvatars();
+        var mods = UnityEngine.Object.FindFirstObjectByType<MEModHandler>(FindObjectsInactive.Include);
+        if (mods != null) mods.ReloadMods();
+        _appliedSignature = _signature;
+    }
+
+    /// <summary>Reloads both lists when a panel opens and the Workshop items changed since the last scan.</summary>
+    public static void RefreshIfChanged()
+    {
+        Refresh();
+        if (_signature != _appliedSignature) RefreshAll();
+    }
+
+    /// <summary>
+    /// A "Refresh" button made from an existing one (same look), with its own click handler and no localized label.
+    /// </summary>
+    public static UnityEngine.UI.Button MakeRefreshButton(UnityEngine.UI.Button template, Transform parent)
+    {
+        if (template == null || parent == null) return null;
+        var button = UnityEngine.Object.Instantiate(template, parent, false);
+        button.name = "RefreshWorkshopButton";
+        button.onClick = new UnityEngine.UI.Button.ButtonClickedEvent();
+        foreach (var mb in button.GetComponentsInChildren<MonoBehaviour>(true))
+            if (mb != null && mb.GetType().Name.IndexOf("Locali", StringComparison.OrdinalIgnoreCase) >= 0)
+                UnityEngine.Object.Destroy(mb);
+        foreach (var text in button.GetComponentsInChildren<TMPro.TMP_Text>(true))
+            text.text = "REFRESH";
+        button.onClick.AddListener(RefreshAll);
+        return button;
+    }
+
+    /// <summary>Calls back when its GameObject becomes active (a panel opening).</summary>
+    public sealed class OnEnableHook : MonoBehaviour
+    {
+        public Action Enabled;
+        void OnEnable() => Enabled?.Invoke();
     }
 
     public static IEnumerable<Item> Models()

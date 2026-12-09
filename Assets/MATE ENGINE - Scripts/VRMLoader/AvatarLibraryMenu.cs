@@ -86,6 +86,46 @@ public class AvatarLibraryMenu : MonoBehaviour
 
         LoadAvatarList();
         RefreshUI();
+        AddWorkshopRefresh();
+    }
+
+    // thumbnails loaded from disk, destroyed when the list is rebuilt
+    private readonly List<Texture2D> loadedThumbnails = new List<Texture2D>();
+
+    private Button workshopRefreshButton;
+
+    /// <summary>
+    /// A Refresh button at the top of the list (outside its layout, which spaces the rows; the rows are moved down
+    /// to make room), and a rescan of the Steam Workshop folders whenever the library opens.
+    /// </summary>
+    private void AddWorkshopRefresh()
+    {
+        if (libraryPanel == null || contentParent == null) return;
+        libraryPanel.AddComponent<SteamWorkshop.OnEnableHook>().Enabled = SteamWorkshop.RefreshIfChanged;
+
+        var modHandler = FindFirstObjectByType<MEModHandler>(FindObjectsInactive.Include);
+        var template = modHandler != null ? modHandler.loadModButton : null;
+        if (template == null) return;
+
+        const float strip = 52f;
+        var layout = contentParent.GetComponent<VerticalLayoutGroup>();
+        if (layout != null)
+        {
+            layout.padding.top += (int)strip;
+            LayoutRebuilder.MarkLayoutForRebuild((RectTransform)contentParent);
+        }
+
+        // the template is scaled down (and stretches with its panel): keep its scale and its current size
+        var size = ((RectTransform)template.transform).rect.size;
+        var button = SteamWorkshop.MakeRefreshButton(template, contentParent);
+        if (button == null) return;
+        workshopRefreshButton = button;
+        button.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        var brt = (RectTransform)button.transform;
+        float scale = brt.localScale.y;
+        brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(1f, 1f);
+        brt.sizeDelta = size;
+        brt.anchoredPosition = new Vector2(-24f, -(strip - size.y * scale) / 2f);
     }
 
     public void OpenLibrary()
@@ -218,7 +258,11 @@ public class AvatarLibraryMenu : MonoBehaviour
     private void RefreshUI()
     {
         foreach (Transform child in contentParent)
-            Destroy(child.gameObject);
+            if (workshopRefreshButton == null || child != workshopRefreshButton.transform)
+                Destroy(child.gameObject);
+        foreach (var tex in loadedThumbnails)
+            if (tex != null) Destroy(tex);
+        loadedThumbnails.Clear();
         if (defaultAvatarPrefab != null)
         {
             GameObject item = Instantiate(
@@ -354,6 +398,7 @@ public class AvatarLibraryMenu : MonoBehaviour
             Texture2D tex = new Texture2D(2, 2);
             tex.LoadImage(imageBytes);
             thumbnail.texture = tex;
+            loadedThumbnails.Add(tex);
         }
 
         loadButton.onClick.RemoveAllListeners();

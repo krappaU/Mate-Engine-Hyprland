@@ -28,7 +28,29 @@ public class MEModHandler : MonoBehaviour
         modFolderPath = Path.Combine(Application.persistentDataPath, "Mods");
         Directory.CreateDirectory(modFolderPath);
         if (loadModButton != null) loadModButton.onClick.AddListener(OpenFileDialogAndLoadMod);
+        AddWorkshopRefresh();
         StartCoroutine(BootLoadMods());
+    }
+
+    /// <summary>Rescans the Steam Workshop folders and rebuilds the mod list (the Refresh buttons).</summary>
+    public void ReloadMods() => LoadAllModsInFolder();
+
+    // thumbnails loaded from disk, destroyed when the list is rebuilt
+    readonly List<Texture2D> loadedThumbnails = new List<Texture2D>();
+
+    /// <summary>A Refresh button left of "Load Mod", and a rescan of the Workshop folders when the list opens.</summary>
+    void AddWorkshopRefresh()
+    {
+        if (loadModButton == null) return;
+        var parent = loadModButton.transform.parent;
+        parent.gameObject.AddComponent<SteamWorkshop.OnEnableHook>().Enabled = SteamWorkshop.RefreshIfChanged;
+
+        var button = SteamWorkshop.MakeRefreshButton(loadModButton, parent);
+        if (button == null) return;
+        var src = (RectTransform)loadModButton.transform;
+        var rt = (RectTransform)button.transform;
+        rt.SetSiblingIndex(src.GetSiblingIndex() + 1);
+        rt.anchoredPosition = src.anchoredPosition - new Vector2(src.rect.width * src.localScale.x + 12f, 0f);
     }
 
     System.Collections.IEnumerator BootLoadMods()
@@ -41,6 +63,9 @@ public class MEModHandler : MonoBehaviour
     {
         for (int i = modListContainer.childCount - 1; i >= 0; i--) Destroy(modListContainer.GetChild(i).gameObject);
         loadedMods.Clear();
+        foreach (var tex in loadedThumbnails)
+            if (tex != null) Destroy(tex);
+        loadedThumbnails.Clear();
 
         var files = new List<string>();
         try
@@ -228,7 +253,8 @@ public class MEModHandler : MonoBehaviour
             string a = ReadAuthorFromModInfo(extractedDir);
             string t = ReadTypeFromModType(extractedDir, "Mod");
             GlobalBundles.TryGetValue(id, out var retained);
-            var entry = new ModEntry { name = id, instance = existing, localPath = mePath, extractedPath = extractedDir, type = ModType.MEObject, enabled = state, author = a, typeText = t, retainedBundle = retained };
+            var entry = new ModEntry { name = id, instance = existing, localPath = mePath, extractedPath = extractedDir, type = ModType.MEObject, enabled = state, author = a, typeText = t, retainedBundle = retained,
+                                       isVoicePack = existing.GetComponentInChildren<MEVoicePack>(true) != null };
             loadedMods.Add(entry);
             AddToModListUI(entry, state);
             return;
@@ -322,6 +348,14 @@ public class MEModHandler : MonoBehaviour
         bool initialState = GetSavedStateOrDefault(id, true);
         instance.SetActive(false);
         PreloadAudioClipsFromMEVoicePack(instance);
+        // voice packs replace the same sounds (and restore them when turned off): one at a time
+        bool isVoicePack = instance.GetComponentInChildren<MEVoicePack>(true) != null;
+        if (isVoicePack && initialState && loadedMods.Exists(m => m.isVoicePack && m.instance != null && m.instance.activeSelf))
+        {
+            initialState = false;
+            PersistState(id, false);
+            Debug.Log("[MEModHandler] Voice pack " + id + " turned off: another voice pack is on");
+        }
         instance.SetActive(initialState);
         instance.name = "ME_" + id;
 
@@ -330,7 +364,7 @@ public class MEModHandler : MonoBehaviour
         Debug.Log("[MEModHandler] Loaded mod " + id + (initialState ? "" : " (off)") + ": " + mePath);
         string a2 = ReadAuthorFromModInfo(extractedDir);
         string t2 = ReadTypeFromModType(extractedDir, "Mod");
-        var entry2 = new ModEntry { name = id, instance = instance, localPath = mePath, extractedPath = extractedDir, type = ModType.MEObject, enabled = initialState, author = a2, typeText = t2, retainedBundle = bundle };
+        var entry2 = new ModEntry { name = id, instance = instance, localPath = mePath, extractedPath = extractedDir, type = ModType.MEObject, enabled = initialState, author = a2, typeText = t2, retainedBundle = bundle, isVoicePack = isVoicePack };
         loadedMods.Add(entry2);
         AddToModListUI(entry2, initialState);
     }
@@ -488,11 +522,17 @@ public class MEModHandler : MonoBehaviour
         if (tog != null)
         {
             tog.isOn = initialState;
+            mod.toggle = tog;
             if (mod.type == ModType.MEObject)
             {
                 if (mod.instance != null) mod.instance.SetActive(initialState);
                 tog.onValueChanged.AddListener(a =>
                 {
+                    // turning a voice pack on turns the others off first (each restores the sounds it replaced)
+                    if (a && mod.isVoicePack)
+                        foreach (var other in loadedMods.ToList())
+                            if (other != mod && other.isVoicePack && other.toggle != null && other.toggle.isOn)
+                                other.toggle.isOn = false;
                     if (mod.instance != null) mod.instance.SetActive(a);
                     PersistState(mod.name, a);
                 });
@@ -600,7 +640,7 @@ public class MEModHandler : MonoBehaviour
         return null;
     }
 
-    [Serializable] class ModEntry { public string name; public GameObject instance; public string localPath; public string extractedPath; public ModType type; public bool enabled; public string author; public string typeText; public AssetBundle retainedBundle; }
+    [Serializable] class ModEntry { public string name; public GameObject instance; public string localPath; public string extractedPath; public ModType type; public bool enabled; public string author; public string typeText; public AssetBundle retainedBundle; public bool isVoicePack; public Toggle toggle; }
     [Serializable] class ModInfo { public string name; public string author; public string description; public string weblink; public string buildTarget; public string timestamp; }
     [Serializable] class ModTypeInfo { public string type; }
 
@@ -663,6 +703,7 @@ public class MEModHandler : MonoBehaviour
         var bytes = File.ReadAllBytes(p);
         var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         tex.LoadImage(bytes);
+        loadedThumbnails.Add(tex);
         img.texture = tex;
     }
 }
