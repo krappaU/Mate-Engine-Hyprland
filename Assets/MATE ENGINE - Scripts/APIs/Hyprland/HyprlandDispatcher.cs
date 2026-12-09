@@ -112,11 +112,14 @@ namespace APIs.Hyprland
 
         public bool SocketExists() => SockerExistsImpl(_SocketName);
 
-        public async Task<HyprlandClients> GetClientsAsync()
+        /// <param name="unchangedHashCode">if the reply's hash code is this one, it isn't parsed (clients is null)</param>
+        public async Task<HyprlandClients> GetClientsAsync(int unchangedHashCode = 0)
         {
             var response = await DispatchCommandAsync("-j/clients");
             response = $"{{ \"clients\" : {response} }}";
             var hashcode = response.GetHashCode();
+            if (unchangedHashCode != 0 && hashcode == unchangedHashCode)
+                return new HyprlandClients { hashCode = hashcode };
             // Newtonsoft, not JsonUtility: this runs on a worker thread, and JsonUtility is native Unity code
             // that crashes when the reply arrives while the engine shuts down
             var clients = JsonConvert.DeserializeObject<HyprlandClients>(response);

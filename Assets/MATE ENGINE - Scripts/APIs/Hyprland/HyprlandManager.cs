@@ -479,11 +479,22 @@ namespace APIs.Hyprland
             // inits high poling rates
             _ImidiateStopWatch.Reset();
             _ImidiateStopWatch.Start();
+            _NextCursorPoll = _NextWindowsPoll = 0;
         }
+
+        // polling: the cursor feeds eye tracking, drags and (XWayland) click-through; the window list feeds sitting.
+        // Faster for a moment after the layout changed (TriggerImidiateUpdates), while dragging, or with the pointer
+        // over the XWayland window. (This used to poll every millisecond and kept a CPU core busy.)
+        const int _CursorPollIdleMs = 50;
+        const int _CursorPollBusyMs = 16;
+        const int _WindowsPollIdleMs = 250;
+        const int _WindowsPollBusyMs = 33;
+        readonly Stopwatch _PollClock = Stopwatch.StartNew();
+        long _NextCursorPoll;
+        long _NextWindowsPoll;
 
         async Task UpdateAsync(CancellationToken cancellationToken)
         {
-            var c = 0;
             while (!cancellationToken.IsCancellationRequested)
             {
                 try
@@ -501,6 +512,8 @@ namespace APIs.Hyprland
                         await UpdateWindowsAsync();
                         if (_Window != null)
                             await SetInitialWindowPropsAsync();
+                        else
+                            await Task.Delay(100, cancellationToken);
                     }
                     else
                     {
@@ -512,29 +525,36 @@ namespace APIs.Hyprland
                             _LastShowOnAllWorkspaces = ShowOnAllWorkspaces;
                             await RefreshAvatarVisibilityAsync();
                         }
-                        // update tracking variables
-                        if (c % 50 == 0 || _ImidiateStopWatch.IsRunning || _MouseOverWindow || (LayerMode && IsDragging))
-                            _LastCursorPosition = await _HyprlandDispatcher.GetCursorPositionAsync();
-                        if (c == 250 || _ImidiateStopWatch.IsRunning || _MouseOverWindow)
+                        var busy = _ImidiateStopWatch.IsRunning || _MouseOverWindow;
+                        if (_PollClock.ElapsedMilliseconds >= _NextCursorPoll)
                         {
-                            await UpdateWindowsAsync();
+                            _LastCursorPosition = await _HyprlandDispatcher.GetCursorPositionAsync();
+                            _NextCursorPoll = _PollClock.ElapsedMilliseconds + (busy || (LayerMode && IsDragging) ? _CursorPollBusyMs : _CursorPollIdleMs);
                             // with the layer surface the input region comes from the frame's alpha
                             if (!LayerMode)
                                 await UpdateFocusableAsync();
-                            c = 0;
                         }
+                        if (_PollClock.ElapsedMilliseconds >= _NextWindowsPoll)
+                        {
+                            await UpdateWindowsAsync();
+                            _NextWindowsPoll = _PollClock.ElapsedMilliseconds + (busy ? _WindowsPollBusyMs : _WindowsPollIdleMs);
+                        }
+                        // stop high polling rates after _ImidiateStopWatchRuntime elapsed
+                        if (_ImidiateStopWatch.IsRunning && _ImidiateStopWatch.Elapsed >= _ImidiateStopWatchRuntime)
+                            _ImidiateStopWatch.Stop();
+                        var wait = Math.Min(_NextCursorPoll, _NextWindowsPoll) - _PollClock.ElapsedMilliseconds;
+                        await Task.Delay((int)Math.Clamp(wait, 4, _CursorPollIdleMs), cancellationToken);
                     }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
                 catch (Exception ex)
                 {
                     ShowError(ex.ToString());
+                    await Task.Delay(100);
                 }
-                await Task.Delay(1);
-                // stop high polling rates after _ImidiateStopWatchRuntime elapsed
-                if (_ImidiateStopWatch.IsRunning && _ImidiateStopWatch.Elapsed >= _ImidiateStopWatchRuntime)
-                    _ImidiateStopWatch.Stop();
-                //ShowError($"LoopDelay: {delay}");
-                c++;
             }
         }
 
@@ -631,9 +651,9 @@ namespace APIs.Hyprland
 
         async Task UpdateWindowsAsync()
         {
-            var clients = await _HyprlandDispatcher.GetClientsAsync();
-            // layout has not changed => skip
-            if (clients.hashCode == _LastHashCode)
+            var clients = await _HyprlandDispatcher.GetClientsAsync(_LastHashCode);
+            // layout has not changed => skip (not even parsed)
+            if (clients.hashCode == _LastHashCode || clients.clients == null)
                 return;
             _LastHashCode = clients.hashCode;
 
