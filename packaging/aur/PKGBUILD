@@ -1,0 +1,63 @@
+# Maintainer: Your Name <you at example dot com>
+pkgname=mate-engine-hyprland-bin
+_pkgname=mate-engine-hyprland
+pkgver=3.2.0_6.hyprland1
+_version=3.2.0_6-hyprland1
+_tag=X${_version}
+pkgrel=1
+pkgdesc="MateEngine desktop pet with custom VRM support, native Wayland on Hyprland (fork of the unofficial Linux port)"
+arch=('x86_64')
+url="https://github.com/krappaU/Mate-Engine-Hyprland"
+license=('LicenseRef-MateEngine-Pro-License')
+depends=(
+    'bash'
+    'dbus'
+    'glib2'
+    'gtk3'
+    'libayatana-appindicator'
+    'libpulse'
+    'libx11'
+    'libxcomposite'
+    'libxcursor'
+    'libxdamage'
+    'libxext'
+    'libxi'
+    'libxinerama'
+    'libxkbcommon'
+    'libxrandr'
+    'libxrender'
+    'libxss'
+    'libxxf86vm'
+    'vulkan-icd-loader'
+    'wayland'
+)
+optdepends=(
+    'hyprland: native Wayland mode (layer-shell avatar, no window rules needed)'
+    'pipewire-pulse: dancing to audio with PipeWire'
+    'xdg-desktop-portal: desktop ambient light where wlr-screencopy is not available'
+    'mesa-utils: transparent background in X11 mode (glxinfo)'
+    'xorg-xdpyinfo: transparent background in X11 mode if glxinfo fails'
+)
+options=('!strip' '!debug')
+_archive="MateEngineX-Hyprland_${_version}.tar.gz"
+source=("${_archive}::${url}/releases/download/${_tag}/${_archive}"
+        "${_pkgname}.desktop")
+sha256sums=('88456f17f110392bb437d453c2069691d22e5e65aaa39be985e21d9c15211ab1'
+            '26b342af211028138eaefdfc816432380dcb6695455c0fe2a9bb68dbde0d0774')
+
+package() {
+    install -dm755 "${pkgdir}/opt/${_pkgname}"
+    cp -r "${srcdir}/MateEngineX/Payload/." "${pkgdir}/opt/${_pkgname}/"
+    chmod 755 "${pkgdir}/opt/${_pkgname}/launch.sh" "${pkgdir}/opt/${_pkgname}/MateEngineX.x86_64"
+
+    install -dm755 "${pkgdir}/usr/bin"
+    ln -s "/opt/${_pkgname}/launch.sh" "${pkgdir}/usr/bin/${_pkgname}"
+
+    install -Dm644 "${srcdir}/${_pkgname}.desktop" "${pkgdir}/usr/share/applications/${_pkgname}.desktop"
+    install -Dm644 "${pkgdir}/opt/${_pkgname}/MateEngineX_Data/Resources/UnityPlayer.png" \
+        "${pkgdir}/usr/share/pixmaps/${_pkgname}.png"
+
+    install -Dm644 "${srcdir}/MateEngineX/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm644 "${srcdir}/MateEngineX/NOTICE.txt" "${pkgdir}/usr/share/licenses/${pkgname}/NOTICE.txt"
+    cp -r "${srcdir}/MateEngineX/Third Party Licenses" "${pkgdir}/usr/share/licenses/${pkgname}/"
+}
