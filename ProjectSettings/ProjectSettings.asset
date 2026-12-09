@@ -472,8 +472,8 @@ PlayerSettings:
     m_Devices:
     - Oculus
     - OpenVR
-  m_DefaultShaderChunkSizeInMB: 16
-  m_DefaultShaderChunkCount: 0
+  m_DefaultShaderChunkSizeInMB: 4
+  m_DefaultShaderChunkCount: 4
   openGLRequireES31: 0
   openGLRequireES31AEP: 0
   openGLRequireES32: 0
