@@ -220,7 +220,7 @@ public class AvatarWindowHandler : MonoBehaviour
         if (IsSitBlocked()) { if (snappedHWND != IntPtr.Zero) ClearSnapAndHide(); return; }
 
         bool isWindowSitNow = animator.GetBool("isWindowSit");
-        if (isWindowSitNow && !wasSitting) animator.SetFloat(windowSitIndexParam, UnityEngine.Random.Range(0, totalWindowSitAnimations));
+        if (isWindowSitNow && !wasSitting) animator.SetFloat(windowSitIndexParam, PickSitPose());
         wasSitting = isWindowSitNow;
 
         float enumHz = (controller.isDragging || snappedHWND != IntPtr.Zero) ? Mathf.Max(1f, windowEnumFPS) : Mathf.Max(1f, windowEnumIdleFPS);
@@ -314,6 +314,14 @@ public class AvatarWindowHandler : MonoBehaviour
                 }
                 _postSettleRecalib = false;
             }
+        }
+
+        // once released and the sit animation has settled, the body part that pose rests on goes on the edge
+        if (snappedHWND != IntPtr.Zero && !_postSettleRecalib && _seatSettleAt >= 0f && Time.unscaledTime >= _seatSettleAt &&
+            !controller.isDragging && !animator.IsInTransition(0))
+        {
+            _seatSettleAt = -1f;
+            SettleSeatOnPose();
         }
         wasDragging = controller.isDragging;
     }
@@ -414,6 +422,7 @@ public class AvatarWindowHandler : MonoBehaviour
         if (fromUnsnap) _unsnapCooldownUntil = Time.unscaledTime + Mathf.Max(0f, unsnapCooldownSeconds);
         snappedHWND = IntPtr.Zero;
         seatCalibrated = false;
+        _seatSettleAt = -1f;
         SetStuckAboveSnapped(false);
         if (animator != null) { animator.SetBool("isWindowSit", false); animator.SetBool("isTaskbarSit", false); }
         SetTargetQuadActive(false); SetOtherQuadsActive(0);
@@ -563,6 +572,7 @@ public class AvatarWindowHandler : MonoBehaviour
             CalibrateSeatAnchorToDesktopY(top + seatOffsetPx);
 
             _postSettleFrames = 1; _postSettleRecalib = true;
+            _seatSettleAt = Time.unscaledTime + seatSettleSeconds;
 
             if (ComputeSeatDesktop(out float px2, out _))
             {
@@ -667,6 +677,167 @@ public class AvatarWindowHandler : MonoBehaviour
         return true;
     }
 
+    // --- where each sit animation rests ---
+    // At the snap, the seat is whatever point of the body is at the edge at that moment (anywhere within the probe
+    // radius), and the sit animation then moves the body relative to it: how deep the avatar sat depended on the
+    // drag and on the model. Once the animation has settled, the lowest point of the body part that pose rests on
+    // (seat, belly, folded legs...) is put on the edge instead, measured on the skinned mesh so the model's own
+    // shape (a puffy dress, thick thighs) counts. windowSitYOffset still shifts it.
+    [Header("Seat Per Sit Animation")]
+    [Tooltip("Seconds after sitting down (and being released) until the sit animation has settled")]
+    public float seatSettleSeconds = 0.5f;
+    float _seatSettleAt = -1f;
+
+    enum SeatContact { Pelvis, Torso, Thighs, Shins, Feet, Arms }
+
+    static readonly HumanBodyBones[][] _contactBones =
+    {
+        new[] { HumanBodyBones.Hips },
+        new[] { HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest },
+        new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg },
+        new[] { HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg },
+        new[] { HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot, HumanBodyBones.LeftToes, HumanBodyBones.RightToes },
+        new[] { HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightHand },
+    };
+
+    // the body parts each window sit animation rests on (clips of the WindowSit blend tree); the lowest point of
+    // them goes on the edge. Other clips (e.g. from mods) keep the seat taken at the snap.
+    static readonly Dictionary<string, SeatContact[]> _seatContactByClip = new Dictionary<string, SeatContact[]>
+    {
+        // sitting: legs dangling, crossed, or raised to the side
+        { "PET_SIT_01", new[] { SeatContact.Pelvis } },
+        { "PET_SIT_02", new[] { SeatContact.Pelvis } },
+        { "PET_SIT_03", new[] { SeatContact.Pelvis } },
+        { "PET_SIT_05", new[] { SeatContact.Pelvis } },
+        // lying on the side, propped on an arm
+        { "PET_SIT_06", new[] { SeatContact.Shins, SeatContact.Feet, SeatContact.Arms } },
+        // cross-legged
+        { "PET_SIT_07", new[] { SeatContact.Pelvis, SeatContact.Thighs, SeatContact.Shins, SeatContact.Feet } },
+        // lying on the belly, legs up
+        { "BETA_PET_WINDOW_LAY", new[] { SeatContact.Thighs, SeatContact.Arms } },
+    };
+
+    // MATEENGINE_SIT_POSE=<index>: always use that window sit animation (for checking how each one sits)
+    static readonly int _sitPoseOverride =
+        int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_SIT_POSE"), out var pose) ? pose : -1;
+
+    float PickSitPose() => _sitPoseOverride >= 0 ? _sitPoseOverride : UnityEngine.Random.Range(0, totalWindowSitAnimations);
+
+    /// <summary>The window sit clip playing with the most weight.</summary>
+    string CurrentSitClip()
+    {
+        string best = null;
+        float bestWeight = 0f;
+        for (int layer = 0; layer < animator.layerCount; layer++)
+        {
+            float layerWeight = layer == 0 ? 1f : animator.GetLayerWeight(layer);
+            foreach (var info in animator.GetCurrentAnimatorClipInfo(layer))
+            {
+                if (info.clip == null) continue;
+                string name = info.clip.name;
+                if (!name.Contains("SIT") && !name.Contains("LAY")) continue;
+                float weight = info.weight * layerWeight;
+                if (weight > bestWeight) { bestWeight = weight; best = name; }
+            }
+        }
+        return best;
+    }
+
+    readonly List<Vector3> _meshVertices = new List<Vector3>();
+
+    /// <summary>Desktop Y of the lowest point on screen of the mesh skinned (mostly) to these body parts.</summary>
+    bool LowestContactDesktopY(SeatContact[] parts, out float desktopY)
+    {
+        desktopY = 0f;
+        if (targetCamera == null || animator == null || !animator.isHuman) return false;
+        if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt uRect)) return false;
+        var bones = new HashSet<Transform>();
+        foreach (var part in parts)
+            foreach (var hb in _contactBones[(int)part])
+            {
+                var t = animator.GetBoneTransform(hb);
+                if (t != null) bones.Add(t);
+            }
+        if (bones.Count == 0) return false;
+        if (!_skinnedCached || skinned == null) { skinned = GetComponentsInChildren<SkinnedMeshRenderer>(true); _skinnedCached = true; }
+
+        float lowestScreenY = float.PositiveInfinity;
+        foreach (var smr in skinned)
+        {
+            if (smr == null || !smr.enabled || !smr.gameObject.activeInHierarchy) continue;
+            var mesh = smr.sharedMesh;
+            var smrBones = smr.bones;
+            if (mesh == null || !mesh.isReadable || smrBones == null || smrBones.Length == 0) continue;
+            bool[] wanted = null;
+            for (int i = 0; i < smrBones.Length; i++)
+                if (smrBones[i] != null && bones.Contains(smrBones[i])) { wanted ??= new bool[smrBones.Length]; wanted[i] = true; }
+            if (wanted == null) continue;
+            var weights = mesh.boneWeights;
+            var bindposes = mesh.bindposes;
+            if (weights == null || weights.Length == 0 || bindposes == null || bindposes.Length < smrBones.Length) continue;
+            // skin the vertices here (linear blend skinning with the current bone poses), straight to world space
+            var skin = new Matrix4x4[smrBones.Length];
+            for (int i = 0; i < smrBones.Length; i++)
+                skin[i] = smrBones[i] != null ? smrBones[i].localToWorldMatrix * bindposes[i] : Matrix4x4.zero;
+            mesh.GetVertices(_meshVertices);
+            int n = Mathf.Min(_meshVertices.Count, weights.Length);
+            for (int v = 0; v < n; v++)
+            {
+                // the bone with the most weight (glTF doesn't sort them)
+                var w = weights[v];
+                int b = w.boneIndex0; float bw = w.weight0;
+                if (w.weight1 > bw) { b = w.boneIndex1; bw = w.weight1; }
+                if (w.weight2 > bw) { b = w.boneIndex2; bw = w.weight2; }
+                if (w.weight3 > bw) { b = w.boneIndex3; }
+                if (b < 0 || b >= wanted.Length || !wanted[b]) continue;
+                Vector3 local = _meshVertices[v];
+                Vector3 world = skin[w.boneIndex0].MultiplyPoint3x4(local) * w.weight0;
+                if (w.weight1 > 0f) world += skin[w.boneIndex1].MultiplyPoint3x4(local) * w.weight1;
+                if (w.weight2 > 0f) world += skin[w.boneIndex2].MultiplyPoint3x4(local) * w.weight2;
+                if (w.weight3 > 0f) world += skin[w.boneIndex3].MultiplyPoint3x4(local) * w.weight3;
+                float total = w.weight0 + w.weight1 + w.weight2 + w.weight3;
+                if (total > 0.0001f && Mathf.Abs(total - 1f) > 0.001f) world /= total;
+                Vector3 sp = targetCamera.WorldToScreenPoint(world);
+                if (sp.z < 0.01f) continue;
+                if (sp.y < lowestScreenY) lowestScreenY = sp.y;
+            }
+        }
+        if (float.IsPositiveInfinity(lowestScreenY)) return false;
+        float clientH = Mathf.Max(1f, uRect.height);
+        desktopY = uRect.y + (targetCamera.pixelHeight - lowestScreenY) * (clientH / Mathf.Max(1, targetCamera.pixelHeight));
+        return true;
+    }
+
+    void SettleSeatOnPose()
+    {
+        if (!WindowManager.Instance.GetWindowRect(snappedHWND, out RectInt r)) return;
+        RECT tr = RECT.FromRect(r);
+        string clip = CurrentSitClip();
+
+        if (_sitDebug)
+        {
+            var parts = new System.Text.StringBuilder();
+            foreach (SeatContact part in Enum.GetValues(typeof(SeatContact)))
+                if (LowestContactDesktopY(new[] { part }, out float y)) parts.Append($" {part} {y - tr.Top:+0;-0}");
+            float height = 0f;
+            if (boneHead != null && boneLFoot != null && ComputeDesktopFromWorld(boneHead.position, out _, out float hy) &&
+                ComputeDesktopFromWorld(boneLFoot.position, out _, out float fy)) height = Mathf.Abs(fy - hy);
+            float hipsBone = boneHips != null && ComputeDesktopFromWorld(boneHips.position, out _, out float hb) ? hb - tr.Top : float.NaN;
+            SitDebug($"pose {clip ?? "?"} (index {animator.GetFloat(windowSitIndexParam):F0}), lowest points below the edge in px:{parts} (hips bone {hipsBone:+0;-0}, head to foot {height:F0} px)", false);
+        }
+
+        if (clip == null || !_seatContactByClip.TryGetValue(clip, out var contact)) return;
+        if (!LowestContactDesktopY(contact, out float contactY)) return;
+        // the point now at the contact's height becomes the seat, which PinToTarget keeps on the edge
+        CalibrateSeatAnchorToDesktopY(contactY);
+        if (ComputeSeatDesktop(out float px, out _))
+            snapFraction = Mathf.Clamp01((px - tr.Left) / (float)Mathf.Max(1, tr.Right - tr.Left));
+        SitDebug($"{clip} rests on {string.Join("+", contact)}: moving {tr.Top + seatOffsetPx - contactY:+0;-0} px", false);
+        _snapSmoothingActive = enableSnapSmoothing;
+        _snapVelX = _snapVelY = 0f;
+        _havePrevSnapRect = false;
+    }
+
     void FollowSnapped(bool dragging)
     {
         if (snappedHWND == IntPtr.Zero || !WindowManager.Instance.GetWindowRect(snappedHWND, out RectInt r)) { ClearSnapAndHide(); return; }
@@ -740,6 +911,9 @@ public class AvatarWindowHandler : MonoBehaviour
         else return false;
 
         if (!ComputeZoneDesktop(out float px, out float py)) return true;
+        // seated: the seat point is what's kept on the edge (the probe moves with the sit animation, and once the seat
+        // is put on the pose's contact it can be further from the edge than the probe radius)
+        if (seatCalibrated && ComputeSeatDesktop(out _, out float seatY)) py = seatY - seatOffsetPx;
         int left = win.rect.Left, right = win.rect.Right, top = win.rect.Top;
         
         bool hitHoriz = px >= left && px <= right;
