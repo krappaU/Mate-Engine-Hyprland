@@ -122,17 +122,6 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
             {
                 _currentSessionType = SessionTypes.Unknown;
             }
-
-            // natively on Hyprland the layer-shell presenter and the hyprctl integration cover what X11 did
-            if (_currentSessionType == SessionTypes.Wayland && !(NativeWayland.IsSession && _currentDesktopEnv == DesktopEnvironments.Hyprland))
-            {
-                // Removed _WaylandWarningPosted here because later OnEnable calls are blocked
-                Singleton<DBusNotificationHelper>.Instance.Init(_dBusConnection);
-                await Singleton<DBusNotificationHelper>.Instance.Send("Wayland is not fully supported by MateEngine",
-                    "Although Wayland improves security, its fundamental design choices prevent MateEngine (and other X11 applications) from getting window information." +
-                    "Thus, features like window-sitting could hardly be implemented under various Wayland-based DEs. Please use X11 DEs to enjoy the best of MateEngine.",
-                    "wayland", null, 30000);
-            }
         }
         catch (Exception e)
         {
