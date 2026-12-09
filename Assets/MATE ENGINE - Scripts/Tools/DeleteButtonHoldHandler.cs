@@ -36,10 +36,13 @@ public class DeleteButtonHoldHandler : MonoBehaviour, IPointerDownHandler, IPoin
         isHolding = false;
     }
 
+    // Steam Workshop items are hidden, not deleted (Steam owns their files)
+    private bool IsWorkshop => entry != null && entry.isSteamWorkshop;
+
     private void UpdateButtonLabel()
     {
         if (labelText != null)
-            labelText.text = "Delete";
+            labelText.text = IsWorkshop ? "Hide" : "Delete";
     }
 
     private IEnumerator HoldToDelete()
@@ -92,12 +95,12 @@ public class DeleteButtonHoldHandler : MonoBehaviour, IPointerDownHandler, IPoin
                     menu.SendMessage("RemoveAvatar", entry, SendMessageOptions.DontRequireReceiver);
             }
 
-            if (labelText != null) labelText.text = "Deleted!";
+            if (labelText != null) labelText.text = IsWorkshop ? "Hidden!" : "Deleted!";
             yield return new WaitForSeconds(1.0f);
         }
 
-        if (!completed && labelText != null)
-            labelText.text = "Delete";
+        if (!completed)
+            UpdateButtonLabel();
 
         GetComponent<Button>().interactable = true;
         holdRoutine = null;

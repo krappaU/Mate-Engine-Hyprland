@@ -44,6 +44,12 @@ Everywhere:
 - Less VRAM and RAM: custom VRM textures are compressed and get mipmaps, the bundled DLC avatars load only when
   picked, and decompressed shader data is capped (a VRM avatar went from ~650 to ~310 MB of VRAM and from ~1.3 GB
   to ~0.7 GB of RAM).
+- **Steam Workshop**: if you own MateEngine on Steam, the models and mods you subscribed to show up in the avatar
+  library and the mod list, read from Steam's download folder. Steam libraries are found through Steam's
+  `libraryfolders.vdf`, so a library on another drive works; Steam doesn't need to be running. Flatpak and Snap
+  Steam folders are checked too (untested).
+  Removing a Workshop item in the app hides it (unsubscribe in Steam to delete it; picking its file in the import
+  dialog brings it back). Importing files by hand works as before.
 - Fixes: Big Screen mode on a second monitor, the settings menu's side panels at the screen edge, dragging along
   screen edges, and a crash on exit.
 
@@ -73,7 +79,7 @@ Unity's own (hidden) window out of sight.
 
 ### Options
 
-`launch.sh` reads these environment variables:
+`launch.sh` and the app read these environment variables:
 
 | Variable | Default | |
 |---|---|---|
@@ -82,6 +88,7 @@ Unity's own (hidden) window out of sight.
 | `MATEENGINE_LAYER_DEBUG` | off | `1`: log input, presenter and window-sitting decisions |
 | `MATEENGINE_LAYER_FULL_READBACK` | off | `1`: read back whole frames (if part of a menu ever goes missing) |
 | `MATEENGINE_SIT_POSE` | random | `0`-`12`: always use that window-sit animation |
+| `MATEENGINE_WORKSHOP_DIR` | found through Steam | more Workshop folders (`<library>/steamapps/workshop/content/3625270`), `:`-separated |
 
 Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-force-glcore` to use OpenGL instead).
 
@@ -116,7 +123,8 @@ Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-forc
 - Every extra avatar ("Open Avatar 1-8") is a whole separate copy of the app: each takes roughly 0.5 CPU core at
   60-90 fps, 260-320 MB of VRAM and 0.7 GB of RAM.
 - At an outer screen edge the radial menu, centered on the avatar, can be cut off.
-- Mods do not load correctly (from upstream).
+- Mods: only voice packs have been tested (they load, Windows-built Workshop ones included). Upstream lists mods as
+  not working correctly, so other kinds may not.
 
 ## Credits and license
 

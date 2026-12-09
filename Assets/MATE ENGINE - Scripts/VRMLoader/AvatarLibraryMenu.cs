@@ -118,20 +118,22 @@ public class AvatarLibraryMenu : MonoBehaviour
             }
         }
 
+        avatarEntries ??= new List<AvatarEntry>();
+
         try
         {
             string workshopDir = Path.GetFullPath(Path.Combine(Application.persistentDataPath, "Steam Workshop"));
-            bool changed = false;
+            bool changed = MergeWorkshopModels();
 
             foreach (var e in avatarEntries)
             {
-                if (!e.isOwner)
+                if (!e.isOwner && !e.isSteamWorkshop)
                 {
                     string full = string.IsNullOrEmpty(e.filePath) ? "" : Path.GetFullPath(e.filePath);
                     bool isLocal = !string.IsNullOrEmpty(full) && File.Exists(full) &&
                                    !full.StartsWith(workshopDir, StringComparison.OrdinalIgnoreCase);
 
-                    if (!e.isSteamWorkshop && e.steamFileId == 0 && isLocal)
+                    if (e.steamFileId == 0 && isLocal)
                     {
                         e.isOwner = true;
                         changed = true;
@@ -147,6 +149,70 @@ public class AvatarLibraryMenu : MonoBehaviour
         }
         catch { }
     }
+
+    /// <summary>
+    /// Brings the library in line with the Steam Workshop folders: adds downloaded models, marks entries whose file
+    /// is in a Workshop folder (also ones imported by hand from there) as Workshop items, and drops Workshop entries
+    /// that were hidden or unsubscribed. Returns whether the list changed.
+    /// </summary>
+    private bool MergeWorkshopModels()
+    {
+        SteamWorkshop.Refresh();
+        bool changed = false;
+        var known = new HashSet<ulong>();
+
+        for (int i = avatarEntries.Count - 1; i >= 0; i--)
+        {
+            var e = avatarEntries[i];
+            ulong id = SteamWorkshop.ItemIdOf(e.filePath);
+            if (id == 0) continue;
+
+            var item = SteamWorkshop.Find(id);
+            if (!File.Exists(e.filePath) && item != null && !item.IsMod)
+            {
+                // moved library: follow the item
+                e.filePath = item.File;
+                if (!string.IsNullOrEmpty(item.Thumbnail)) e.thumbnailPath = item.Thumbnail;
+                changed = true;
+            }
+            if (!File.Exists(e.filePath) || SteamWorkshop.IsHidden(id) || !known.Add(id))
+            {
+                avatarEntries.RemoveAt(i);
+                changed = true;
+                continue;
+            }
+            if (!e.isSteamWorkshop || e.steamFileId != id || e.isOwner)
+            {
+                e.isSteamWorkshop = true;
+                e.steamFileId = id;
+                e.isOwner = false;
+                changed = true;
+            }
+        }
+
+        foreach (var item in SteamWorkshop.Models())
+        {
+            if (known.Contains(item.Id)) continue;
+            avatarEntries.Add(WorkshopEntry(item));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static AvatarEntry WorkshopEntry(SteamWorkshop.Item item) => new AvatarEntry
+    {
+        displayName = item.Title,
+        author = item.Author,
+        version = item.Version,
+        fileType = item.FileType,
+        filePath = item.File,
+        thumbnailPath = item.Thumbnail,
+        polygonCount = item.PolygonCount,
+        isSteamWorkshop = true,
+        steamFileId = item.Id,
+        isNSFW = item.IsNSFW,
+        isOwner = false,
+    };
 
 
     private void RefreshUI()
@@ -279,7 +345,7 @@ public class AvatarLibraryMenu : MonoBehaviour
         if (titleText != null) titleText.text = "Name: " + entry.displayName;
         if (authorText != null) authorText.text = "Author: " + entry.author;
         if (versionText != null) versionText.text = "Version: " + entry.version;
-        if (fileTypeText != null) fileTypeText.text = "Format: " + entry.fileType;
+        if (fileTypeText != null) fileTypeText.text = "Format: " + (entry.isSteamWorkshop ? "Steam " : "") + entry.fileType;
         if (polygonText != null) polygonText.text = "Polygons: " + entry.polygonCount;
 
         if (thumbnail != null && File.Exists(entry.thumbnailPath))
@@ -299,7 +365,7 @@ public class AvatarLibraryMenu : MonoBehaviour
         holdHandler.labelText = removeButton.GetComponentInChildren<TMP_Text>();
         holdHandler.audioSource = item.GetComponentInChildren<AudioSource>();
 
-        if (locateButton != null) locateButton.gameObject.SetActive(entry.isOwner);
+        if (locateButton != null) locateButton.gameObject.SetActive(entry.isOwner || entry.isSteamWorkshop);
         if (locateButton != null && locateButton.gameObject.activeSelf)
         {
             locateButton.onClick.RemoveAllListeners();
@@ -350,6 +416,22 @@ public class AvatarLibraryMenu : MonoBehaviour
             return;
         }
 
+        ulong workshopId = SteamWorkshop.ItemIdOf(filePath);
+        if (workshopId != 0)
+        {
+            // loaded from a Workshop folder (picked by hand, or the saved model): show the item again if it was hidden
+            // and list it as a Workshop item
+            SteamWorkshop.Unhide(workshopId);
+            if (entries.Exists(e => SteamWorkshop.ItemIdOf(e.filePath) == workshopId)) return;
+            var item = SteamWorkshop.Find(workshopId);
+            if (item != null && !item.IsMod && item.File == filePath)
+            {
+                entries.Add(WorkshopEntry(item));
+                File.WriteAllText(avatarsJsonPath, JsonConvert.SerializeObject(entries, Formatting.Indented));
+                return;
+            }
+        }
+
         string thumbnailFileName = Path.GetFileNameWithoutExtension(filePath) + "_thumb.png";
         string thumbnailPath = Path.Combine(thumbnailsFolder, thumbnailFileName);
 
@@ -368,9 +450,9 @@ public class AvatarLibraryMenu : MonoBehaviour
             thumbnailPath = thumbnailPath,
             polygonCount = polygonCount,
             isNSFW = false,
-
-
-            isOwner = true
+            isSteamWorkshop = workshopId != 0,
+            steamFileId = workshopId,
+            isOwner = workshopId == 0
         };
 
 
@@ -404,20 +486,15 @@ public class AvatarLibraryMenu : MonoBehaviour
 
         entries = entries.Where(e => e.filePath != entryToRemove.filePath).ToList();
 
-        if (entryToRemove.isSteamWorkshop && File.Exists(entryToRemove.filePath))
+        // Steam owns Workshop files (and would download them again): hide the item instead, unsubscribe in Steam
+        ulong workshopId = SteamWorkshop.ItemIdOf(entryToRemove.filePath);
+        if (workshopId != 0)
         {
-            try
-            {
-                File.Delete(entryToRemove.filePath);
-                Debug.Log("[AvatarLibraryMenu] Deleted Workshop model file: " + entryToRemove.filePath);
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogWarning("[AvatarLibraryMenu] Could not delete Workshop model file: " + e.Message);
-            }
+            SteamWorkshop.Hide(workshopId);
+            Debug.Log("[AvatarLibraryMenu] Hid Workshop model " + workshopId + ": " + entryToRemove.filePath);
         }
 
-        if (File.Exists(entryToRemove.thumbnailPath))
+        if (File.Exists(entryToRemove.thumbnailPath) && !SteamWorkshop.IsWorkshopFile(entryToRemove.thumbnailPath))
         {
             try
             {

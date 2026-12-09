@@ -20,6 +20,7 @@ public class MEModHandler : MonoBehaviour
     string modFolderPath;
     readonly List<ModEntry> loadedMods = new List<ModEntry>();
     static readonly Dictionary<string, GameObject> GlobalInstances = new Dictionary<string, GameObject>(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, AssetBundle> GlobalBundles = new Dictionary<string, AssetBundle>(StringComparer.OrdinalIgnoreCase);
 
     void Start()
     {
@@ -54,6 +55,16 @@ public class MEModHandler : MonoBehaviour
         }
         catch { }
 
+        // Steam Workshop mods, after the user's own: a mod is known by its file name (its settings, cache and object
+        // are keyed by it), so a Workshop item named like one already listed is left out
+        SteamWorkshop.Refresh();
+        var names = new HashSet<string>(files.Select(f => Path.GetFileNameWithoutExtension(f)), StringComparer.OrdinalIgnoreCase);
+        foreach (var item in SteamWorkshop.Mods())
+        {
+            if (names.Add(Path.GetFileNameWithoutExtension(item.File))) files.Add(item.File);
+            else Debug.Log("[MEModHandler] Skipping Workshop item " + item.Id + ", a mod with the same name is loaded: " + item.File);
+        }
+
         for (int i = 0; i < files.Count; i++)
         {
             var path = files[i];
@@ -61,6 +72,24 @@ public class MEModHandler : MonoBehaviour
                 LoadME(path);
             else if (path.EndsWith(".unity3d", StringComparison.OrdinalIgnoreCase))
                 LoadUnity3D(path, true, true);
+        }
+
+        // objects of mods that were removed or hidden
+        foreach (var id in GlobalInstances.Keys.ToList())
+        {
+            if (loadedMods.Exists(m => m.type == ModType.MEObject && string.Equals(m.name, id, StringComparison.OrdinalIgnoreCase))) continue;
+            var instance = GlobalInstances[id];
+            if (instance != null)
+            {
+                instance.SetActive(false); // now: Destroy waits for the end of the frame, the bundle is unloaded below
+                Destroy(instance);
+            }
+            GlobalInstances.Remove(id);
+            if (GlobalBundles.TryGetValue(id, out var bundle))
+            {
+                try { bundle?.Unload(true); } catch { }
+                GlobalBundles.Remove(id);
+            }
         }
 
         var dance = FindFirstObjectByType<CustomDancePlayer.AvatarDanceHandler>();
@@ -74,6 +103,15 @@ public class MEModHandler : MonoBehaviour
         if (paths.Length == 0 || string.IsNullOrEmpty(paths[0])) return;
 
         var src = paths[0];
+        ulong workshopId = SteamWorkshop.ItemIdOf(src);
+        if (workshopId != 0)
+        {
+            // a Workshop item is loaded from its folder, not copied: show it again if it was hidden
+            SteamWorkshop.Unhide(workshopId);
+            LoadAllModsInFolder();
+            return;
+        }
+
         var dest = Path.Combine(modFolderPath, Path.GetFileName(src));
         try { File.Copy(src, dest, true); } catch { }
 
@@ -189,7 +227,8 @@ public class MEModHandler : MonoBehaviour
             existing.SetActive(state);
             string a = ReadAuthorFromModInfo(extractedDir);
             string t = ReadTypeFromModType(extractedDir, "Mod");
-            var entry = new ModEntry { name = id, instance = existing, localPath = mePath, extractedPath = extractedDir, type = ModType.MEObject, enabled = state, author = a, typeText = t };
+            GlobalBundles.TryGetValue(id, out var retained);
+            var entry = new ModEntry { name = id, instance = existing, localPath = mePath, extractedPath = extractedDir, type = ModType.MEObject, enabled = state, author = a, typeText = t, retainedBundle = retained };
             loadedMods.Add(entry);
             AddToModListUI(entry, state);
             return;
@@ -210,7 +249,11 @@ public class MEModHandler : MonoBehaviour
 
         AssetBundle bundle = null;
         try { bundle = AssetBundle.LoadFromFile(bundlePath); } catch { }
-        if (bundle == null) return;
+        if (bundle == null)
+        {
+            Debug.LogWarning("[MEModHandler] Could not load the asset bundle of mod " + id + ": " + mePath);
+            return;
+        }
 
         GameObject prefab = null;
         try { prefab = bundle.LoadAsset<GameObject>(id); } catch { }
@@ -240,7 +283,11 @@ public class MEModHandler : MonoBehaviour
 
         // try { bundle.Unload(false); } catch { }
 
-        if (instance == null) return;
+        if (instance == null)
+        {
+            Debug.LogWarning("[MEModHandler] Mod " + id + " has no object to create: " + mePath);
+            return;
+        }
 
         var refPathJson = Path.Combine(extractedDir, "reference_paths.json");
         var sceneLinksPath = Path.Combine(extractedDir, "scene_links.json");
@@ -279,6 +326,8 @@ public class MEModHandler : MonoBehaviour
         instance.name = "ME_" + id;
 
         GlobalInstances[id] = instance;
+        GlobalBundles[id] = bundle;
+        Debug.Log("[MEModHandler] Loaded mod " + id + (initialState ? "" : " (off)") + ": " + mePath);
         string a2 = ReadAuthorFromModInfo(extractedDir);
         string t2 = ReadTypeFromModType(extractedDir, "Mod");
         var entry2 = new ModEntry { name = id, instance = instance, localPath = mePath, extractedPath = extractedDir, type = ModType.MEObject, enabled = initialState, author = a2, typeText = t2, retainedBundle = bundle };
@@ -424,8 +473,16 @@ public class MEModHandler : MonoBehaviour
         if (typeLbl != null) typeLbl.text = string.IsNullOrWhiteSpace(mod.typeText) ? "Type: Unknown" : mod.typeText;
 
 
+        ulong workshopId = SteamWorkshop.ItemIdOf(mod.localPath);
+        var workshopItem = workshopId != 0 ? SteamWorkshop.Find(workshopId) : null;
+        if (workshopId != 0 && typeLbl != null) typeLbl.text += " (Workshop)";
+        // a modinfo.json that doesn't parse (some have raw line breaks in the description): the Workshop page's author
+        if (author != null && workshopItem != null && workshopItem.Author != "Unknown" &&
+            (string.IsNullOrWhiteSpace(mod.author) || mod.author == "Author: Unknown"))
+            author.text = "Author: " + workshopItem.Author;
+
         var preview = FindChildByName<UnityEngine.UI.RawImage>(entry.transform, "RawImage");
-        LoadThumbToRawImage(preview, mod.name);
+        LoadThumbToRawImage(preview, workshopId != 0 ? workshopItem?.Thumbnail : GetThumbPath(mod.name));
 
         var tog = entry.GetComponentInChildren<Toggle>(true);
         if (tog != null)
@@ -459,6 +516,7 @@ public class MEModHandler : MonoBehaviour
             {
                 rm.button = removeBtn;
                 rm.filePath = mod.localPath;
+                rm.workshopId = workshopId;
             }
             else
             {
@@ -491,17 +549,26 @@ public class MEModHandler : MonoBehaviour
 
             if (mod.instance != null) Destroy(mod.instance);
             if (GlobalInstances.TryGetValue(mod.name, out var go) && go == mod.instance) GlobalInstances.Remove(mod.name);
+            GlobalBundles.Remove(mod.name);
         }
 
-
-        try { if (File.Exists(mod.localPath)) File.Delete(mod.localPath); } catch { }
-        try { if (!string.IsNullOrEmpty(mod.extractedPath) && Directory.Exists(mod.extractedPath)) Directory.Delete(mod.extractedPath, true); } catch { }
-        try
+        ulong workshopId = SteamWorkshop.ItemIdOf(mod.localPath);
+        if (workshopId != 0)
         {
-            string thumb = GetThumbPath(mod.name);
-            if (File.Exists(thumb)) File.Delete(thumb);
+            // Steam owns the file (and would download it again): hide the item, unsubscribe in Steam
+            SteamWorkshop.Hide(workshopId);
         }
-        catch { }
+        else
+        {
+            try { if (File.Exists(mod.localPath)) File.Delete(mod.localPath); } catch { }
+            try
+            {
+                string thumb = GetThumbPath(mod.name);
+                if (File.Exists(thumb)) File.Delete(thumb);
+            }
+            catch { }
+        }
+        try { if (!string.IsNullOrEmpty(mod.extractedPath) && Directory.Exists(mod.extractedPath)) Directory.Delete(mod.extractedPath, true); } catch { }
 
         loadedMods.Remove(mod);
         Destroy(ui);
@@ -589,10 +656,9 @@ public class MEModHandler : MonoBehaviour
         return Path.Combine(Application.persistentDataPath, "Thumbnails", modName + "_thumb.png");
     }
 
-    void LoadThumbToRawImage(UnityEngine.UI.RawImage img, string modName)
+    void LoadThumbToRawImage(UnityEngine.UI.RawImage img, string p)
     {
-        if (img == null) return;
-        string p = GetThumbPath(modName);
+        if (img == null || string.IsNullOrEmpty(p)) return;
         if (!File.Exists(p)) return;
         var bytes = File.ReadAllBytes(p);
         var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);

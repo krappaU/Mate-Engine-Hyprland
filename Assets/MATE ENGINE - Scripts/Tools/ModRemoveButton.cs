@@ -16,7 +16,13 @@ public class ModRemoveButton : MonoBehaviour
 
     void OnClick()
     {
-        if (!string.IsNullOrEmpty(filePath))
+        if (workshopId == 0) workshopId = SteamWorkshop.ItemIdOf(filePath);
+        if (workshopId != 0)
+        {
+            // Steam owns Workshop files (and would download them again): hide the item, unsubscribe in Steam
+            SteamWorkshop.Hide(workshopId);
+        }
+        else if (!string.IsNullOrEmpty(filePath))
         {
             try { if (File.Exists(filePath)) File.Delete(filePath); } catch { }
         }
