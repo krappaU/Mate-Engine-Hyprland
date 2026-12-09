@@ -638,6 +638,23 @@ namespace APIs.Wayland
                 }
 
                 bool commandChord = (modifiers & (EventModifiers.Control | EventModifiers.Command)) != 0;
+
+                // Unity's copy and paste use its own window's clipboard, which never has the keyboard focus: use the
+                // layer surface's instead
+                bool ctrlOnly = (modifiers & EventModifiers.Control) != 0 && (modifiers & EventModifiers.Alt) == 0;
+                if ((ctrlOnly && key == KeyCode.V) || (key == KeyCode.Insert && (modifiers & EventModifiers.Shift) != 0))
+                {
+                    Paste(tmp, legacy, MEWayland.ClipboardGet());
+                    continue;
+                }
+                if (ctrlOnly && (key == KeyCode.C || key == KeyCode.X))
+                {
+                    string selection = SelectedText(tmp, legacy);
+                    if (!string.IsNullOrEmpty(selection))
+                        MEWayland.ClipboardSet(selection);
+                    // still handed to the field: Unity's own copy is harmless, and cut deletes the selection
+                }
+
                 if (codePoint != 0 && !commandChord)
                 {
                     // characters outside the BMP become a surrogate pair
@@ -649,6 +666,77 @@ namespace APIs.Wayland
                     Send(tmp, legacy, new Event { type = EventType.KeyDown, keyCode = key, modifiers = modifiers });
                 }
             }
+        }
+
+        static void Paste(TMP_InputField tmp, InputField legacy, string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+            text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+            bool multiLine = tmp ? tmp.lineType == TMP_InputField.LineType.MultiLineNewline
+                                 : legacy.lineType == InputField.LineType.MultiLineNewline;
+            if (!multiLine)
+                text = text.Replace('\n', ' ');
+
+            if (tmp && !tmp.readOnly && tmp.characterValidation == TMP_InputField.CharacterValidation.None &&
+                tmp.inputValidator == null)
+            {
+                // replace the selection in one go (typing it character by character relayouts the text each time)
+                string current = tmp.text ?? "";
+                int a = Mathf.Clamp(Mathf.Min(tmp.selectionStringAnchorPosition, tmp.selectionStringFocusPosition), 0, current.Length);
+                int b = Mathf.Clamp(Mathf.Max(tmp.selectionStringAnchorPosition, tmp.selectionStringFocusPosition), a, current.Length);
+                if (tmp.characterLimit > 0)
+                {
+                    int room = tmp.characterLimit - (current.Length - (b - a));
+                    if (room <= 0)
+                        return;
+                    if (text.Length > room)
+                        text = text.Substring(0, room);
+                }
+                tmp.text = current.Substring(0, a) + text + current.Substring(b);
+                int caret = a + text.Length;
+                tmp.stringPosition = caret;
+                tmp.selectionStringAnchorPosition = caret;
+                tmp.selectionStringFocusPosition = caret;
+                tmp.ForceLabelUpdate();
+                return;
+            }
+            // fields that validate what is typed: type it
+            foreach (char ch in text)
+            {
+                var e = new Event { type = EventType.KeyDown, character = ch };
+                if (tmp) tmp.ProcessEvent(e);
+                else legacy.ProcessEvent(e);
+            }
+            if (tmp) tmp.ForceLabelUpdate();
+            else legacy.ForceLabelUpdate();
+        }
+
+        static string SelectedText(TMP_InputField tmp, InputField legacy)
+        {
+            string text;
+            int a, b;
+            if (tmp)
+            {
+                if (tmp.inputType == TMP_InputField.InputType.Password)
+                    return null;
+                text = tmp.text;
+                a = tmp.selectionStringAnchorPosition;
+                b = tmp.selectionStringFocusPosition;
+            }
+            else
+            {
+                if (legacy.inputType == InputField.InputType.Password)
+                    return null;
+                text = legacy.text;
+                a = legacy.selectionAnchorPosition;
+                b = legacy.selectionFocusPosition;
+            }
+            if (string.IsNullOrEmpty(text))
+                return null;
+            int start = Mathf.Clamp(Mathf.Min(a, b), 0, text.Length);
+            int end = Mathf.Clamp(Mathf.Max(a, b), start, text.Length);
+            return end > start ? text.Substring(start, end - start) : null;
         }
 
         static void Send(TMP_InputField tmp, InputField legacy, Event e)

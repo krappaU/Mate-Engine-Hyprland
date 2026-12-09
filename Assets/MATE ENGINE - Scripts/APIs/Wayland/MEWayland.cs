@@ -107,6 +107,39 @@ namespace APIs.Wayland
 
         [DllImport(Lib)] public static extern int mew_poll_events([Out] Event[] events, int max);
 
+
+        [DllImport(Lib)] static extern int mew_clipboard_get([Out] byte[] buf, int len);
+
+        [DllImport(Lib)] static extern int mew_clipboard_set(byte[] utf8);
+
+
+        /// <summary>The clipboard's text (read through the layer surface, which has the keyboard focus), or null.</summary>
+
+        public static string ClipboardGet()
+
+        {
+
+            var buf = new byte[1 << 20];
+
+            int n = mew_clipboard_get(buf, buf.Length);
+
+            return n < 0 ? null : System.Text.Encoding.UTF8.GetString(buf, 0, n);
+
+        }
+
+
+        /// <summary>Puts text on the clipboard. Call it while handling a key press on the layer surface.</summary>
+
+        public static bool ClipboardSet(string text)
+
+        {
+
+            var bytes = System.Text.Encoding.UTF8.GetBytes((text ?? "") + "\0");
+
+            return mew_clipboard_set(bytes) == 0;
+
+        }
+
         [DllImport(Lib)] public static extern int mew_screencopy_request(int x, int y, int width, int height);
         [DllImport(Lib)] public static extern int mew_screencopy_poll(int id, [Out] float[] rgb);
 

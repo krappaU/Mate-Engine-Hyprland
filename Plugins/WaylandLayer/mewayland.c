@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +31,7 @@
 #define EVENT_CAP 1024
 #define MAX_CAPTURES 8
 #define FRAME_CALLBACK_TIMEOUT_MS 250
+#define CLIPBOARD_TIMEOUT_MS 1000 /* how long a paste waits for the clipboard owner */
 #define REGION_MIN_INTERVAL_MS 16
 
 struct output {
@@ -134,12 +136,25 @@ struct layer_state {
     int have_mask;
 };
 
+struct offer {
+    struct wl_data_offer *wl;
+    int score;      /* how good the best text type offered is, 0: no text */
+    char mime[64];
+};
+
 static struct {
     struct wl_display *display;
     struct wl_registry *registry;
     struct wl_compositor *compositor;
     struct wl_shm *shm;
     struct wl_seat *seat;
+    struct wl_data_device_manager *data_device_manager;
+    struct wl_data_device *data_device;
+    struct offer *selection;     /* the clipboard's current offer (any client's, ours included) */
+    struct offer *dnd;           /* a drag-and-drop offer over our surface (never accepted) */
+    struct wl_data_source *source; /* our clipboard content, until another client sets one */
+    char *source_text;
+    uint32_t input_serial;       /* last key or button press: set_selection needs one */
     struct wl_pointer *pointer;
     struct wl_keyboard *keyboard;
     struct zwlr_layer_shell_v1 *layer_shell;
@@ -534,6 +549,7 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
     }
     int pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
     if (pressed) {
+        g.input_serial = serial;
         g.buttons_down++;
     } else if (g.buttons_down > 0 && --g.buttons_down == 0) {
         /* a drag may have ended with the avatar on another output */
@@ -677,8 +693,10 @@ static void keyboard_leave(void *data, struct wl_keyboard *k, uint32_t serial, s
 static void keyboard_key(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key,
                          uint32_t state)
 {
-    (void)data; (void)k; (void)serial;
+    (void)data; (void)k;
     int pressed = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+    if (pressed)
+        g.input_serial = serial;
     push_event(MEW_EV_KEY, (int)key, pressed, 0, 0, time);
     if (pressed) {
         push_text_for_key(key, time);
@@ -791,6 +809,225 @@ static const struct wl_shm_listener shm_listener = {
 
 static uint32_t min_u32(uint32_t a, uint32_t b) { return a < b ? a : b; }
 
+/* ------------------------------------------------------------------ clipboard */
+/* The selection is sent to the client with keyboard focus: our layer surface while a text field is in use. */
+
+static void offer_offer(void *data, struct wl_data_offer *o, const char *mime)
+{
+    (void)o;
+    struct offer *of = data;
+    int score = !strcmp(mime, "text/plain;charset=utf-8") ? 4
+              : !strcmp(mime, "UTF8_STRING") ? 3
+              : !strcmp(mime, "text/plain") ? 2
+              : (!strcmp(mime, "STRING") || !strcmp(mime, "TEXT")) ? 1 : 0;
+    if (score > of->score && strlen(mime) < sizeof of->mime) {
+        of->score = score;
+        snprintf(of->mime, sizeof of->mime, "%s", mime);
+    }
+}
+static void offer_source_actions(void *data, struct wl_data_offer *o, uint32_t actions) { (void)data; (void)o; (void)actions; }
+static void offer_action(void *data, struct wl_data_offer *o, uint32_t action) { (void)data; (void)o; (void)action; }
+static const struct wl_data_offer_listener offer_listener = {
+    .offer = offer_offer,
+    .source_actions = offer_source_actions,
+    .action = offer_action,
+};
+
+static void offer_free(struct offer *of)
+{
+    if (!of)
+        return;
+    wl_data_offer_destroy(of->wl);
+    free(of);
+}
+
+static void device_data_offer(void *data, struct wl_data_device *d, struct wl_data_offer *o)
+{
+    (void)data; (void)d;
+    struct offer *of = calloc(1, sizeof *of);
+    if (!of) {
+        wl_data_offer_destroy(o);
+        return;
+    }
+    of->wl = o;
+    wl_data_offer_add_listener(o, &offer_listener, of);
+}
+static void device_enter(void *data, struct wl_data_device *d, uint32_t serial, struct wl_surface *surface,
+                         wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o)
+{
+    (void)data; (void)d; (void)serial; (void)surface; (void)x; (void)y;
+    offer_free(g.dnd);
+    g.dnd = o ? wl_data_offer_get_user_data(o) : NULL;
+}
+static void device_leave(void *data, struct wl_data_device *d)
+{
+    (void)data; (void)d;
+    offer_free(g.dnd);
+    g.dnd = NULL;
+}
+static void device_motion(void *data, struct wl_data_device *d, uint32_t time, wl_fixed_t x, wl_fixed_t y)
+{
+    (void)data; (void)d; (void)time; (void)x; (void)y;
+}
+static void device_drop(void *data, struct wl_data_device *d)
+{
+    device_leave(data, d);
+}
+static void device_selection(void *data, struct wl_data_device *d, struct wl_data_offer *o)
+{
+    (void)data; (void)d;
+    offer_free(g.selection);
+    g.selection = o ? wl_data_offer_get_user_data(o) : NULL;
+}
+static const struct wl_data_device_listener device_listener = {
+    .data_offer = device_data_offer,
+    .enter = device_enter,
+    .leave = device_leave,
+    .motion = device_motion,
+    .drop = device_drop,
+    .selection = device_selection,
+};
+
+static void source_clear(void)
+{
+    if (g.source)
+        wl_data_source_destroy(g.source);
+    g.source = NULL;
+    free(g.source_text);
+    g.source_text = NULL;
+}
+static void source_target(void *data, struct wl_data_source *src, const char *mime) { (void)data; (void)src; (void)mime; }
+static void source_send(void *data, struct wl_data_source *src, const char *mime, int32_t fd)
+{
+    (void)data; (void)mime;
+    if (src == g.source && g.source_text) {
+        /* a reader that closes early must not kill the process with SIGPIPE */
+        sigset_t pipe_set, old;
+        sigemptyset(&pipe_set);
+        sigaddset(&pipe_set, SIGPIPE);
+        pthread_sigmask(SIG_BLOCK, &pipe_set, &old);
+        int flags = fcntl(fd, F_GETFL);
+        if (flags >= 0)
+            fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+        size_t len = strlen(g.source_text), off = 0;
+        while (off < len) {
+            ssize_t n = write(fd, g.source_text + off, len - off);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0)
+                break;
+            off += (size_t)n;
+        }
+        struct timespec zero = { 0, 0 };
+        while (sigtimedwait(&pipe_set, NULL, &zero) > 0) {
+        }
+        pthread_sigmask(SIG_SETMASK, &old, NULL);
+    }
+    close(fd);
+}
+static void source_cancelled(void *data, struct wl_data_source *src)
+{
+    (void)data;
+    if (src == g.source) {
+        g.source = NULL;
+        free(g.source_text);
+        g.source_text = NULL;
+    }
+    wl_data_source_destroy(src);
+}
+static void source_dnd_drop_performed(void *data, struct wl_data_source *src) { (void)data; (void)src; }
+static void source_dnd_finished(void *data, struct wl_data_source *src) { (void)data; (void)src; }
+static void source_action(void *data, struct wl_data_source *src, uint32_t action) { (void)data; (void)src; (void)action; }
+static const struct wl_data_source_listener source_listener = {
+    .target = source_target,
+    .send = source_send,
+    .cancelled = source_cancelled,
+    .dnd_drop_performed = source_dnd_drop_performed,
+    .dnd_finished = source_dnd_finished,
+    .action = source_action,
+};
+
+static void ensure_data_device(void)
+{
+    if (g.data_device || !g.data_device_manager || !g.seat)
+        return;
+    g.data_device = wl_data_device_manager_get_data_device(g.data_device_manager, g.seat);
+    wl_data_device_add_listener(g.data_device, &device_listener, NULL);
+}
+
+MEW_API int mew_clipboard_get(char *buf, int len)
+{
+    if (!buf || len <= 0)
+        return -1;
+    buf[0] = 0;
+    if (!g.display)
+        return -1;
+    if (g.source && g.source_text) {
+        /* our own selection: reading it through the compositor would wait for ourselves */
+        int n = (int)strlen(g.source_text);
+        if (n > len - 1)
+            n = len - 1;
+        memcpy(buf, g.source_text, (size_t)n);
+        buf[n] = 0;
+        return n;
+    }
+    if (!g.selection || g.selection->score == 0)
+        return 0;
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC) < 0)
+        return -1;
+    wl_data_offer_receive(g.selection->wl, g.selection->mime, fds[1]);
+    close(fds[1]);
+    wl_display_flush(g.display);
+
+    int total = 0;
+    uint64_t deadline = now_ms() + CLIPBOARD_TIMEOUT_MS;
+    for (;;) {
+        uint64_t now = now_ms();
+        if (now >= deadline)
+            break;
+        struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
+        int r = poll(&pfd, 1, (int)(deadline - now));
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            break;
+        char chunk[4096];
+        ssize_t n = read(fds[0], chunk, sizeof chunk);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        int room = len - 1 - total;
+        if (room > 0) {
+            int c = (int)n < room ? (int)n : room;
+            memcpy(buf + total, chunk, (size_t)c);
+            total += c;
+        }
+    }
+    close(fds[0]);
+    buf[total] = 0;
+    return total;
+}
+
+MEW_API int mew_clipboard_set(const char *utf8)
+{
+    if (!g.display || !g.data_device || !utf8)
+        return -1;
+    source_clear();
+    g.source_text = strdup(utf8);
+    if (!g.source_text)
+        return -1;
+    g.source = wl_data_device_manager_create_data_source(g.data_device_manager);
+    wl_data_source_add_listener(g.source, &source_listener, NULL);
+    static const char *const types[] = { "text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT" };
+    for (size_t i = 0; i < sizeof types / sizeof *types; i++)
+        wl_data_source_offer(g.source, types[i]);
+    wl_data_device_set_selection(g.data_device, g.source, g.input_serial);
+    wl_display_flush(g.display);
+    return 0;
+}
+
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t version)
 {
     (void)data;
@@ -802,6 +1039,10 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name, 
     } else if (strcmp(iface, wl_seat_interface.name) == 0 && !g.seat) {
         g.seat = wl_registry_bind(reg, name, &wl_seat_interface, min_u32(version, 9));
         wl_seat_add_listener(g.seat, &seat_listener, NULL);
+        ensure_data_device();
+    } else if (strcmp(iface, wl_data_device_manager_interface.name) == 0 && !g.data_device_manager) {
+        g.data_device_manager = wl_registry_bind(reg, name, &wl_data_device_manager_interface, min_u32(version, 3));
+        ensure_data_device();
     } else if (strcmp(iface, wl_output_interface.name) == 0) {
         if (g.output_count >= MAX_OUTPUTS)
             return;
@@ -1272,6 +1513,19 @@ MEW_API void mew_shutdown(void)
         wp_cursor_shape_device_v1_destroy(g.cursor_shape_device);
     if (g.cursor_shape_manager)
         wp_cursor_shape_manager_v1_destroy(g.cursor_shape_manager);
+    offer_free(g.selection);
+    g.selection = NULL;
+    offer_free(g.dnd);
+    g.dnd = NULL;
+    source_clear();
+    if (g.data_device) {
+        if (wl_data_device_get_version(g.data_device) >= WL_DATA_DEVICE_RELEASE_SINCE_VERSION)
+            wl_data_device_release(g.data_device);
+        else
+            wl_data_device_destroy(g.data_device);
+    }
+    if (g.data_device_manager)
+        wl_data_device_manager_destroy(g.data_device_manager);
     if (g.pointer)
         wl_pointer_release(g.pointer);
     if (g.keyboard)

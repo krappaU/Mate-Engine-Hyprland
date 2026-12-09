@@ -148,6 +148,13 @@ MEW_API int mew_surface_view_count(void);
 
 MEW_API int mew_poll_events(mew_event *events, int max);
 
+/* Clipboard, through the layer surface's keyboard focus (Unity's own window never has it).
+ * Copies the clipboard's text (UTF-8, NUL-terminated, cut at len - 1 bytes) into buf; returns its length, 0 if the
+ * clipboard holds no text, -1 on error. Waits up to a second for the clipboard's owner. */
+MEW_API int mew_clipboard_get(char *buf, int len);
+/* Offers utf8 as the clipboard's content (needs a recent key or button press on the surface). 0 on success. */
+MEW_API int mew_clipboard_set(const char *utf8);
+
 /* Starts an asynchronous capture of a region (global layout coordinates, one output).
  * Returns an id > 0, or <= 0 if screencopy is unavailable or the region is not on an output. */
 MEW_API int mew_screencopy_request(int x, int y, int width, int height);
