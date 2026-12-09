@@ -42,9 +42,13 @@ namespace APIs.Hyprland
             {
                 var ended = _IsDragging && !value;
                 _IsDragging = value;
-                // dropped somewhere: it now belongs to the workspace shown there (unless it sits on something)
+                // dropped somewhere: it now belongs to the workspace shown there (unless it sits on something);
+                // dropped on an open special workspace, it goes into that one
                 if (ended && LayerMode && _SnappedWindow == null && _Monitors != null)
-                    _AvatarHome = AvatarMonitorWorkspace() ?? _AvatarHome;
+                {
+                    _AvatarHome = AvatarMonitorWorkspace(intoSpecial: true) ?? _AvatarHome;
+                    _ = RefreshAvatarVisibilityAsync(false);
+                }
                 //ShowError(value.ToString());
             }
         }
@@ -168,12 +172,16 @@ namespace APIs.Hyprland
                     case HyprlandEventNames.MoveWindowToWorkspaceV2:
                         {
                             // movewindowv2>>WINDOWADDRESS,WORKSPACEID,WORKSPACENAME
+                            // (Hyprland 0.57 sends the name in place of a special workspace's id: "special:magic")
                             var p = hyprlandEventArgs.Parameters;
-                            if (p.Length < 2 || !int.TryParse(p[1], out var targetWorkspace))
+                            if (p.Length < 2)
                                 break;
 
                             var movedWindow = AddressToIntPtr(p[0]);
-                            var targetName = p.Length > 2 ? string.Join(",", p, 2, p.Length - 2) : null;
+                            int.TryParse(p[1], out var targetId);
+                            // the name itself may contain commas, so the remaining parameters are re-joined
+                            var targetName = p.Length > 2 ? string.Join(",", p, 2, p.Length - 2) : p[1];
+                            var target = new HyprlandWorkspace { id = targetId, name = targetName };
 
                             if (LayerMode)
                             {
@@ -184,23 +192,16 @@ namespace APIs.Hyprland
                                 }
                                 else if (movedWindow == _SnappedWindow)
                                 {
-                                    // the avatar follows the window it sits on
-                                    _AvatarHome = new HyprlandWorkspace { id = targetWorkspace, name = targetName };
+                                    // the avatar follows the window it sits on, into special workspaces too
+                                    _AvatarHome = target;
                                     await RefreshAvatarVisibilityAsync();
                                 }
                                 break;
                             }
 
                             // check if the snapped window move to a different window and move the avatar window to the same workspace
-                            if (movedWindow == _SnappedWindow && _Window != null && _Window.workspace.id != targetWorkspace)
-                            {
-                                // special/named workspaces can't be addressed by id; use the name ("special:foo", "name:bar")
-                                // the name itself may contain commas, so the remaining parameters were re-joined
-                                if (targetWorkspace > 0 || string.IsNullOrEmpty(targetName))
-                                    await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, targetWorkspace, true);
-                                else
-                                    await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, targetName.StartsWith("special:") ? targetName : "name:" + targetName, true);
-                            }
+                            if (movedWindow == _SnappedWindow && _Window != null && !SameWorkspace(_Window.workspace, target))
+                                await MoveUnityWindowToAsync(target);
                             break;
                         }
                     case HyprlandEventNames.CreateWorkspace:
@@ -341,24 +342,76 @@ namespace APIs.Hyprland
             await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, ws.id, true);
         }
 
-        /// <summary>Layer surfaces are on every workspace: show the avatar only while its home workspace is visible.</summary>
+        /// <summary>
+        /// Layer surfaces are on every workspace: show the avatar only while its home workspace is visible.
+        /// In a special workspace it is shown with it (above its windows). On a regular workspace, a special
+        /// workspace opened over it covers it: the avatar goes below all windows until it is closed again.
+        /// </summary>
         async Task RefreshAvatarVisibilityAsync(bool refreshMonitors = true)
         {
             if (!LayerMode || WaylandLayerHost.Instance is not { } host)
                 return;
             if (refreshMonitors)
                 _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
+            var monitors = _Monitors;
             var home = _AvatarHome;
-            var visible = ShowOnAllWorkspaces || home == null || _Monitors == null ||
-                          _Monitors.Any(m => m.activeWorkspace?.id == home.id || (m.specialWorkspace != null && m.specialWorkspace.id != 0 && m.specialWorkspace.id == home.id));
+            bool visible, covered = false;
+            if (monitors == null)
+                visible = true;
+            else if (IsSpecial(home))
+                visible = monitors.Any(m => SameWorkspace(m.specialWorkspace, home));
+            else
+            {
+                var everywhere = ShowOnAllWorkspaces || home == null;
+                var shownOn = everywhere ? AvatarMonitor() : monitors.FirstOrDefault(m => SameWorkspace(m.activeWorkspace, home));
+                visible = everywhere || shownOn != null;
+                covered = visible && HasSpecialOpen(shownOn);
+            }
             host.SetVisible(visible);
+            host.SetCovered(covered);
         }
 
-        /// <summary>Active workspace of the monitor the layer surface is on.</summary>
-        HyprlandWorkspace AvatarMonitorWorkspace()
+        /// <summary>
+        /// Hyprland 0.57 leaves the id out of special workspaces ("special:magic" only has a name), and in events
+        /// sends the name in its place: workspaces are told apart by name, which is unique.
+        /// </summary>
+        static bool SameWorkspace(HyprlandWorkspace a, HyprlandWorkspace b)
+        {
+            if (a == null || b == null)
+                return false;
+            if (!string.IsNullOrEmpty(a.name) && !string.IsNullOrEmpty(b.name))
+                return a.name == b.name;
+            return a.id != 0 && a.id == b.id;
+        }
+
+        static bool IsSpecial(HyprlandWorkspace workspace) =>
+            workspace != null && (workspace.id < 0 || (workspace.name?.StartsWith("special:") ?? false));
+
+        static bool HasSpecialOpen(HyprlandMonitor monitor) =>
+            monitor?.specialWorkspace != null && (!string.IsNullOrEmpty(monitor.specialWorkspace.name) || monitor.specialWorkspace.id != 0);
+
+        /// <summary>
+        /// The workspace shown on the avatar's monitor. With <paramref name="intoSpecial"/>, the special workspace
+        /// open on top of it, if there is one.
+        /// </summary>
+        HyprlandWorkspace AvatarMonitorWorkspace(bool intoSpecial = false)
         {
             var monitor = AvatarMonitor();
-            return monitor?.activeWorkspace;
+            if (monitor == null)
+                return null;
+            return intoSpecial && HasSpecialOpen(monitor) ? monitor.specialWorkspace : monitor.activeWorkspace;
+        }
+
+        /// <summary>XWayland mode: moves Unity's window to a workspace (special and named ones go by name).</summary>
+        async Task MoveUnityWindowToAsync(HyprlandWorkspace workspace)
+        {
+            if (_Window == null || workspace == null)
+                return;
+            if (workspace.id > 0 && !IsSpecial(workspace))
+                await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, workspace.id, true);
+            else if (!string.IsNullOrEmpty(workspace.name))
+                await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, IsSpecial(workspace) ? workspace.name : "name:" + workspace.name, true);
+            _Window.workspace = workspace;
         }
 
         HyprlandMonitor AvatarMonitor()
@@ -408,8 +461,9 @@ namespace APIs.Hyprland
             if (!LayerMode)
                 return;
             _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
+            // into the special workspace if one is open there: otherwise it would stay covered by it
             if (_SnappedWindow == null)
-                _AvatarHome = AvatarMonitorWorkspace();
+                _AvatarHome = AvatarMonitorWorkspace(intoSpecial: true);
             await RefreshAvatarVisibilityAsync(false);
         }
 
@@ -636,16 +690,15 @@ namespace APIs.Hyprland
                 // workspace changed of the snapped window before the event caught it
                 if (LayerMode)
                 {
-                    if (client.addressIntPtr == _SnappedWindow && _AvatarHome != null && client.workspace.id != _AvatarHome.id && !client.pinned)
+                    if (client.addressIntPtr == _SnappedWindow && _AvatarHome != null && !SameWorkspace(client.workspace, _AvatarHome) && !client.pinned)
                     {
                         _AvatarHome = client.workspace;
                         await RefreshAvatarVisibilityAsync(false);
                     }
                 }
-                else if(client.addressIntPtr == _SnappedWindow && client.workspace.id != _Window.workspace.id)
+                else if(client.addressIntPtr == _SnappedWindow && !SameWorkspace(client.workspace, _Window.workspace))
                 {
-                    await _HyprlandDispatcher.MoveWindowToWorkspace(_Window.address, client.workspace.id, true);
-                    _Window.workspace = client.workspace;
+                    await MoveUnityWindowToAsync(client.workspace);
                 }
                 _Clients[client.addressIntPtr] = client;
             }
@@ -903,7 +956,7 @@ namespace APIs.Hyprland
             var workspace = Avatar.workspace;
             foreach (var client in _Clients.ToList())
             {
-                if (client.Value.workspace.id == workspace?.id || client.Value.pinned)
+                if (SameWorkspace(client.Value.workspace, workspace) || client.Value.pinned)
                     windows.Add(client.Key, client.Value);
             }
             return windows;
@@ -1011,8 +1064,11 @@ namespace APIs.Hyprland
                 else
                 {
                     _SnappedWindow = null;
-                    // stays where it was dropped
-                    _AvatarHome = AvatarMonitorWorkspace();
+                    // stays where it is: on the monitor's workspace, or in its special workspace (shown or not)
+                    if (!IsSpecial(_AvatarHome))
+                        _AvatarHome = AvatarMonitorWorkspace();
+                    else if (AvatarMonitor() is { } monitor && HasSpecialOpen(monitor))
+                        _AvatarHome = monitor.specialWorkspace;
                 }
                 await RefreshAvatarVisibilityAsync(false);
             }

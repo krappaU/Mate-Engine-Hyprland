@@ -67,6 +67,8 @@ namespace APIs.Wayland
         bool _positionDirty;
         int _layer = MEWayland.LayerOverlay;
         bool _layerDirty;
+        bool _topmost = true;
+        bool _covered;
         bool _visible = true;
         bool _visibleDirty;
         Vector2Int _size;
@@ -197,7 +199,7 @@ namespace APIs.Wayland
 
         public bool Topmost
         {
-            get { lock (_lock) return _layer == MEWayland.LayerOverlay; }
+            get { lock (_lock) return _topmost; }
         }
 
         /// <summary>Name of the output the surface is on (empty before the first frame).</summary>
@@ -237,14 +239,38 @@ namespace APIs.Wayland
         {
             lock (_lock)
             {
-                var layer = topmost ? MEWayland.LayerOverlay : MEWayland.LayerBottom;
-                if (layer == _layer)
+                _topmost = topmost;
+                if (!UpdateLayerLocked())
                     return;
-                _layer = layer;
-                _layerDirty = true;
             }
             if (OnMainThread)
                 ApplyPending();
+        }
+
+        /// <summary>
+        /// true: something covers the avatar's workspace (a special workspace opened over it): it goes below all
+        /// windows whatever the topmost setting says, until this is set back to false.
+        /// </summary>
+        public void SetCovered(bool covered)
+        {
+            lock (_lock)
+            {
+                _covered = covered;
+                if (!UpdateLayerLocked())
+                    return;
+            }
+            if (OnMainThread)
+                ApplyPending();
+        }
+
+        bool UpdateLayerLocked()
+        {
+            var layer = _topmost && !_covered ? MEWayland.LayerOverlay : MEWayland.LayerBottom;
+            if (layer == _layer)
+                return false;
+            _layer = layer;
+            _layerDirty = true;
+            return true;
         }
 
         /// <summary>Hidden surfaces are unmapped (used when the avatar's workspace is not shown).</summary>
