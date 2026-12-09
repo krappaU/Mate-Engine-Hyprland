@@ -38,6 +38,17 @@ public class ColorController : MonoBehaviour
     [Range(0f, 6f)]
     public float fadeDuration = 1f;
 
+    // The colored ambient lights replace the avatar light (they share an exclusive tag). lilToon avatars then take the
+    // ambient light as their main light; MToon (VRM) models have no such fallback and were lit by the colored point
+    // lights alone, which they add up without a limit: washed out and grey. For them the avatar light stays on and
+    // the colored lights only tint.
+    const string MainLightGroup = "avatar_lights";
+    [Tooltip("Intensity factor of the colored lights on MToon (VRM) models, which keep the avatar light")]
+    [Range(0f, 1f)] public float mtoonColoredLightScale = 0.25f;
+    bool avatarUsesMToon;
+    bool mainLightKept;
+    float nextShaderScan;
+
     private Transform modelRoot;
     private GameObject currentModel;
     private AvatarAnimatorReceiver currentReceiver;
@@ -123,6 +134,7 @@ public class ColorController : MonoBehaviour
                 {
                     currentModel = child.gameObject;
                     currentReceiver = currentModel.GetComponent<AvatarAnimatorReceiver>();
+                    nextShaderScan = 0f;
                     // Kein Offset neu setzen! EditorOffset bleibt immer gleich!
                     foreach (var t in targets) t.hasYSet = false;
                 }
@@ -131,9 +143,73 @@ public class ColorController : MonoBehaviour
         }
     }
 
+    /// <summary>Does the avatar render with MToon (VRM) rather than lilToon materials?</summary>
+    static bool UsesMToon(GameObject model)
+    {
+        if (model == null) return false;
+        bool mtoon = false;
+        foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+        {
+            foreach (var material in renderer.sharedMaterials)
+            {
+                var shader = material != null && material.shader != null ? material.shader.name : null;
+                if (shader == null) continue;
+                if (shader.Contains("lilToon")) return false;
+                if (shader.Contains("MToon")) mtoon = true;
+            }
+        }
+        return mtoon;
+    }
+
+    bool IsMainLight(ColorTarget t) => t.groupID == MainLightGroup;
+
+    /// <summary>A light that replaces the avatar light when it is on (shares an exclusive tag with it).</summary>
+    bool IsColoredLight(ColorTarget t)
+    {
+        if (t.type != TargetType.Light || string.IsNullOrEmpty(t.groupID) || IsMainLight(t) || t.exclusiveTags == null) return false;
+        foreach (var main in targets)
+        {
+            if (!IsMainLight(main) || main.exclusiveTags == null) continue;
+            foreach (var tag in t.exclusiveTags)
+                if (main.exclusiveTags.Contains(tag)) return true;
+        }
+        return false;
+    }
+
+    static bool IsOn(ColorTarget t) => t.isFading ? t.fadeTarget > 0f : t.enabled;
+
+    void KeepMainLightForMToon()
+    {
+        // VRM models finish loading after they're activated: look again now and then
+        if (Time.unscaledTime >= nextShaderScan)
+        {
+            nextShaderScan = Time.unscaledTime + 2f;
+            avatarUsesMToon = UsesMToon(currentModel);
+        }
+        bool coloredOn = false;
+        foreach (var t in targets)
+            if (IsColoredLight(t) && IsOn(t)) { coloredOn = true; break; }
+        bool keep = avatarUsesMToon && coloredOn;
+        foreach (var t in targets)
+        {
+            if (!IsMainLight(t)) continue;
+            if (keep && !IsOn(t))
+            {
+                t.fadeTarget = 1f; t.isFading = true; t.enabled = true;
+            }
+            else if (!keep && mainLightKept && coloredOn)
+            {
+                // switched to a lilToon avatar: the colored lights replace the avatar light again
+                t.fadeTarget = 0f; t.isFading = true; t.enabled = false;
+            }
+        }
+        mainLightKept = keep;
+    }
+
     void LateUpdate()
     {
         UpdateCurrentAvatar();
+        if (Application.isPlaying) KeepMainLightForMToon();
         float dt = Application.isPlaying ? Time.deltaTime : 1f / 60f;
         foreach (var t in targets)
         {
@@ -227,7 +303,8 @@ public class ColorController : MonoBehaviour
                 Color.RGBToHSV(light.color, out float _, out float _, out float v);
                 light.color = Color.HSVToRGB(t.hue, t.saturation, v);
                 float maxVal = t.intensityOverride ? t.maxIntensity : 1f;
-                light.intensity = Mathf.Clamp(value, 0, maxVal);
+                float scale = avatarUsesMToon && IsColoredLight(t) ? mtoonColoredLightScale : 1f;
+                light.intensity = Mathf.Clamp(value, 0, maxVal) * scale;
             }
         }
         else if (t.type == TargetType.ParticleSystem)
