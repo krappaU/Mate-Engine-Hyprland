@@ -1162,7 +1162,15 @@ namespace APIs.Hyprland
                     _SnappedWindow = window;
                     // sitting on a pinned window or a bar: shown everywhere; on a window: shown with its workspace
                     if (_Layers.ContainsKey(window))
-                        _AvatarHome = null;
+                    {
+                        // a bar or the screen's bottom edge is on every workspace, but put there in a special
+                        // workspace, the avatar stays in it (on every workspace, the special one would cover it)
+                        var monitor = AvatarMonitor();
+                        if (HasSpecialOpen(monitor) && (IsSpecial(_AvatarHome) || IsDragging))
+                            _AvatarHome = monitor.specialWorkspace;
+                        else if (!IsSpecial(_AvatarHome))
+                            _AvatarHome = null;
+                    }
                     else if (_Clients.TryGetValue(window, out var client))
                         _AvatarHome = client.pinned ? null : client.workspace;
                 }
