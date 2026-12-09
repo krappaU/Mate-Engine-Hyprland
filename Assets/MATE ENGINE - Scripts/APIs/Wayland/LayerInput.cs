@@ -173,7 +173,9 @@ namespace APIs.Wayland
         static void SetPointer(in MEWayland.Event e)
         {
             SurfacePosition = new Vector2(e.x, e.y);
-            GlobalPosition = new Vector2Int(Mathf.RoundToInt(e.gx), Mathf.RoundToInt(e.gy));
+            // the pixel the pointer is in (rounding a fractional position up can leave the monitor; at the very
+            // bottom/right edge Hyprland even reports the edge itself, which HyprlandManager clamps)
+            GlobalPosition = new Vector2Int(Mathf.FloorToInt(e.gx), Mathf.FloorToInt(e.gy));
             HasGlobalPosition = true;
             PositionKnown = true;
             LastMotionTime = Time.unscaledTime;

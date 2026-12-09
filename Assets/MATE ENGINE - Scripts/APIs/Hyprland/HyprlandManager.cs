@@ -850,9 +850,35 @@ namespace APIs.Hyprland
             // dragging) takes over.
             if (LayerMode && LayerInput.HasGlobalPosition &&
                 (!IsDragging || Time.unscaledTime - LayerInput.LastMotionTime < 0.05f))
-                return LayerInput.GlobalPosition;
+                return ClampToMonitors(LayerInput.GlobalPosition);
             //ShowError(_LastCursorPosition);
             return _LastCursorPosition;
+        }
+
+        /// <summary>
+        /// The pointer is always on a monitor, but at the bottom/right edge Hyprland reports the edge itself
+        /// (y = 1080 on a 1080 px high monitor), which lies outside it.
+        /// </summary>
+        Vector2Int ClampToMonitors(Vector2Int point)
+        {
+            var monitors = _Monitors;
+            if (monitors == null || monitors.Length == 0)
+                return point;
+            var best = point;
+            var bestDistance = long.MaxValue;
+            foreach (var m in monitors)
+            {
+                var clamped = new Vector2Int(Math.Clamp(point.x, m.x, m.x + m.width - 1), Math.Clamp(point.y, m.y, m.y + m.height - 1));
+                if (clamped == point)
+                    return point;
+                long dx = clamped.x - point.x, dy = clamped.y - point.y;
+                if (dx * dx + dy * dy < bestDistance)
+                {
+                    bestDistance = dx * dx + dy * dy;
+                    best = clamped;
+                }
+            }
+            return best;
         }
 
         private bool _CurrentFocusState;

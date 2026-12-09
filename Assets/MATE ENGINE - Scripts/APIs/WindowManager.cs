@@ -156,6 +156,11 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
             var currentMousePos = GetMousePosition();
             var delta = currentMousePos - _initialMousePos;
             var newPos = _initialWindowPos + delta;
+            // sitting on a window: AvatarWindowHandler keeps the seat on its top edge and the drag only slides the
+            // avatar along it (it stands up once the cursor moves away vertically). Moving it back to the cursor's
+            // height here made it stand up and sit down again over and over, e.g. at the top of the screen.
+            if (_sittingOn != IntPtr.Zero)
+                newPos.y = GetWindowPosition().y;
             if (WaylandLayerHost.DebugLog && Time.unscaledTime >= _nextDragLog)
             {
                 _nextDragLog = Time.unscaledTime + 0.1f;
@@ -696,8 +701,12 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         SetWindowPosition(absolutePos);
     }
     
+    // the window the avatar sits on (AvatarWindowHandler keeps the avatar "transient for" it while sitting)
+    private IntPtr _sittingOn;
+
     public void SetTransientFor(IntPtr parentWindow, bool force = false)
     {
+        _sittingOn = parentWindow;
         if (_closing & !force) return;
         if(_windowManagerImplementation != null)
         {
@@ -1042,6 +1051,26 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
             if (mon.Contains(point)) return mon;
         }
         return RectInt.zero;
+    }
+
+    /// <summary>The monitor containing the point, or the one closest to it (RectInt.zero only without monitors).</summary>
+    public RectInt GetNearestMonitorRect(Vector2Int point)
+    {
+        var best = RectInt.zero;
+        var bestDistance = long.MaxValue;
+        foreach (var mon in _monitors.Values)
+        {
+            if (mon.Contains(point)) return mon;
+            long dx = Math.Max(0, Math.Max(mon.xMin - point.x, point.x - (mon.xMax - 1)));
+            long dy = Math.Max(0, Math.Max(mon.yMin - point.y, point.y - (mon.yMax - 1)));
+            var distance = dx * dx + dy * dy;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = mon;
+            }
+        }
+        return best;
     }
 
     public IntPtr GetMonitorFromWindow(IntPtr window = default)

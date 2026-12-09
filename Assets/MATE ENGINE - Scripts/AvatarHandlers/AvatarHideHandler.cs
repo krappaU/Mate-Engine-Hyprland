@@ -71,6 +71,7 @@ public class AvatarHideHandler : MonoBehaviour
             if (!WindowManager.Instance.GetMousePosition(out Vector2Int cp)) { wasDragging = controller.isDragging; return; }
             if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wrCur)) { wasDragging = controller.isDragging; return; }
             RectInt mon = GetCurrentMonitorRect(cp);
+            if (mon.width <= 0 || mon.height <= 0) { wasDragging = controller.isDragging; return; }
 
             float anchorLeftDesk = GetAnchorDesktopX(Side.Left);
             float anchorRightDesk = GetAnchorDesktopX(Side.Right);
@@ -242,7 +243,9 @@ public class AvatarHideHandler : MonoBehaviour
 
     RectInt GetCurrentMonitorRect(Vector2Int cp)
     {
-        return WindowManager.Instance.GetMonitorRectFromPoint(cp);
+        // a point just outside every monitor (pointer positions are fractional) must not count as an empty monitor
+        // at 0,0: the avatar would be thrown to its "right edge"
+        return WindowManager.Instance.GetNearestMonitorRect(cp);
     }
 
     RectInt GetMonitorFromWindow(IntPtr hwnd)
