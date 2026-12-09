@@ -45,6 +45,17 @@ namespace APIs.Wayland
 
         const string Namespace = "mateengine";
         const int MaxReadbacksInFlight = 3;
+
+        // Only the area around the avatar comes back from the GPU (most of the window is transparent): the content's
+        // bounding box of the last frame plus a margin. A full frame every few frames, when the content reaches the
+        // edge of the area, and for a moment after input (menus can open anywhere in the window).
+        const int ReadMargin = 64;
+        const int FullReadEveryFrames = 15;
+        const float FullReadAfterInputSeconds = 0.5f;
+        static readonly bool PartialReadback = Environment.GetEnvironmentVariable("MATEENGINE_LAYER_FULL_READBACK") != "1";
+        RectInt _readRect;
+        int _framesSinceFullRead = int.MaxValue;
+        float _fullReadUntil;
         const float InitialPlacementTimeout = 3f;
 
         int _mainThread;
@@ -381,6 +392,8 @@ namespace APIs.Wayland
                     if (DebugLog && (_events[i].type != MEWayland.EvPointerMotion || _debugMotions-- > 0))
                         Log($"event {_events[i].type} code {_events[i].code} state {_events[i].state} at {_events[i].x},{_events[i].y} (global {_events[i].gx},{_events[i].gy})");
                     LayerInput.OnEvent(_events[i]);
+                    if (_events[i].type == MEWayland.EvPointerButton || _events[i].type == MEWayland.EvKey || _events[i].type == MEWayland.EvPointerAxis)
+                        _fullReadUntil = Time.unscaledTime + FullReadAfterInputSeconds;
                     if (_events[i].type == MEWayland.EvOutputsChanged)
                         RefreshOutputs();
                 }
@@ -480,22 +493,54 @@ namespace APIs.Wayland
                 ScreenCapture.CaptureScreenshotIntoRenderTexture(_captureTexture);
                 _readbacksInFlight++;
                 _lastCapture = Time.unscaledTime;
-                AsyncGPUReadback.Request(_captureTexture, 0, TextureFormat.RGBA32, OnReadback);
+
+                var region = new RectInt(0, 0, w, h);
+                if (PartialReadback && _surfaceCreated && _framesSinceFullRead < FullReadEveryFrames &&
+                    Time.unscaledTime >= _fullReadUntil && _readRect.width > 0 && _readRect.height > 0 &&
+                    _readRect.xMax <= w && _readRect.yMax <= h)
+                    region = _readRect;
+                bool full = region.width == w && region.height == h;
+                _framesSinceFullRead = full ? 0 : _framesSinceFullRead + 1;
+                // readback rows count from the bottom where textures start there (flipped frames)
+                int texY = _flip ? h - region.yMax : region.y;
+                var requested = region;
+                AsyncGPUReadback.Request(_captureTexture, 0, region.x, region.width, texY, region.height, 0, 1,
+                    TextureFormat.RGBA32, request => OnReadback(request, requested, w, h));
             }
         }
 
-        unsafe void OnReadback(AsyncGPUReadbackRequest request)
+        unsafe void OnReadback(AsyncGPUReadbackRequest request, RectInt region, int w, int h)
         {
             _readbacksInFlight--;
             if (!_active || request.hasError)
                 return;
-            int w = request.width, h = request.height;
             lock (_lock)
                 _size = new Vector2Int(w, h);
             if (!_surfaceCreated && !CreateSurface(w, h))
                 return;
             var data = request.GetData<byte>();
-            MEWayland.mew_surface_submit(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(data), w, h, w * 4, _flip ? 1 : 0);
+            MEWayland.mew_surface_submit_rect(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(data), region.x, region.y,
+                region.width, region.height, region.width * 4, w, h, _flip ? 1 : 0);
+            MEWayland.mew_surface_get_content(out int cx, out int cy, out int cw, out int ch);
+            UpdateReadRect(new RectInt(cx, cy, cw, ch), region, w, h);
+        }
+
+        /// <summary>The area to read back next: around this frame's content.</summary>
+        void UpdateReadRect(RectInt content, RectInt region, int w, int h)
+        {
+            if (content.width <= 0 || content.height <= 0)
+            {
+                // nothing visible: a full frame now and then is enough to notice it coming back
+                _readRect = new RectInt(0, 0, 1, 1);
+                return;
+            }
+            bool full = region.width == w && region.height == h;
+            // the content reaches the edge of a partial area: it may go on outside of it
+            if (!full && (content.x <= region.x || content.y <= region.y || content.xMax >= region.xMax || content.yMax >= region.yMax))
+                _framesSinceFullRead = FullReadEveryFrames;
+            int x0 = Math.Max(0, content.x - ReadMargin), y0 = Math.Max(0, content.y - ReadMargin);
+            int x1 = Math.Min(w, content.xMax + ReadMargin), y1 = Math.Min(h, content.yMax + ReadMargin);
+            _readRect = new RectInt(x0, y0, x1 - x0, y1 - y0);
         }
 
         bool CreateSurface(int w, int h)

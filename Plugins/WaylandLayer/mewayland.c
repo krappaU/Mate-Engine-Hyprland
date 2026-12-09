@@ -45,6 +45,27 @@ struct output {
     char name[64];
 };
 
+/* pixel rectangle [x0, x1) x [y0, y1); empty when x1 <= x0 or y1 <= y0 */
+struct rect {
+    int x0, y0, x1, y1;
+};
+
+static int rect_empty(struct rect r)
+{
+    return r.x1 <= r.x0 || r.y1 <= r.y0;
+}
+
+static struct rect rect_union(struct rect a, struct rect b)
+{
+    if (rect_empty(a))
+        return b;
+    if (rect_empty(b))
+        return a;
+    struct rect u = { a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0, a.x1 > b.x1 ? a.x1 : b.x1,
+                      a.y1 > b.y1 ? a.y1 : b.y1 };
+    return u;
+}
+
 struct shm_buffer {
     struct wl_buffer *wl;
     void *data;
@@ -52,6 +73,7 @@ struct shm_buffer {
     int width, height, stride;
     uint32_t format;
     int busy;
+    struct rect content; /* where this buffer may hold non-transparent pixels (all else is zero) */
 };
 
 struct capture {
@@ -85,10 +107,13 @@ struct view {
     int region_rects;
     struct shm_buffer buffers[BUFFER_COUNT];
     struct shm_buffer *queued; /* filled frame waiting for this surface's frame callback */
+    struct rect shown;         /* content of the frame last committed: what the next damage must also cover */
+    int full_damage;           /* the next commit damages the whole buffer (new surface, size, or remap) */
 };
 
 struct layer_state {
     int exists;              /* mew_surface_create was called and not destroyed */
+    struct rect content;     /* bounding box of the non-transparent pixels of the last frame */
     int layer_kind;
     int x, y;                /* requested global position */
     int width, height;       /* requested size */
@@ -259,6 +284,7 @@ static int shm_buffer_alloc(struct shm_buffer *b, int width, int height, int str
     b->stride = stride;
     b->format = format;
     b->busy = 0;
+    b->content = (struct rect){ 0, 0, 0, 0 }; /* a new memfd is all zeros */
     return 0;
 }
 
@@ -959,6 +985,8 @@ static struct view *view_build(struct output *o)
     v->mapped = 0;
     v->queued = NULL;
     v->sent_serial = 0;
+    v->shown = (struct rect){ 0, 0, 0, 0 };
+    v->full_damage = 1;
     return v;
 }
 
@@ -1032,38 +1060,77 @@ static int ensure_mask(int mw, int mh)
 }
 
 /* builds the cell mask from the frame's alpha and bumps the serial when it changed */
-static void build_mask(const uint8_t *rgba, int w, int h, int stride, int flip_y)
+/*
+ * Part of a frame handed over by the caller: rows of rw pixels for the surface rectangle (rx, ry, rw, rh), in
+ * readback order (bottom-up with flip_y). The rest of the frame is transparent.
+ */
+struct frame {
+    const uint8_t *data;
+    int stride;
+    int rx, ry, rw, rh;
+    int flip_y;
+};
+
+/* row of the frame data holding surface row y (which must be inside the rectangle) */
+static const uint32_t *frame_row(const struct frame *f, int y)
+{
+    int r = f->flip_y ? f->ry + f->rh - 1 - y : y - f->ry;
+    return (const uint32_t *)(f->data + (size_t)r * (size_t)f->stride);
+}
+
+/*
+ * One pass over the frame: the bounding box of its non-transparent pixels (in surface coordinates) and, with
+ * want_mask, the input mask of the whole surface. Rows without any alpha are skipped after a cheap OR over the
+ * row: most of the avatar window is transparent.
+ */
+static struct rect scan_frame(const struct frame *f, int w, int h, int want_mask)
 {
     int cell = g.s.cell > 0 ? g.s.cell : 1;
     int mw = (w + cell - 1) / cell;
     int mh = (h + cell - 1) / cell;
-    if (ensure_mask(mw, mh) < 0)
-        return;
+    if (want_mask && ensure_mask(mw, mh) < 0)
+        want_mask = 0;
     size_t n = (size_t)mw * (size_t)mh;
-    memset(g.s.mask, 0, n);
-    const uint8_t threshold = (uint8_t)(g.s.threshold < 1 ? 1 : (g.s.threshold > 255 ? 255 : g.s.threshold));
-    for (int r = 0; r < h; r++) {
-        int y = flip_y ? h - 1 - r : r;
-        const uint8_t *a = rgba + (size_t)r * (size_t)stride + 3;
-        uint8_t *mrow = g.s.mask + (size_t)(y / cell) * (size_t)mw;
-        if (cell == 1) {
-            for (int x = 0; x < w; x++)
-                mrow[x] |= a[(size_t)x * 4] >= threshold;
-        } else {
-            for (int x = 0; x < w; x++)
-                if (a[(size_t)x * 4] >= threshold)
-                    mrow[x / cell] = 1;
+    if (want_mask)
+        memset(g.s.mask, 0, n);
+    const uint32_t threshold = (uint32_t)(g.s.threshold < 1 ? 1 : (g.s.threshold > 255 ? 255 : g.s.threshold));
+    struct rect bb = { w, h, 0, 0 };
+    for (int y = f->ry; y < f->ry + f->rh; y++) {
+        /* RGBA32 bytes read as little-endian 32-bit words: alpha is the top byte */
+        const uint32_t *p = frame_row(f, y);
+        uint32_t any = 0;
+        for (int x = 0; x < f->rw; x++)
+            any |= p[x];
+        if (!(any & 0xFF000000u))
+            continue;
+        int x0 = 0, x1 = f->rw;
+        while (!(p[x0] & 0xFF000000u))
+            x0++;
+        while (!(p[x1 - 1] & 0xFF000000u))
+            x1--;
+        if (f->rx + x0 < bb.x0) bb.x0 = f->rx + x0;
+        if (f->rx + x1 > bb.x1) bb.x1 = f->rx + x1;
+        if (y < bb.y0) bb.y0 = y;
+        if (y + 1 > bb.y1) bb.y1 = y + 1;
+        if (want_mask) {
+            uint8_t *mrow = g.s.mask + (size_t)(y / cell) * (size_t)mw;
+            for (int x = x0; x < x1; x++)
+                if ((p[x] >> 24) >= threshold)
+                    mrow[(f->rx + x) / cell] = 1;
         }
     }
-    if (g.s.have_mask && g.s.mask_w == mw && g.s.mask_h == mh && g.s.mask_cell == cell &&
-        memcmp(g.s.mask, g.s.cur_mask, n) == 0)
-        return;
-    memcpy(g.s.cur_mask, g.s.mask, n);
-    g.s.mask_w = mw;
-    g.s.mask_h = mh;
-    g.s.mask_cell = cell;
-    g.s.have_mask = 1;
-    g.s.mask_serial++;
+    if (want_mask) {
+        if (!(g.s.have_mask && g.s.mask_w == mw && g.s.mask_h == mh && g.s.mask_cell == cell &&
+              memcmp(g.s.mask, g.s.cur_mask, n) == 0)) {
+            memcpy(g.s.cur_mask, g.s.mask, n);
+            g.s.mask_w = mw;
+            g.s.mask_h = mh;
+            g.s.mask_cell = cell;
+            g.s.have_mask = 1;
+            g.s.mask_serial++;
+        }
+    }
+    return bb;
 }
 
 /* sends the latest mask as a region; identical consecutive rows are merged into one band */
@@ -1562,33 +1629,70 @@ static struct shm_buffer *free_buffer(struct view *v, int width, int height)
     return NULL;
 }
 
-static void copy_pixels(struct shm_buffer *b, const uint8_t *src, int width, int height, int stride, int flip_y)
+static void put_pixels(struct shm_buffer *b, uint8_t *d, const uint8_t *s, int count)
 {
-    size_t row_bytes = (size_t)width * 4;
-    for (int r = 0; r < height; r++) {
-        const uint8_t *s = src + (size_t)r * (size_t)stride;
-        uint8_t *d = (uint8_t *)b->data + (size_t)(flip_y ? height - 1 - r : r) * (size_t)b->stride;
-        if (b->format == WL_SHM_FORMAT_ABGR8888) {
-            /* ABGR8888 is R, G, B, A in memory: same as Unity's RGBA32 */
-            memcpy(d, s, row_bytes);
-        } else {
-            /* ARGB8888 is B, G, R, A in memory */
-            for (int x = 0; x < width; x++) {
-                d[x * 4 + 0] = s[x * 4 + 2];
-                d[x * 4 + 1] = s[x * 4 + 1];
-                d[x * 4 + 2] = s[x * 4 + 0];
-                d[x * 4 + 3] = s[x * 4 + 3];
-            }
+    if (b->format == WL_SHM_FORMAT_ABGR8888) {
+        /* ABGR8888 is R, G, B, A in memory: same as Unity's RGBA32 */
+        memcpy(d, s, (size_t)count * 4);
+        return;
+    }
+    /* ARGB8888 is B, G, R, A in memory */
+    for (int x = 0; x < count; x++) {
+        d[x * 4 + 0] = s[x * 4 + 2];
+        d[x * 4 + 1] = s[x * 4 + 1];
+        d[x * 4 + 2] = s[x * 4 + 0];
+        d[x * 4 + 3] = s[x * 4 + 3];
+    }
+}
+
+/* writes `area` (surface coordinates) of the frame into the buffer; outside the frame's rectangle: transparent */
+static void copy_pixels(struct shm_buffer *b, const struct frame *f, struct rect area)
+{
+    if (rect_empty(area))
+        return;
+    for (int y = area.y0; y < area.y1; y++) {
+        uint8_t *row = (uint8_t *)b->data + (size_t)y * (size_t)b->stride;
+        if (y < f->ry || y >= f->ry + f->rh) {
+            memset(row + (size_t)area.x0 * 4, 0, (size_t)(area.x1 - area.x0) * 4);
+            continue;
         }
+        int x0 = area.x0 > f->rx ? area.x0 : f->rx;
+        int x1 = area.x1 < f->rx + f->rw ? area.x1 : f->rx + f->rw;
+        if (x0 >= x1) {
+            memset(row + (size_t)area.x0 * 4, 0, (size_t)(area.x1 - area.x0) * 4);
+            continue;
+        }
+        if (area.x0 < x0)
+            memset(row + (size_t)area.x0 * 4, 0, (size_t)(x0 - area.x0) * 4);
+        put_pixels(b, row + (size_t)x0 * 4, (const uint8_t *)frame_row(f, y) + (size_t)(x0 - f->rx) * 4, x1 - x0);
+        if (x1 < area.x1)
+            memset(row + (size_t)x1 * 4, 0, (size_t)(area.x1 - x1) * 4);
     }
 }
 
 MEW_API int mew_surface_submit(const void *rgba, int width, int height, int stride, int flip_y)
 {
+    return mew_surface_submit_rect(rgba, 0, 0, width, height, stride, width, height, flip_y);
+}
+
+MEW_API void mew_surface_get_content(int *x, int *y, int *width, int *height)
+{
+    struct rect c = g.s.content;
+    *x = c.x0;
+    *y = c.y0;
+    *width = rect_empty(c) ? 0 : c.x1 - c.x0;
+    *height = rect_empty(c) ? 0 : c.y1 - c.y0;
+}
+
+MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, int rh, int stride, int width,
+                                    int height, int flip_y)
+{
     if (!g.display || !g.s.exists || !rgba || width <= 0 || height <= 0)
         return 0;
-    if (stride < width * 4)
-        stride = width * 4;
+    if (rx < 0 || ry < 0 || rw <= 0 || rh <= 0 || rx + rw > width || ry + rh > height)
+        return 0;
+    if (stride < rw * 4)
+        stride = rw * 4;
     if (!g.s.visible)
         return 0;
     if (width != g.s.width || height != g.s.height) {
@@ -1601,6 +1705,7 @@ MEW_API int mew_surface_submit(const void *rgba, int width, int height, int stri
                 continue;
             zwlr_layer_surface_v1_set_size(v->layer, (uint32_t)width, (uint32_t)height);
             v->size_pending = 1;
+            v->full_damage = 1;
             wl_surface_commit(v->wl);
         }
         reconcile_views();
@@ -1608,18 +1713,26 @@ MEW_API int mew_surface_submit(const void *rgba, int width, int height, int stri
         return 0;
     }
 
-    if (g.s.input_mode == MEW_INPUT_ALPHA)
-        build_mask(rgba, width, height, stride, flip_y);
+    struct frame f = { (const uint8_t *)rgba, stride, rx, ry, rw, rh, flip_y };
+    struct rect content = scan_frame(&f, width, height, g.s.input_mode == MEW_INPUT_ALPHA);
+    g.s.content = content;
 
     int accepted = 0;
     for (int i = 0; i < MAX_OUTPUTS; i++) {
         struct view *v = &g.s.views[i];
         if (!v->used || !v->wl || !v->configured || v->size_pending)
             continue;
+        /* nothing on screen and nothing to show: no commit at all */
+        if (rect_empty(content) && rect_empty(v->shown) && !v->queued && v->mapped && !v->full_damage) {
+            accepted = 1;
+            continue;
+        }
         struct shm_buffer *b = free_buffer(v, width, height);
         if (!b)
             continue;
-        copy_pixels(b, rgba, width, height, stride, flip_y);
+        /* the buffer is right everywhere once what it held before and the new content are rewritten */
+        copy_pixels(b, &f, rect_union(content, b->content));
+        b->content = content;
         v->queued = b;
         /* the compositor has not shown the last frame yet: keep this one for the frame callback */
         if (!v->frame_cb)
@@ -1647,7 +1760,15 @@ static void present(struct view *v, struct shm_buffer *b)
         v->kb_mode = g.s.keyboard;
     }
     wl_surface_attach(v->wl, b->wl, 0, 0);
-    wl_surface_damage_buffer(v->wl, 0, 0, b->width, b->height);
+    /* only what changed: the new content and where the last frame had content (the compositor uploads the damage) */
+    struct rect damage = rect_union(b->content, v->shown);
+    if (v->full_damage || !v->mapped) {
+        damage = (struct rect){ 0, 0, b->width, b->height };
+        v->full_damage = 0;
+    }
+    if (!rect_empty(damage))
+        wl_surface_damage_buffer(v->wl, damage.x0, damage.y0, damage.x1 - damage.x0, damage.y1 - damage.y0);
+    v->shown = b->content;
     v->frame_cb = wl_surface_frame(v->wl);
     v->frame_cb_ms = now_ms();
     wl_callback_add_listener(v->frame_cb, &frame_listener, v);

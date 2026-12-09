@@ -100,6 +100,8 @@ namespace APIs.Wayland
         [DllImport(Lib)] public static extern void mew_surface_set_cursor(int shape);
         [DllImport(Lib)] static extern int mew_surface_get_output(byte[] name, int len);
         [DllImport(Lib)] public static extern unsafe int mew_surface_submit(void* rgba, int width, int height, int stride, int flipY);
+        [DllImport(Lib)] public static extern unsafe int mew_surface_submit_rect(void* rgba, int rx, int ry, int rw, int rh, int stride, int width, int height, int flipY);
+        [DllImport(Lib)] public static extern void mew_surface_get_content(out int x, out int y, out int width, out int height);
         [DllImport(Lib)] public static extern int mew_surface_hit_test(int x, int y);
         [DllImport(Lib)] public static extern int mew_surface_region_rects();
 

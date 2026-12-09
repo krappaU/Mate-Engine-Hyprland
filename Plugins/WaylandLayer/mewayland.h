@@ -128,6 +128,17 @@ MEW_API int mew_surface_get_output(char *name, int len);
  * (hidden, not configured yet, resizing or no free buffer).
  */
 MEW_API int mew_surface_submit(const void *rgba, int width, int height, int stride, int flip_y);
+
+/*
+ * Like mew_surface_submit, with only part of the frame: rows of rw pixels (stride bytes apart) for the rectangle
+ * (rx, ry, rw, rh) of a width x height frame, in surface coordinates (top-left origin); rows bottom-up with flip_y.
+ * Everything outside the rectangle is transparent.
+ */
+MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, int rh, int stride, int width,
+                                    int height, int flip_y);
+
+/* Bounding box of the non-transparent pixels of the last submitted frame (width 0 when it was all transparent). */
+MEW_API void mew_surface_get_content(int *x, int *y, int *width, int *height);
 /* Whether (x, y) in surface coordinates is inside the current input region. */
 MEW_API int mew_surface_hit_test(int x, int y);
 /* Number of rectangles in the last input region that was sent. */
