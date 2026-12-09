@@ -79,15 +79,16 @@ public class SettingsMenuPosition : MonoBehaviour
         lastAtRightEdge = atRightEdge;
 
         // menus at their side of the avatar, then each canvas's menus shifted together so that what they show
-        // (panels hanging off their side included) stays inside the window: mirrored to the left of the avatar,
-        // the instances panel hung out of the window's left edge and was cut off
+        // (panels hanging off their side included) stays on screen: inside the window (mirrored to the left of the
+        // avatar, the instances panel hung out of its left edge) and on the monitor (sitting on the screen's bottom
+        // edge, the window reaches below it)
         foreach (var group in menus.Where(m => m.settingsMenu).GroupBy(m => m.settingsMenu.GetComponentInParent<Canvas>()?.rootCanvas))
         {
             var entries = group.ToList();
-            float shift = group.Key != null ? ShiftIntoCanvas(group.Key, entries, atRightEdge) : 0f;
+            Vector2 shift = group.Key != null ? ShiftIntoView(group.Key, entries, atRightEdge, winRect, screen) : Vector2.zero;
             foreach (var m in entries)
             {
-                Vector2 target = new Vector2((atRightEdge ? -m.originalX : m.originalX) + shift, m.originalY);
+                Vector2 target = new Vector2((atRightEdge ? -m.originalX : m.originalX) + shift.x, m.originalY + shift.y);
                 // (moved by something else since: leave it alone, as before)
                 if (m.lastApplied != target && m.settingsMenu.anchoredPosition == m.lastApplied)
                 {
@@ -101,12 +102,16 @@ public class SettingsMenuPosition : MonoBehaviour
     [Header("Keep inside the window (pixels)")]
     public float windowMargin = 8f;
 
-    /// <summary>Horizontal shift (in the menus' parent units) that keeps the active menus of a canvas inside it.</summary>
-    float ShiftIntoCanvas(Canvas canvas, List<MenuEntry> entries, bool atRightEdge)
+    /// <summary>
+    /// The shift (in the menus' parent units) that keeps the active menus of a canvas inside the part of the window
+    /// that is on its monitor.
+    /// </summary>
+    Vector2 ShiftIntoView(Canvas canvas, List<MenuEntry> entries, bool atRightEdge, RectInt win, RectInt screen)
     {
         var root = (RectTransform)canvas.transform;
-        Rect area = root.rect;
+        Rect area = VisibleArea(root.rect, win, screen);
         float xMin = float.PositiveInfinity, xMax = float.NegativeInfinity;
+        float yMin = float.PositiveInfinity, yMax = float.NegativeInfinity;
         foreach (var m in entries)
         {
             var menu = m.settingsMenu;
@@ -115,22 +120,49 @@ public class SettingsMenuPosition : MonoBehaviour
             Bounds b = RectTransformUtility.CalculateRelativeRectTransformBounds(root, menu);
             float targetX = atRightEdge ? -m.originalX : m.originalX;
             var parent = menu.parent as RectTransform;
-            float offset = targetX - menu.anchoredPosition.x;
+            Vector3 offset = new Vector3(targetX - menu.anchoredPosition.x, m.originalY - menu.anchoredPosition.y, 0f);
             if (parent != null && parent != root)
-                offset = root.InverseTransformVector(parent.TransformVector(new Vector3(offset, 0f, 0f))).x;
-            xMin = Mathf.Min(xMin, b.min.x + offset);
-            xMax = Mathf.Max(xMax, b.max.x + offset);
+                offset = root.InverseTransformVector(parent.TransformVector(offset));
+            xMin = Mathf.Min(xMin, b.min.x + offset.x);
+            xMax = Mathf.Max(xMax, b.max.x + offset.x);
+            yMin = Mathf.Min(yMin, b.min.y + offset.y);
+            yMax = Mathf.Max(yMax, b.max.y + offset.y);
         }
-        if (float.IsInfinity(xMin) || xMax - xMin > area.width - 2f * windowMargin)
-            return 0f;
-        float shift = 0f;
-        if (xMin < area.xMin + windowMargin) shift = area.xMin + windowMargin - xMin;
-        else if (xMax > area.xMax - windowMargin) shift = area.xMax - windowMargin - xMax;
+        if (float.IsInfinity(xMin))
+            return Vector2.zero;
+        Vector3 shift = new Vector3(Shift1D(xMin, xMax, area.xMin, area.xMax, false), Shift1D(yMin, yMax, area.yMin, area.yMax, true), 0f);
         // canvas units to the menus' parent units (the menus of a canvas share a parent scale here)
         var anyParent = entries[0].settingsMenu.parent as RectTransform;
         if (anyParent != null && anyParent != root)
-            shift = anyParent.InverseTransformVector(root.TransformVector(new Vector3(shift, 0f, 0f))).x;
-        return Mathf.Round(shift);
+            shift = anyParent.InverseTransformVector(root.TransformVector(shift));
+        return new Vector2(Mathf.Round(shift.x), Mathf.Round(shift.y));
+    }
+
+    /// <summary>
+    /// Moves [min, max] inside [lo, hi] (with the margin). If it doesn't fit: its high end to hi (vertically: the
+    /// top, with the menu's title and close button, stays visible and as little as possible of the bottom is cut),
+    /// or no shift.
+    /// </summary>
+    float Shift1D(float min, float max, float lo, float hi, bool alignHighIfTooBig)
+    {
+        if (max - min > hi - lo - 2f * windowMargin)
+            return alignHighIfTooBig ? hi - max : 0f;
+        if (min < lo + windowMargin) return lo + windowMargin - min;
+        if (max > hi - windowMargin) return hi - windowMargin - max;
+        return 0f;
+    }
+
+    /// <summary>The canvas area (canvas y up) showing the part of the window that is on its monitor.</summary>
+    static Rect VisibleArea(Rect area, RectInt win, RectInt screen)
+    {
+        if (win.width <= 0 || win.height <= 0) return area;
+        int x1 = Mathf.Max(win.x, screen.x), x2 = Mathf.Min(win.x + win.width, screen.x + screen.width);
+        int y1 = Mathf.Max(win.y, screen.y), y2 = Mathf.Min(win.y + win.height, screen.y + screen.height);
+        if (x2 <= x1 || y2 <= y1) return area;
+        float sx = area.width / win.width, sy = area.height / win.height;
+        // window y grows downwards, canvas y upwards
+        return Rect.MinMaxRect(area.xMin + (x1 - win.x) * sx, area.yMax - (y2 - win.y) * sy,
+                               area.xMin + (x2 - win.x) * sx, area.yMax - (y1 - win.y) * sy);
     }
 
     void RefreshMonitors()

@@ -109,7 +109,7 @@ public class MenuActions : MonoBehaviour
                 var bone = currentAnimator.GetBoneTransform(targetBone);
                 if (bone != null)
                 {
-                    Vector3 targetScreenPos = mainCam.WorldToScreenPoint(bone.position);
+                    Vector3 targetScreenPos = KeepRadialOnScreen(mainCam.WorldToScreenPoint(bone.position));
                     screenPosition = Vector3.Lerp(screenPosition, targetScreenPos, 1f - followSmoothness);
                     if (RectTransformUtility.ScreenPointToWorldPointInRectangle(radialRect.parent as RectTransform, screenPosition, mainCam, out Vector3 worldPos))
                         radialRect.position = worldPos;
@@ -146,13 +146,52 @@ public class MenuActions : MonoBehaviour
             var bone = currentAnimator.GetBoneTransform(targetBone);
             if (bone != null)
             {
-                screenPosition = mainCam.WorldToScreenPoint(bone.position);
+                screenPosition = KeepRadialOnScreen(mainCam.WorldToScreenPoint(bone.position));
                 if (RectTransformUtility.ScreenPointToWorldPointInRectangle(radialRect.parent as RectTransform, screenPosition, mainCam, out Vector3 worldPos))
                     radialRect.position = worldPos;
             }
         }
         if (radialMenu.Open())
             PlayMenuOpenSound();
+    }
+
+    readonly Vector3[] _corners = new Vector3[4];
+    float _radialRadiusPx; // the open menu's radius in screen pixels (measured while it is shown)
+
+    /// <summary>
+    /// The radial menu follows the head: keeps it inside the part of the window that is on its monitor (sitting or
+    /// lying on the screen's bottom edge, the head can be close to it and the window reaches below the screen).
+    /// </summary>
+    Vector3 KeepRadialOnScreen(Vector3 screenPos)
+    {
+        if (radialRect == null || radialMenu == null || WindowManager.Instance == null) return screenPos;
+
+        float scale = radialRect.localScale.x;
+        if (scale > 0.05f)
+        {
+            var canvas = radialRect.GetComponentInParent<Canvas>();
+            Camera cam = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : (canvas.worldCamera ? canvas.worldCamera : mainCam);
+            radialRect.GetWorldCorners(_corners);
+            float top = RectTransformUtility.WorldToScreenPoint(cam, _corners[1]).y;
+            float bottom = RectTransformUtility.WorldToScreenPoint(cam, _corners[0]).y;
+            _radialRadiusPx = Mathf.Abs(top - bottom) * 0.5f / scale * radialMenu.Size;
+        }
+        if (_radialRadiusPx <= 0f) return screenPos;
+
+        if (!WindowManager.Instance.GetWindowRect(WindowManager.Instance.UnityWindow, out var win) || win.width <= 0 || win.height <= 0)
+            return screenPos;
+        var mon = WindowManager.Instance.GetNearestMonitorRect(new Vector2Int(win.x + win.width / 2, win.y + win.height / 2));
+        if (mon.width <= 0 || mon.height <= 0) return screenPos;
+
+        // the visible part of the window in Unity's screen pixels (y up)
+        float sx = Screen.width / (float)win.width, sy = Screen.height / (float)win.height;
+        float xMin = (Mathf.Max(win.x, mon.x) - win.x) * sx, xMax = (Mathf.Min(win.x + win.width, mon.x + mon.width) - win.x) * sx;
+        float yMax = Screen.height - (Mathf.Max(win.y, mon.y) - win.y) * sy;
+        float yMin = Screen.height - (Mathf.Min(win.y + win.height, mon.y + mon.height) - win.y) * sy;
+        float r = _radialRadiusPx + 4f;
+        if (xMax - xMin > 2f * r) screenPos.x = Mathf.Clamp(screenPos.x, xMin + r, xMax - r);
+        if (yMax - yMin > 2f * r) screenPos.y = Mathf.Clamp(screenPos.y, yMin + r, yMax - r);
+        return screenPos;
     }
 
     void CacheBigScreen()

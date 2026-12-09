@@ -569,7 +569,9 @@ public class AvatarWindowHandler : MonoBehaviour
             _guardZoneActive = false;
 
             animator.SetBool("isWindowSit", true);
-            animator.SetBool("isTaskbarSit", win.isTaskbar);
+            // "taskbar sit" leaves only "jump off" in the radial menu (Windows' taskbar). Here docks are bars and the
+            // screen's bottom edge, where the avatar is used like on a window: keep the whole menu
+            animator.SetBool("isTaskbarSit", false);
             animator.Update(0f);
             CalibrateSeatAnchorToDesktopY(top + seatOffsetPx);
 
