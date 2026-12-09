@@ -291,6 +291,7 @@ public class VRMLoader : MonoBehaviour
 
         Texture2D safeThumbnail = MakeReadableCopy(thumbnail);
         int polyCount = GetTotalPolygons(loadedModel);
+        OptimizeModelTextures(loadedModel);
 
         if (!IsDLCReference(path))
             AvatarLibraryMenu.AddAvatarToLibrary(displayName, author, version, fileType, path, safeThumbnail, polyCount);
@@ -308,6 +309,66 @@ public class VRMLoader : MonoBehaviour
 
         StartCoroutine(ReleaseRamAndUnloadAssetsCo());
         SettingsHandlerUtility.ReloadAllSettingsHandlers();
+    }
+
+    /// <summary>
+    /// UniVRM creates a model's textures uncompressed (RGBA32), at full size whatever the quality level's texture
+    /// limit says, and keeps a CPU copy of each: one 4096 px texture takes 85 MB of VRAM and 64 MB of RAM.
+    /// Compressed (BC1/BC3), GPU-only and with the quality level's limit applying ("Very High" uses half size), the
+    /// same texture takes 5 MB of VRAM and no RAM. Textures that came compressed (asset bundles) are left alone.
+    /// </summary>
+    static void OptimizeModelTextures(GameObject model)
+    {
+        var seen = new System.Collections.Generic.HashSet<Texture2D>();
+        int optimized = 0;
+        long before = 0, after = 0;
+        foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+        {
+            foreach (var material in renderer.sharedMaterials)
+            {
+                if (material == null) continue;
+                foreach (int id in material.GetTexturePropertyNameIDs())
+                {
+                    if (material.GetTexture(id) is not Texture2D texture || !seen.Add(texture) || !texture.isReadable)
+                        continue;
+                    before += EstimateVram(texture.width, texture.height, texture.mipmapCount, texture.format, 0);
+                    try
+                    {
+                        bool uncompressed = texture.format == TextureFormat.RGBA32 || texture.format == TextureFormat.ARGB32 ||
+                                            texture.format == TextureFormat.BGRA32 || texture.format == TextureFormat.RGB24;
+                        // block compression works on 4x4 blocks
+                        if (uncompressed && texture.width % 4 == 0 && texture.height % 4 == 0)
+                            texture.Compress(false);
+                        texture.ignoreMipmapLimit = false;
+                        texture.Apply(false, true);
+                        optimized++;
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning($"[VRMLoader] Couldn't optimize texture {texture.name}: {e.Message}");
+                    }
+                    int limit = texture.mipmapCount > 1 ? QualitySettings.globalTextureMipmapLimit : 0;
+                    after += EstimateVram(texture.width, texture.height, texture.mipmapCount, texture.format, limit);
+                }
+            }
+        }
+        if (optimized > 0)
+            Debug.Log($"[VRMLoader] Compressed {optimized} textures: ~{before >> 20} MB -> ~{after >> 20} MB of VRAM, CPU copies freed");
+    }
+
+    static long EstimateVram(int width, int height, int mipCount, TextureFormat format, int skipMips)
+    {
+        float bytesPerPixel = format switch
+        {
+            TextureFormat.DXT1 => 0.5f,
+            TextureFormat.DXT5 => 1f,
+            TextureFormat.RGB24 => 4f, // padded to 4 bytes on the GPU
+            _ => 4f
+        };
+        int skip = Mathf.Clamp(skipMips, 0, Mathf.Max(0, mipCount - 1));
+        long w = Math.Max(1, width >> skip), h = Math.Max(1, height >> skip);
+        float mips = mipCount > 1 ? 4f / 3f : 1f;
+        return (long)(w * h * bytesPerPixel * mips);
     }
 
     public Texture2D MakeReadableCopy(Texture texture)
