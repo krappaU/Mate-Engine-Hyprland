@@ -169,6 +169,8 @@ public class SaveLoadHandler : MonoBehaviour
         public Dictionary<string, bool> groupToggles = new();
 
         public Dictionary<string, bool> modStates = new();
+        // Steam Workshop items removed in the app (Steam owns their files, so they are hidden, not deleted)
+        public List<ulong> hiddenWorkshopItems = new();
         public int graphicsQualityLevel = 1;
         public Dictionary<string, bool> accessoryStates = new();
 
