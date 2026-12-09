@@ -11,6 +11,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "mewayland.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -91,7 +92,7 @@ static void draw(uint8_t *px, int w, int h, double t, int flip)
 int main(int argc, char **argv)
 {
     const char *output = NULL;
-    int x = -1, y = -1, w = 400, h = 600, layer = MEW_LAYER_OVERLAY, keyboard = 0, input_mode = 0, move = 0, flip = 0;
+    int x = INT_MIN, y = INT_MIN, w = 400, h = 600, layer = MEW_LAYER_OVERLAY, keyboard = 0, input_mode = 0, move = 0, flip = 0;
     double seconds = 5, hide_at = -1, layer_at = -1, keyboard_at = -1;
     int keyboard_to = 0, keyboard_changed = 0;
     int layer_to = MEW_LAYER_BOTTOM;
@@ -134,8 +135,8 @@ int main(int argc, char **argv)
             target = &outs[i];
     }
     printf("screencopy %d, cursor-shape %d\n", mew_has_screencopy(), mew_has_cursor_shape());
-    if (x < 0) x = target->x + 100;
-    if (y < 0) y = target->y + 100;
+    if (x == INT_MIN) x = target->x + 100;
+    if (y == INT_MIN) y = target->y + 100;
 
     if (mew_surface_create(layer, x, y, w, h)) {
         fprintf(stderr, "mew_surface_create: %s\n", mew_last_error());
