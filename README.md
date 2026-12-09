@@ -61,8 +61,18 @@ Everywhere:
 
 ## Installation
 
-Download `MateEngineX-Hyprland_<version>.tar.gz` from [Releases](https://github.com/krappaU/Mate-Engine-Hyprland/releases),
-unpack it and run `install.sh` from the unpacked folder. It installs to `/opt/MateEngineX` and adds a `mateengine`
+**Debian, Ubuntu**: download `mate-engine-hyprland_<version>_amd64.deb` from
+[Releases](https://github.com/krappaU/Mate-Engine-Hyprland/releases) and install it with
+`sudo apt install ./mate-engine-hyprland_<version>_amd64.deb`.
+
+**Fedora, openSUSE**: download `mate-engine-hyprland-<version>.x86_64.rpm` and install it with
+`sudo dnf install ./mate-engine-hyprland-<version>.x86_64.rpm` (openSUSE: `sudo zypper install`).
+
+Both install to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command and a "Mate Engine (Hyprland)"
+launcher entry, and are removed like any other package.
+
+**Any distribution**: download `MateEngineX-Hyprland_<version>.tar.gz`, unpack it and run `install.sh` from the
+unpacked folder. It installs to `/opt/MateEngineX` and adds a `mateengine`
 command and a "Mate Engine" launcher entry (`install.sh --uninstall` removes them).
 
 **Arch Linux**: an AUR package (`mate-engine-hyprland-bin`) is prepared in [`packaging/aur`](packaging/aur). It

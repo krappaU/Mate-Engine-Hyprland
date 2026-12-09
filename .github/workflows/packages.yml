@@ -1,0 +1,37 @@
+name: Release packages
+
+# Builds the .deb and .rpm packages from a release's archive (MateEngineX-Hyprland_<version>.tar.gz) and attaches
+# them to the release. The Unity build itself is made locally (see packaging/README.md); this only repackages it.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to package, e.g. X3.2.0_6-hyprland2"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install rpmbuild
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm
+
+      - name: Download the release archive
+        run: gh release download "$TAG" --dir dl --pattern 'MateEngineX-Hyprland_*.tar.gz'
+
+      - name: Build the packages
+        run: packaging/build-packages.sh dl/MateEngineX-Hyprland_*.tar.gz out
+
+      - name: Attach them to the release
+        run: gh release upload "$TAG" out/*.deb out/*.rpm out/*.sha256 --clobber
