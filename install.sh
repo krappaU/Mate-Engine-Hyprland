@@ -22,12 +22,12 @@ fi
 
 if grep -qE "arch|artix" /etc/os-release || { [ -f /etc/os-release ] && . /etc/os-release && [[ "$ID_LIKE" == *"arch"* ]]; }; then
     echo "This system is Arch-based.";
-    echo "Please use the following command to install MateEngine:";
-    echo "yay -S mateengine";
+    echo "Please install the AUR package instead (packaging/aur in the repository):";
+    echo "yay -S mate-engine-hyprland-bin";
     exit;
 fi
 
-DEBIAN_DEPS=("libpulse0" "libgtk-3-0t64" "libglib2.0-0t64" "libayatana-appindicator3-1" "libx11-6" "libxext6" "libxrender1" "libxdamage1" "libxcursor1" "libxrandr2" "libxcomposite1")
+DEBIAN_DEPS=("libpulse0" "libgtk-3-0t64" "libglib2.0-0t64" "libayatana-appindicator3-1" "libx11-6" "libxext6" "libxrender1" "libxdamage1" "libxcursor1" "libxrandr2" "libxcomposite1" "libwayland-client0" "libxkbcommon0")
 missing=()
 
 if grep -qE "debian" /etc/os-release || { [ -f /etc/os-release ] && . /etc/os-release && [[ "$ID_LIKE" == *"debian"* ]]; }; then
@@ -49,7 +49,7 @@ fi
 if grep -qE "fedora" /etc/os-release || { [ -f /etc/os-release ] && . /etc/os-release && [[ "$ID_LIKE" == *"fedora"* ]]; }; then
     echo "This system is Fedora-based.";
     echo "Installing requirements...";
-    sudo dnf install -y pulseaudio-libs gtk3 glib2 libX11 libXext libXrender libXrandr libXdamage libXcursor libXcomposite libayatana-appindicator-gtk3
+    sudo dnf install -y pulseaudio-libs gtk3 glib2 libX11 libXext libXrender libXrandr libXdamage libXcursor libXcomposite libayatana-appindicator-gtk3 libwayland-client libxkbcommon
 fi
 
 SOURCE="$(dirname "$(realpath "${BASH_SOURCE[0]}")")/Payload"
