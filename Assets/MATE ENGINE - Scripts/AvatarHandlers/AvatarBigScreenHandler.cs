@@ -276,7 +276,7 @@ public class AvatarBigScreenHandler : MonoBehaviour
             float overlap = OverlapArea(windowRect, monitorRects[i]);
             if (overlap > maxArea) { idx = i; maxArea = overlap; }
         }
-        return new(new((monitorRects[idx].x + monitorRects[idx].width) / 2 - windowRect.width / 2, (monitorRects[idx].y + monitorRects[idx].height) / 2 - windowRect.height / 2), monitorRects[idx].size);
+        return monitorRects.Count > 0 ? monitorRects[idx] : new RectInt(0, 0, Screen.currentResolution.width, Screen.currentResolution.height);
     }
 
     float OverlapArea(RectInt a, RectInt b)
@@ -317,8 +317,10 @@ public class AvatarBigScreenHandler : MonoBehaviour
         {
             if (WindowManager.Instance.GetWindowRect(unityWindow, out RectInt windowRect))
             {
-                RectInt targetScreen = FindBestMonitorRect(windowRect);
-                WindowManager.Instance.SetWindowPosition(targetScreen.x, targetScreen.height - windowRect.height);
+                // centered on the monitor the window is mostly on, at its bottom (the center used to be computed as
+                // (x + width) / 2, which is only right for the monitor at x = 0)
+                RectInt monitor = FindBestMonitorRect(windowRect);
+                WindowManager.Instance.SetWindowPosition(monitor.x + (monitor.width - windowRect.width) / 2, monitor.y + monitor.height - windowRect.height);
                 originalWindowRect = windowRect;
                 originalRectSet = true;
             }
