@@ -64,8 +64,8 @@ public class VRMLoader : MonoBehaviour
         {
             for (int i = 0; i < lib.dlcAvatars.Count; i++)
             {
-                var p = lib.dlcAvatars[i]?.prefab;
-                if (p != null) options.Add(p.name);
+                var dlc = lib.dlcAvatars[i];
+                if (dlc != null && dlc.Exists) options.Add(dlc.PrefabName);
             }
         }
 
@@ -586,10 +586,9 @@ public class VRMLoader : MonoBehaviour
         foreach (var dlc in library.dlcAvatars)
         {
 #if UNITY_EDITOR
-            string assetPath = AssetDatabase.GetAssetPath(dlc.prefab);
-            if (assetPath == name) return dlc.prefab;
+            if (dlc.prefab != null && AssetDatabase.GetAssetPath(dlc.prefab) == name) return dlc.prefab;
 #endif
-            if (dlc.prefab != null && dlc.prefab.name == name) return dlc.prefab;
+            if (dlc.Exists && dlc.PrefabName == name) return dlc.LoadPrefab();
         }
         return null;
     }

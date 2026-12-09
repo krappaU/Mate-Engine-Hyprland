@@ -39,12 +39,26 @@ public class AvatarLibraryMenu : MonoBehaviour
     [System.Serializable]
     public class DLCEntry
     {
+        // A direct reference makes Unity load the avatar (meshes, textures) with the scene, in every instance, whether
+        // it is shown or not: bundled avatars are loaded from Resources when picked instead.
         public GameObject prefab;
+        [Tooltip("Path under a Resources folder, loaded when the avatar is picked (instead of the prefab reference)")]
+        public string resourcePath;
+        [Tooltip("Shown in the library without loading the avatar")]
+        public int polygonCount;
         public string displayName;
         public string author;
         public string version;
         public string fileType;
         public Texture2D thumbnail;
+
+        public bool Exists => prefab != null || !string.IsNullOrEmpty(resourcePath);
+
+        /// <summary>The name a selection is saved under (the prefab's name).</summary>
+        public string PrefabName => prefab != null ? prefab.name : System.IO.Path.GetFileName(resourcePath);
+
+        public GameObject LoadPrefab() => prefab != null ? prefab :
+            string.IsNullOrEmpty(resourcePath) ? null : Resources.Load<GameObject>(resourcePath);
     }
 
     [System.Serializable]
@@ -150,7 +164,7 @@ public class AvatarLibraryMenu : MonoBehaviour
 
         foreach (var dlc in dlcAvatars)
         {
-            if (dlc.prefab == null) continue;
+            if (!dlc.Exists) continue;
             GameObject item = Instantiate(avatarItemPrefabDLC != null ? avatarItemPrefabDLC : avatarItemPrefab, contentParent);
             SetupDLCItem(item, dlc);
         }
@@ -208,16 +222,20 @@ public class AvatarLibraryMenu : MonoBehaviour
         TMP_Text polygonText = item.transform.Find("Polygons")?.GetComponent<TMP_Text>();
         Button loadButton = item.transform.Find("Button").GetComponent<Button>();
 
-        if (titleText != null) titleText.text = "Name: " + (!string.IsNullOrEmpty(dlc.displayName) ? dlc.displayName : dlc.prefab.name);
+        if (titleText != null) titleText.text = "Name: " + (!string.IsNullOrEmpty(dlc.displayName) ? dlc.displayName : dlc.PrefabName);
         if (authorText != null) authorText.text = "Author: " + dlc.author;
         if (versionText != null) versionText.text = "Version: " + dlc.version;
         if (fileTypeText != null) fileTypeText.text = "Format: " + dlc.fileType;
 
-        int polyCount = 0;
-        foreach (var mesh in dlc.prefab.GetComponentsInChildren<MeshFilter>(true))
-            if (mesh.sharedMesh != null) polyCount += mesh.sharedMesh.triangles.Length / 3;
-        foreach (var smr in dlc.prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-            if (smr.sharedMesh != null) polyCount += smr.sharedMesh.triangles.Length / 3;
+        int polyCount = dlc.polygonCount;
+        if (dlc.prefab != null)
+        {
+            polyCount = 0;
+            foreach (var mesh in dlc.prefab.GetComponentsInChildren<MeshFilter>(true))
+                if (mesh.sharedMesh != null) polyCount += mesh.sharedMesh.triangles.Length / 3;
+            foreach (var smr in dlc.prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (smr.sharedMesh != null) polyCount += smr.sharedMesh.triangles.Length / 3;
+        }
         if (polygonText != null) polygonText.text = "Polygons: " + polyCount;
 
         if (thumbnail != null && dlc.thumbnail != null)
@@ -226,7 +244,7 @@ public class AvatarLibraryMenu : MonoBehaviour
         }
 
         loadButton.onClick.RemoveAllListeners();
-        loadButton.onClick.AddListener(() => LoadAvatar(dlc.prefab.name));
+        loadButton.onClick.AddListener(() => LoadAvatar(dlc.PrefabName));
     }
 
     private void SetupAvatarItem(GameObject item, AvatarEntry entry)
