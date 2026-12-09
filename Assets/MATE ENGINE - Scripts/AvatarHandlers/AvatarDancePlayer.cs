@@ -448,6 +448,9 @@ namespace CustomDancePlayer
             Directory.CreateDirectory(modsDir);
             files.AddRange(Directory.GetFiles(modsDir, "*", SearchOption.AllDirectories));
 
+            // Steam Workshop mods (a dance named like one above is skipped: entries are keyed by name)
+            foreach (var item in SteamWorkshop.Mods()) files.Add(item.File);
+
             for (int i = 0; i < files.Count; i++)
             {
                 string f = files[i];
