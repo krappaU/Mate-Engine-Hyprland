@@ -1015,7 +1015,12 @@ namespace APIs.Hyprland
             return display;
         }
 
-        public bool GetWindowRect(IntPtr window, out RectInt rect)
+        public bool GetWindowRect(IntPtr window, out RectInt rect) => GetWindowRect(window, out rect, false);
+
+        /// <summary>The whole window, including the tiled windows GetWindowRect cuts down to their top strip.</summary>
+        public bool GetFullWindowRect(IntPtr window, out RectInt rect) => GetWindowRect(window, out rect, true);
+
+        bool GetWindowRect(IntPtr window, out RectInt rect, bool full)
         {
             var w = FindClientByWindowId(window);
             if (w == null)
@@ -1033,7 +1038,7 @@ namespace APIs.Hyprland
                 size.y += w.topDecoration;
             }
             // tiled windows returned  with reduced height to enable snapping
-            if (w.address != _Window?.address && !w.floating)
+            if (!full && w.address != _Window?.address && !w.floating)
                 size = new Vector2Int(w.sizeVector.x, 100); 
             rect = new RectInt(pos, size);
             // ShowError($"{IntPtrToHex(window)} {rect} {w.initialClass}");

@@ -46,6 +46,8 @@ public class AvatarWindowHandler : MonoBehaviour
     public float targetQuadZOffset = 0.001f;
     public float othersQuadZOffset = 0.002f;
     public int maxOtherQuads = 12;
+    [Tooltip("Also hide the avatar behind windows stacked above the one it sits on (needs reliable stacking order)")]
+    public bool occludeOtherWindows = false;
 
     [Header("Occluder Pool")]
     public bool precreateQuadsOnStart = true;
@@ -573,6 +575,7 @@ public class AvatarWindowHandler : MonoBehaviour
 
             _postSettleFrames = 1; _postSettleRecalib = true;
             _seatSettleAt = Time.unscaledTime + seatSettleSeconds;
+            _occluderDepthFromHips = 0f;
 
             if (ComputeSeatDesktop(out float px2, out _))
             {
@@ -700,22 +703,43 @@ public class AvatarWindowHandler : MonoBehaviour
         new[] { HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightHand },
     };
 
-    // the body parts each window sit animation rests on (clips of the WindowSit blend tree); the lowest point of
-    // them goes on the edge. Other clips (e.g. from mods) keep the seat taken at the snap.
-    static readonly Dictionary<string, SeatContact[]> _seatContactByClip = new Dictionary<string, SeatContact[]>
+    /// <summary>
+    /// How a window sit animation rests on the window: the lowest point of <see cref="Contact"/> goes on the edge,
+    /// and the window's front face (what is behind it and inside the window is hidden) is at the front, or with
+    /// <see cref="FaceBehind"/> at the back, of <see cref="Face"/>.
+    /// </summary>
+    sealed class SeatRule
     {
-        // sitting: legs dangling, crossed, or raised to the side
-        { "PET_SIT_01", new[] { SeatContact.Pelvis } },
-        { "PET_SIT_02", new[] { SeatContact.Pelvis } },
-        { "PET_SIT_03", new[] { SeatContact.Pelvis } },
-        { "PET_SIT_05", new[] { SeatContact.Pelvis } },
-        // lying on the side, propped on an arm
-        { "PET_SIT_06", new[] { SeatContact.Shins, SeatContact.Feet, SeatContact.Arms } },
-        // cross-legged
-        { "PET_SIT_07", new[] { SeatContact.Pelvis, SeatContact.Thighs, SeatContact.Shins, SeatContact.Feet } },
-        // lying on the belly, legs up
-        { "BETA_PET_WINDOW_LAY", new[] { SeatContact.Thighs, SeatContact.Arms } },
-    };
+        public SeatContact[] Contact;
+        public SeatContact[] Face;
+        public bool FaceBehind;
+    }
+
+    // per clip of the WindowSit blend tree; other clips (e.g. from mods) keep the seat taken at the snap
+    static readonly Dictionary<string, SeatRule> _seatRuleByClip = BuildSeatRules();
+
+    static Dictionary<string, SeatRule> BuildSeatRules()
+    {
+        // sitting with the legs hanging down (or crossed, or raised to the side): on the seat; the edge is under the
+        // knees, so the face is behind the shins and what hangs in front stays visible
+        var sitting = new SeatRule { Contact = new[] { SeatContact.Pelvis }, Face = new[] { SeatContact.Shins }, FaceBehind = true };
+        // lying on the side, propped on an arm: on the legs and that arm
+        var side = new[] { SeatContact.Shins, SeatContact.Feet, SeatContact.Arms };
+        // cross-legged: on the seat and the folded legs
+        var crossLegged = new[] { SeatContact.Pelvis, SeatContact.Thighs, SeatContact.Shins, SeatContact.Feet };
+        // lying on the belly, legs up: on the thighs and the forearms
+        var belly = new[] { SeatContact.Thighs, SeatContact.Arms };
+        return new Dictionary<string, SeatRule>
+        {
+            { "PET_SIT_01", sitting },
+            { "PET_SIT_02", sitting },
+            { "PET_SIT_03", sitting },
+            { "PET_SIT_05", sitting },
+            { "PET_SIT_06", new SeatRule { Contact = side, Face = side } },
+            { "PET_SIT_07", new SeatRule { Contact = crossLegged, Face = crossLegged } },
+            { "BETA_PET_WINDOW_LAY", new SeatRule { Contact = belly, Face = belly } },
+        };
+    }
 
     // MATEENGINE_SIT_POSE=<index>: always use that window sit animation (for checking how each one sits)
     static readonly int _sitPoseOverride =
@@ -746,9 +770,18 @@ public class AvatarWindowHandler : MonoBehaviour
     readonly List<Vector3> _meshVertices = new List<Vector3>();
 
     /// <summary>Desktop Y of the lowest point on screen of the mesh skinned (mostly) to these body parts.</summary>
-    bool LowestContactDesktopY(SeatContact[] parts, out float desktopY)
+    bool LowestContactDesktopY(SeatContact[] parts, out float desktopY) => LowestContactDesktopY(parts, out desktopY, out _);
+
+    bool LowestContactDesktopY(SeatContact[] parts, out float desktopY, out float frontDepth) =>
+        LowestContactDesktopY(parts, out desktopY, out frontDepth, out _);
+
+    /// <param name="frontDepth">camera distance of the parts' point nearest to the camera</param>
+    /// <param name="backDepth">camera distance of the parts' point furthest from the camera</param>
+    bool LowestContactDesktopY(SeatContact[] parts, out float desktopY, out float frontDepth, out float backDepth)
     {
         desktopY = 0f;
+        frontDepth = float.PositiveInfinity;
+        backDepth = float.NegativeInfinity;
         if (targetCamera == null || animator == null || !animator.isHuman) return false;
         if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt uRect)) return false;
         var bones = new HashSet<Transform>();
@@ -800,6 +833,8 @@ public class AvatarWindowHandler : MonoBehaviour
                 Vector3 sp = targetCamera.WorldToScreenPoint(world);
                 if (sp.z < 0.01f) continue;
                 if (sp.y < lowestScreenY) lowestScreenY = sp.y;
+                if (sp.z < frontDepth) frontDepth = sp.z;
+                if (sp.z > backDepth) backDepth = sp.z;
             }
         }
         if (float.IsPositiveInfinity(lowestScreenY)) return false;
@@ -826,8 +861,11 @@ public class AvatarWindowHandler : MonoBehaviour
             SitDebug($"pose {clip ?? "?"} (index {animator.GetFloat(windowSitIndexParam):F0}), lowest points below the edge in px:{parts} (hips bone {hipsBone:+0;-0}, head to foot {height:F0} px)", false);
         }
 
-        if (clip == null || !_seatContactByClip.TryGetValue(clip, out var contact)) return;
+        if (clip == null || !_seatRuleByClip.TryGetValue(clip, out var rule)) return;
+        var contact = rule.Contact;
         if (!LowestContactDesktopY(contact, out float contactY)) return;
+        if (boneHips != null && LowestContactDesktopY(rule.Face, out _, out float faceFront, out float faceBack))
+            _occluderDepthFromHips = (rule.FaceBehind ? faceBack : faceFront) - targetCamera.WorldToScreenPoint(boneHips.position).z;
         // the point now at the contact's height becomes the seat, which PinToTarget keeps on the edge
         CalibrateSeatAnchorToDesktopY(contactY);
         if (ComputeSeatDesktop(out float px, out _))
@@ -1047,14 +1085,14 @@ public class AvatarWindowHandler : MonoBehaviour
         RECT uCli = _lastUnityCli;
         Rect unityClient = new Rect(uCli.Left, uCli.Top, uCli.Right - uCli.Left, uCli.Bottom - uCli.Top);
 
-        if (snappedHWND != unityHWND && WindowManager.Instance.GetWindowRect(snappedHWND, out RectInt rTr))
+        if (snappedHWND != unityHWND && WindowManager.Instance.GetFullWindowRect(snappedHWND, out RectInt rTr))
         {
             RECT tr = RECT.FromRect(rTr);
             Rect tInter = Intersect(new Rect(tr.Left, tr.Top, tr.Right - tr.Left, tr.Bottom - tr.Top), unityClient);
             if (tInter.width > 0 && tInter.height > 0)
             {
                 EnsureTargetQuad();
-                float z = autoScaleTargetZ ? GetAutoTargetZ() : targetQuadZOffset;
+                float z = TargetQuadDepth();
                 UpdateQuadLocalFast(tInter, unityClient, z, targetMesh, targetQuadGO, verts4);
                 SetTargetQuadActive(true);
             }
@@ -1063,7 +1101,7 @@ public class AvatarWindowHandler : MonoBehaviour
         else SetTargetQuadActive(false);
 
         int outCount = 0;
-        for (int i = 0; i < activeOccluders.Count && outCount < maxOtherQuads; i++)
+        for (int i = 0; occludeOtherWindows && i < activeOccluders.Count && outCount < maxOtherQuads; i++)
         {
             var w = activeOccluders[i];
             if (!WindowManager.Instance.GetWindowRect(w.hwnd, out RectInt wrct)) continue;
@@ -1078,7 +1116,19 @@ public class AvatarWindowHandler : MonoBehaviour
         SetOtherQuadsActive(outCount);
     }
     
-    // ... [Quad generation and helper methods identical to original, omitted for brevity] ...
+    // The window's front face: what of the avatar is inside the window's rectangle and further from the camera is
+    // hidden, so she rests on the window instead of floating in front of it. It is put at the front of the body part
+    // the pose rests on (measured when the sit animation has settled), following the hips; parts in front of it, like
+    // dangling legs, stay visible.
+    float _occluderDepthFromHips;
+
+    float TargetQuadDepth()
+    {
+        if (boneHips == null) return autoScaleTargetZ ? GetAutoTargetZ() : targetQuadZOffset;
+        float hipsDepth = targetCamera.WorldToScreenPoint(boneHips.position).z;
+        return Mathf.Max(0.001f, hipsDepth + _occluderDepthFromHips - targetCamera.nearClipPlane);
+    }
+
     float GetAutoTargetZ() { 
         float s = Mathf.Max(0.0001f, transform.lossyScale.y);
         float z = targetZBase + (s - targetZRefScale) * targetZSensitivity;

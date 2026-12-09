@@ -261240,7 +261240,7 @@ MonoBehaviour:
   totalWindowSitAnimations: 13
   seatOffsetPx: 0
   windowSitYOffset: 0.003193003
-  occluderMaterial: {fileID: 0}
+  occluderMaterial: {fileID: 2100000, guid: 49dc03a14517a5f419fd1950a2c700d7, type: 2}
   targetCamera: {fileID: 0}
   targetQuadZOffset: 0.001
   othersQuadZOffset: 0.002
@@ -289067,7 +289067,7 @@ MonoBehaviour:
   totalWindowSitAnimations: 13
   seatOffsetPx: 0
   windowSitYOffset: 0
-  occluderMaterial: {fileID: 0}
+  occluderMaterial: {fileID: 2100000, guid: 49dc03a14517a5f419fd1950a2c700d7, type: 2}
   targetCamera: {fileID: 0}
   targetQuadZOffset: 0.001
   othersQuadZOffset: 0.002

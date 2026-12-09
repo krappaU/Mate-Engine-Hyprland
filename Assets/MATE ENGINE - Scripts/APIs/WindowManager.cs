@@ -1279,6 +1279,14 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return GetWindowRect(_unityWindow, out rect);
     }
 
+    /// <summary>The whole window (GetWindowRect reports tiled Hyprland windows as just their top strip).</summary>
+    public bool GetFullWindowRect(IntPtr window, out RectInt rect)
+    {
+        if (_windowManagerImplementation is HyprlandManager hyprland)
+            return hyprland.GetFullWindowRect(window, out rect);
+        return GetWindowRect(window, out rect);
+    }
+
     public bool GetWindowRect(IntPtr window, out RectInt rect)
     {
         rect = new RectInt();
