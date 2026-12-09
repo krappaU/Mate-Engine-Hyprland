@@ -405,6 +405,8 @@ public class AvatarWindowHandler : MonoBehaviour
 
     void ClearSnapAndHide(bool fromUnsnap = false)
     {
+        if (_sitDebug && snappedHWND != IntPtr.Zero)
+            SitDebug($"stands up ({(fromUnsnap ? "dragged away" : "called from " + new System.Diagnostics.StackFrame(1).GetMethod()?.Name)})", false);
         _havePrevSnapRect = false;
         _snapSmoothingActive = false;
         _snapVelX = _snapVelY = 0f;
@@ -480,25 +482,51 @@ public class AvatarWindowHandler : MonoBehaviour
         return true;
     }
 
+    // MATEENGINE_LAYER_DEBUG=1: why the avatar does or doesn't sit down
+    static readonly bool _sitDebug = APIs.Wayland.WaylandLayerHost.DebugLog;
+    float _nextSitDebug;
+    void SitDebug(string message, bool throttled = true)
+    {
+        if (!_sitDebug) return;
+        if (throttled)
+        {
+            if (Time.unscaledTime < _nextSitDebug) return;
+            _nextSitDebug = Time.unscaledTime + 0.25f;
+        }
+        APIs.Wayland.WaylandLayerHost.Log("[sit] " + message);
+    }
+
     void TrySnap()
     {
-        if (Time.unscaledTime < _unsnapCooldownUntil) return;
-        if (IsSitBlocked()) return;
+        if (Time.unscaledTime < _unsnapCooldownUntil) { SitDebug("cooldown"); return; }
+        if (IsSitBlocked()) { SitDebug("blocked by animator"); return; }
         
         if (useGuardZone && _guardZoneActive && ComputeZoneDesktop(out float gx, out float gy))
         {
             float dx = gx - _guardCenterDesktop.x;
             float dy = gy - _guardCenterDesktop.y;
-            if (dx * dx + dy * dy < _guardRadiusSq) return;
+            if (dx * dx + dy * dy < _guardRadiusSq) { SitDebug($"inside the guard zone around {_guardCenterDesktop}"); return; }
             _guardZoneActive = false;
         }
 
-        if (!ComputeZoneDesktop(out float px, out float py)) return;
+        if (!ComputeZoneDesktop(out float px, out float py)) { SitDebug("no probe point"); return; }
         
         if (_recentUnsnap)
         {
             int vBlock = Mathf.Max(unsnapVerticalBand, ScaledProbeRadiusI());
-            if (Mathf.Abs(py - _lastSnapTopY) < vBlock) return;
+            if (Mathf.Abs(py - _lastSnapTopY) < vBlock) { SitDebug($"just left a window at y {_lastSnapTopY}"); return; }
+        }
+
+        if (_sitDebug)
+        {
+            var near = new System.Text.StringBuilder();
+            for (int i = cachedWindows.Count - 1; i >= 0; i--)
+            {
+                var w = cachedWindows[i];
+                if (w.rect.Left <= px && px <= w.rect.Right && Mathf.Abs(py - w.rect.Top) < 400)
+                    near.Append($" [{WindowManager.Instance.GetClassName(w.hwnd)} top {w.rect.Top} x {w.rect.Left}..{w.rect.Right}{(IsOccludedByHigherWindowsAtPoint(w.hwnd, Mathf.RoundToInt(px), Mathf.RoundToInt(py)) ? " occluded" : "")}]");
+            }
+            SitDebug($"probe {px:F0},{py:F0} radius {ScaledProbeRadiusF():F0}, windows near:{near}");
         }
 
         int spr = ScaledProbeRadiusI();
@@ -524,6 +552,7 @@ public class AvatarWindowHandler : MonoBehaviour
             // Occlusion Check on cursor point
             if (IsOccludedByHigherWindowsAtPoint(win.hwnd, Mathf.RoundToInt(px), Mathf.RoundToInt(py))) continue;
 
+            SitDebug($"sits on {WindowManager.Instance.GetClassName(win.hwnd)} (top {top})", false);
             lastDesktopPosition = WindowManager.Instance.GetWindowPosition();
             snappedHWND = win.hwnd;
             _guardZoneActive = false;
@@ -714,13 +743,13 @@ public class AvatarWindowHandler : MonoBehaviour
         
         bool hitHoriz = px >= left && px <= right;
         bool hitVert = Mathf.Abs(py - top) <= Mathf.Max(unsnapVerticalBand, ScaledProbeRadiusI());
-        if (!hitHoriz || !hitVert) return false;
+        if (!hitHoriz || !hitVert) { SitDebug($"probe {px:F0},{py:F0} left the window's top {top} x {left}..{right}", false); return false; }
 
         if (controller.isDragging && animator.GetBool("isWindowSit"))
         {
             var cp = WindowManager.Instance.GetMousePosition();
             int vBand = Mathf.Max(unsnapVerticalBand, ScaledProbeRadiusI());
-            if (Mathf.Abs(cp.y - _snapCursorY) > vBand) return false;
+            if (Mathf.Abs(cp.y - _snapCursorY) > vBand) { SitDebug($"cursor moved {cp.y - _snapCursorY} px vertically", false); return false; }
         }
         return true;
     }
