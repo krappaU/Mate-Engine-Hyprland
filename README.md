@@ -35,7 +35,10 @@ On Hyprland (native Wayland mode):
 - **Window sitting**: sits on a window's visible top edge (border and hyprbars title bar included), rests each sit
   and lie pose on the right body part, and hides what's behind the window it sits on.
 - **Desktop ambient light** sampled with wlr-screencopy (xdg-desktop-portal as a fallback).
-- **Keyboard input** to the avatar's UI (chat, text fields) through the layer surface.
+- **Keyboard input** to the avatar's UI (chat, text fields) through the layer surface, with copy and paste
+  (Ctrl+C/X/V, Shift+Insert).
+- **Sitting on the screen's bottom edge or a bar** keeps the whole radial menu (upstream's "taskbar" menu only had
+  "jump off"), and menus stay on the monitor there.
 
 Everywhere:
 
@@ -49,7 +52,10 @@ Everywhere:
   `libraryfolders.vdf`, so a library on another drive works; Steam doesn't need to be running. Flatpak and Snap
   Steam folders are checked too (untested).
   Removing a Workshop item in the app hides it (unsubscribe in Steam to delete it; picking its file in the import
-  dialog brings it back). Importing files by hand works as before.
+  dialog brings it back). The library and the mod list rescan when opened, and have a Refresh button. Importing
+  files by hand works as before.
+- **Voice packs** are switched one at a time: turning one on in the mod list turns the others off (they replace
+  the same sounds).
 - Fixes: Big Screen mode on a second monitor, the settings menu's side panels at the screen edge, dragging along
   screen edges, and a crash on exit.
 
@@ -122,7 +128,8 @@ Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-forc
   can't be queried), so the avatar sits ~20 px too high on floating windows without one.
 - Every extra avatar ("Open Avatar 1-8") is a whole separate copy of the app: each takes roughly 0.5 CPU core at
   60-90 fps, 260-320 MB of VRAM and 0.7 GB of RAM.
-- At an outer screen edge the radial menu, centered on the avatar, can be cut off.
+- Sitting on the screen's bottom edge, only ~730 px of the avatar's window are on screen: the settings menu
+  (~760 px) keeps its top visible and its bottom edge is cut by a few pixels.
 - Mods: only voice packs have been tested (they load, Windows-built Workshop ones included). Upstream lists mods as
   not working correctly, so other kinds may not.
 
