@@ -657,7 +657,8 @@ public class AvatarWindowHandler : MonoBehaviour
             
             float err = py - targetDesktopY;
             if (Mathf.Abs(err) < Mathf.Abs(bestErr)) { bestErr = err; bestY = mid; }
-            if (err > 0f) high = mid; else low = mid;
+            // higher in the model is higher on screen (smaller desktop Y): below the target means search higher
+            if (err > 0f) low = mid; else high = mid;
         }
         seatLocalAtSnap = new Vector3(guessL.x, bestY, guessL.z);
         float denom = Mathf.Max(0.0001f, boundsSizeSnapLocal.y);
