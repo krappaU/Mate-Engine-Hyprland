@@ -1,0 +1,92 @@
+# Notes for AI coding agents
+
+Guidance for AI assistants (and humans) working on this repository. See [README.md](README.md) for what the project
+is.
+
+## Project in one paragraph
+
+A Unity 6000.2.6f2 desktop pet (fork of the unofficial MateEngine Linux port), Linux only. On Hyprland it runs as a
+native Wayland client: Unity renders into its own window, which is kept in a hidden special workspace, and a C plugin
+shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayland on Wayland desktops).
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `make`, `make test`, `make install` (copies a stripped build to `Assets/Plugins/x86_64/`). |
+| `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
+| `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
+| `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: X11 calls, or the Hyprland integration when one is active. |
+| `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, the occluder that hides what's behind the window. |
+| `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
+| `launch.sh`, `install.sh`, `build.sh` | Launcher (picks native Wayland or X11), installer for release archives, CLI build. |
+| `Assets/Editor/CliBuilder.cs`, `PostBuildCopy.cs` | Batch build entry point; copies `launch.sh`/`install.sh` next to the build. |
+| `packaging/aur/` | PKGBUILD for the AUR binary package. |
+
+## Building
+
+```bash
+make -C Plugins/WaylandLayer install          # only after changing the plugin; the stripped .so is committed
+~/Unity/Hub/Editor/6000.2.6f2/Editor/Unity -batchmode -quit -nographics -projectPath "$PWD" \
+    -executeMethod CliBuilder.Build --output /some/dir/outside/the/repo/MateEngineX.x86_64 -logFile build.log
+```
+
+- A batch build takes ~5 minutes (much longer after shader changes). It fails if the Unity editor has the project
+  open, and the user may be building or running the app themselves: check for running `Unity` processes first.
+- Build outside the repository: `PostBuildCopy` writes `launch.sh` and `install.sh` next to the executable.
+- The file dialog plugin (`libStandaloneFileBrowser.so`) is not committed; see README "Building from source". Without
+  it the build works but the VRM import dialog does not.
+- There are no unit tests. Errors show up as `error CS` lines in the build log; the reliable check is running the app.
+
+## Testing on Hyprland: never on the user's live session
+
+The user works on the same machine. Never dispatch, change focus, switch workspaces, move windows or take
+screenshots on their real Hyprland session. Read-only queries (`hyprctl -j clients/monitors/layers/getoption`) are
+fine.
+
+Test in a nested Hyprland instead:
+
+1. Write a minimal config in a scratch directory (outputs, `input.follow_mouse`, animations off). Before starting it,
+   add a runtime rule to the user's session that sends the nested window (class `aquamarine`) to a hidden special
+   workspace, unfocused (agree on this with the user).
+2. Start `Hyprland -c <config>` with `HYPRLAND_NO_SD_VARS=1`, then `hyprctl output create headless <NAME>` (on the
+   nested instance) for outputs to test on.
+3. Point every command at the nested instance: `HYPRLAND_INSTANCE_SIGNATURE` and `WAYLAND_DISPLAY` set to its values,
+   checked before each command. Unset `DISPLAY` unless testing XWayland on the nested instance's own display.
+4. Run the app with an isolated profile: private `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`,
+   `XDG_RUNTIME_DIR` (keep the path short: Unix socket paths are limited to 108 bytes) and D-Bus session
+   (`dbus-run-session`), and no PulseAudio/PipeWire, so the user's settings, tray and audio stay untouched.
+5. Check behavior with `hyprctl -j clients/layers/monitors` and `grim -o <output>` on the nested instance. Drive input
+   with a small wlr-virtual-pointer / virtual-keyboard client.
+6. Clean up: kill the app and the nested Hyprland by verified PID (check the command line first; the user may run
+   their own MateEngineX), never by name. The private D-Bus session can activate real services (gvfs, portals, the
+   accessibility bus; the GTK file dialog even started a Nextcloud client through cloud providers): find leftovers by
+   the isolated `XDG_CONFIG_HOME` in `/proc/<pid>/environ` and stop those.
+7. Never run GUI test programs (e.g. the file dialog plugin's `build/main`) outside the nested environment: they
+   open windows on the user's desktop.
+
+## Useful environment variables
+
+`MATEENGINE_LAYER_DEBUG=1` (input, presenter and sitting logs), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
+`MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_BACKEND=auto|wayland|x11`. Per-process VRAM is in
+`/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
+
+## Things that bite
+
+- Call Unity APIs only on the main thread. `HyprlandManager`'s loop and event handlers run on worker threads: use the
+  thread-safe setters of `WaylandLayerHost`, and Newtonsoft (not `JsonUtility`) for JSON there.
+- Hyprland 0.57 gives special workspaces no `id` in `hyprctl -j` output and sends their name in place of the id in
+  `movewindowv2`: compare workspaces by name.
+- `hyprctl` reports a window's client area; its border and hyprbars title bar are above it.
+- Layer surfaces show only on their own output: the plugin keeps one per output the avatar overlaps.
+- The avatar's Unity window is 1536x1024 (by default); UI must fit inside it, or it gets cut off.
+- Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
+
+## Commits
+
+- Small, focused commits with messages that say why. The user decides when to commit, push or publish anything.
+- Don't commit what Unity regenerates: lilToon's `Shader/*.shader` and `Editor/CurrentRP.txt`,
+  `ProjectSettings/QualitySettings.asset` churn, `addressables_content_state.bin`, `Library/`, build output in the
+  repo root.
+- Rebuild and commit `Assets/Plugins/x86_64/libMEWayland.so` (via `make install`) whenever `mewayland.c` changes.
+- Commits written with an AI assistant carry a `Co-Authored-By:` trailer naming it.
