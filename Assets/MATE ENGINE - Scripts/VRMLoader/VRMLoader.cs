@@ -336,6 +336,10 @@ public class VRMLoader : MonoBehaviour
                     {
                         bool uncompressed = texture.format == TextureFormat.RGBA32 || texture.format == TextureFormat.ARGB32 ||
                                             texture.format == TextureFormat.BGRA32 || texture.format == TextureFormat.RGB24;
+                        // without mipmaps the quality level's limit can't apply (and a 4096 px texture on a small
+                        // avatar shimmers): rebuild it in place with a mip chain
+                        if (uncompressed && texture.mipmapCount <= 1 && Math.Max(texture.width, texture.height) >= 512)
+                            AddMipmaps(texture);
                         // block compression works on 4x4 blocks
                         if (uncompressed && texture.width % 4 == 0 && texture.height % 4 == 0)
                             texture.Compress(false);
@@ -354,6 +358,22 @@ public class VRMLoader : MonoBehaviour
         }
         if (optimized > 0)
             Debug.Log($"[VRMLoader] Compressed {optimized} textures: ~{before >> 20} MB -> ~{after >> 20} MB of VRAM, CPU copies freed");
+    }
+
+    /// <summary>Gives a readable, uncompressed texture a mip chain, keeping the object (materials keep using it).</summary>
+    static void AddMipmaps(Texture2D texture)
+    {
+        var level0 = new Unity.Collections.NativeArray<byte>(texture.GetPixelData<byte>(0), Unity.Collections.Allocator.Temp);
+        try
+        {
+            texture.Reinitialize(texture.width, texture.height, texture.graphicsFormat, true);
+            texture.SetPixelData(level0, 0);
+            texture.Apply(true, false);
+        }
+        finally
+        {
+            level0.Dispose();
+        }
     }
 
     static long EstimateVram(int width, int height, int mipCount, TextureFormat format, int skipMips)
