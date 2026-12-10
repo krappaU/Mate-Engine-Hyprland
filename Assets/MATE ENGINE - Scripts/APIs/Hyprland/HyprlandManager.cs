@@ -1210,16 +1210,17 @@ namespace APIs.Hyprland
                 if (window != IntPtr.Zero)
                 {
                     _SnappedWindow = window;
-                    // sitting on a pinned window or a bar: shown everywhere; on a window: shown with its workspace
+                    // sitting on a pinned window: shown everywhere; on a window: shown with its workspace
                     if (_Layers.ContainsKey(window))
                     {
-                        // a bar or the screen's bottom edge is on every workspace, but put there in a special
-                        // workspace, the avatar stays in it (on every workspace, the special one would cover it)
+                        // a bar or the screen's bottom edge is on every workspace, but the avatar keeps the workspace
+                        // it was put down on (unless "show on all workspaces" is on); put there in a special
+                        // workspace, it stays in that (on every workspace, the special one would cover it)
                         var monitor = AvatarMonitor();
                         if (HasSpecialOpen(monitor) && (IsSpecial(_AvatarHome) || IsDragging))
                             _AvatarHome = monitor.specialWorkspace;
                         else if (!IsSpecial(_AvatarHome))
-                            _AvatarHome = null;
+                            _AvatarHome = ShowOnAllWorkspaces ? null : AvatarMonitorWorkspace() ?? _AvatarHome;
                     }
                     else if (_Clients.TryGetValue(window, out var client))
                         _AvatarHome = client.pinned ? null : client.workspace;
@@ -1256,9 +1257,9 @@ namespace APIs.Hyprland
             // get the default pin state
             if (_DefaultPinState == null)
                 _DefaultPinState = _Window.pinned;
-            // set the pin state to that of the window/surface
-            if ((_Clients.ContainsKey(_SnappedWindow.Value) && _Window.pinned != _Clients[_SnappedWindow.Value].pinned) ||
-               (_Layers.ContainsKey(_SnappedWindow.Value) && _Window.pinned != true))
+            // set the pin state to that of the window (a bar or the screen's edge is on every workspace, but the
+            // avatar sitting on it keeps its workspace: no pin for those)
+            if (_Clients.ContainsKey(_SnappedWindow.Value) && _Window.pinned != _Clients[_SnappedWindow.Value].pinned)
                 await _HyprlandDispatcher.TogglePinAsync(_Window.address);
         }
     }
