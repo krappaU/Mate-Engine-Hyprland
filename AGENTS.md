@@ -82,7 +82,10 @@ Test in a nested Hyprland instead:
   `movewindowv2`: compare workspaces by name.
 - `hyprctl` reports a window's client area; its border and hyprbars title bar are above it.
 - Layer surfaces show only on their own output: the plugin keeps one per output the avatar overlaps.
-- The avatar's Unity window is 1536x1024 (by default); UI must fit inside it, or it gets cut off.
+- The avatar's Unity window is 1536x1024 (by default); UI must fit inside it, or it gets cut off. `APIs/WindowRoom.cs`
+  grows it upwards (bottom in place, camera and canvases compensated so nothing zooms) for a tall avatar or an open
+  menu that doesn't fit on screen: don't size the window, the camera's ortho size or CanvasScaler references
+  elsewhere without it in mind. The window size setting (Normal, Big, Small) is a zoom.
 - Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
 
 ## Commits

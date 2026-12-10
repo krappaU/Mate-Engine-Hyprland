@@ -315,6 +315,17 @@ public class MenuActions : MonoBehaviour
         return false;
     }
 
+    /// <summary>The menus that are open (not the radial menu).</summary>
+    public static IEnumerable<GameObject> OpenMenus()
+    {
+        foreach (var inst in Instances)
+        {
+            if (inst == null) continue;
+            foreach (var entry in inst.menuEntries)
+                if (entry.menu && entry.menu.activeInHierarchy) yield return entry.menu;
+        }
+    }
+
     public static bool IsAnyMenuOpen()
     {
         for (int i = 0; i < Instances.Count; i++)

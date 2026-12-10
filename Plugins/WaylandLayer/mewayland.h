@@ -107,6 +107,10 @@ MEW_API void mew_surface_destroy(void);
 MEW_API int mew_surface_exists(void);
 /* Moves the surface; switches output when its center crosses onto another one. */
 MEW_API void mew_surface_set_position(int x, int y);
+/* The position to take with the resize to width x height (the next frame of another size): it is applied in the same
+   commit as the first buffer of the new size, so growing upwards doesn't show the old frame at the new position.
+   Positions set before that resize arrives replace it. Already at that size: an ordinary move. */
+MEW_API void mew_surface_set_position_on_resize(int x, int y, int width, int height);
 MEW_API void mew_surface_get_position(int *x, int *y);
 MEW_API void mew_surface_get_size(int *width, int *height);
 MEW_API void mew_surface_set_layer(int layer);

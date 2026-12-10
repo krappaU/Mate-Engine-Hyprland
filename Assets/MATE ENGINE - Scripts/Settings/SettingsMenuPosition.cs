@@ -146,7 +146,8 @@ public class SettingsMenuPosition : MonoBehaviour
     /// The bounds (root units) of what a menu draws: its graphics, clipped by the masks they are under. Not the
     /// whole of its RectTransforms: a scroll view's content reaches far beyond its viewport and moves as it scrolls.
     /// </summary>
-    static bool VisibleBounds(RectTransform root, RectTransform menu, out Rect bounds)
+    /// <summary>What <paramref name="menu"/> shows (graphics, clipped by masks), in <paramref name="root"/>'s units.</summary>
+    public static bool VisibleBounds(RectTransform root, RectTransform menu, out Rect bounds)
     {
         bounds = default;
         bool any = false;
@@ -251,6 +252,24 @@ public class SettingsMenuPosition : MonoBehaviour
         }
         if (!fresh) shiftCache[menu] = (now, shift);
         return shift;
+    }
+
+    /// <summary>The monitor with most of <paramref name="win"/> (false: none known).</summary>
+    public static bool MonitorOf(RectInt win, out RectInt monitor)
+    {
+        monitor = default;
+        var wm = WindowManager.Instance;
+        if (wm == null) return false;
+        float now = Time.unscaledTime;
+        if (now - sharedMonitorsAt > 2f)
+        {
+            sharedMonitorsAt = now;
+            wm.QueryMonitors();
+            sharedMonitors = wm.GetAllMonitors().Values.ToList();
+        }
+        if (sharedMonitors.Count == 0) return false;
+        monitor = sharedMonitors.OrderByDescending(m => Overlap(win, m)).First();
+        return true;
     }
 
     static int Overlap(RectInt a, RectInt b)

@@ -54,6 +54,10 @@ namespace APIs.Hyprland
         }
 
         HyprlandClient _Window = null;
+        /// <summary>The size SetWindowSize last asked for (x, y): what the window is kept at. Read on any thread.</summary>
+        volatile int[] _RequestedWindowSize;
+        /// <summary>The position SetWindowPosition last asked for (x, y), outside layer mode. Read on any thread.</summary>
+        volatile int[] _RequestedWindowPos;
 
         // --- native Wayland ---
         // Unity's own toplevel is kept floating in this hidden special workspace (it only renders, at the avatar
@@ -702,12 +706,14 @@ namespace APIs.Hyprland
                 }
             }
 
-            // window change outside, fix it
-            if(lastWindowSize != null && _Window.sizeVector != lastWindowSize)
-                SetWindowSize(lastWindowSize.Value);
+            // window change outside, fix it (to the size asked for: a resize of ours may land between two updates)
+            var keepSize = _RequestedWindowSize is { } req ? new Vector2Int(req[0], req[1]) : lastWindowSize;
+            if(keepSize != null && _Window.sizeVector != keepSize)
+                SetWindowSize(keepSize.Value);
 
-            if(!LayerMode && lastWindowPos != null && _Window.atVector != lastWindowPos)
-                SetWindowPosition(lastWindowPos.Value);
+            var keepPos = _RequestedWindowPos is { } reqPos ? new Vector2Int(reqPos[0], reqPos[1]) : lastWindowPos;
+            if(!LayerMode && keepPos != null && _Window.atVector != keepPos)
+                SetWindowPosition(keepPos.Value);
 
             if (LayerMode && _Window.workspace?.name != _HiddenWorkspace)
                 await HideUnityWindowAsync();
@@ -855,7 +861,8 @@ namespace APIs.Hyprland
                     // check if the mouse is roughly over the avatar
                     var correction = SaveLoadHandler.Instance.data.avatarSize - 0.10F;
                     var avatarScale = SaveLoadHandler.Instance.data.avatarSize - (0.28F * correction);
-                    var avatarHeight = _Window.sizeVector.y * avatarScale;
+                    // (the window's extra height, WindowRoom, is room above the avatar: not part of her size)
+                    var avatarHeight = (_Window.sizeVector.y - WindowRoom.ExtraHeight) * avatarScale;
                     var avatarWidth = avatarHeight / 4.5625F;
                     var verticalOffset = _Window.sizeVector.y - avatarHeight;
                     var horizontalOffset = (_Window.sizeVector.x - avatarWidth) / 2;
@@ -944,6 +951,7 @@ namespace APIs.Hyprland
                 return;
             }
             //ShowError(position);
+            _RequestedWindowPos = new[] { position.x, position.y };
             await _HyprlandDispatcher.MoveWindowPixelExactAsync(_Window.address, position);
             _Window.at = new int[] { position.x, position.y };
             TriggerImidiateUpdates();
@@ -952,6 +960,7 @@ namespace APIs.Hyprland
         public async void SetWindowSize(Vector2Int size)
         {
             //ShowError(size);
+            _RequestedWindowSize = new[] { size.x, size.y };
             await _HyprlandDispatcher.ResizewindowpixelExactWindowSizeAsync(_Window.address, size);
             _Window.size = new int[] { size.x, size.y };
             TriggerImidiateUpdates();

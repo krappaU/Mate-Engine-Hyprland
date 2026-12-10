@@ -111,6 +111,7 @@ struct view {
     struct shm_buffer *queued; /* filled frame waiting for this surface's frame callback */
     struct rect shown;         /* content of the frame last committed: what the next damage must also cover */
     int full_damage;           /* the next commit damages the whole buffer (new surface, size, or remap) */
+    int margins_stale;         /* the position changed with a resize: send it with the first buffer of the new size */
 };
 
 struct layer_state {
@@ -119,6 +120,8 @@ struct layer_state {
     int layer_kind;
     int x, y;                /* requested global position */
     int width, height;       /* requested size */
+    int resize_pos_set;      /* the position to take with the next resize (mew_surface_set_position_on_resize) */
+    int resize_x, resize_y;
     int visible;
     int keyboard;
     int input_mode;
@@ -1731,9 +1734,32 @@ static void track_position(struct view *v)
     wl_callback_add_listener(cb, &pos_sync_listener, ps);
 }
 
+MEW_API void mew_surface_set_position_on_resize(int x, int y, int width, int height)
+{
+    if (!g.s.exists)
+        return;
+    /* already that size (or no resize coming): an ordinary move */
+    if (width == g.s.width && height == g.s.height) {
+        g.s.resize_pos_set = 0;
+        mew_surface_set_position(x, y);
+        return;
+    }
+    g.s.resize_pos_set = 1;
+    g.s.resize_x = x;
+    g.s.resize_y = y;
+}
+
 MEW_API void mew_surface_set_position(int x, int y)
 {
-    if (!g.s.exists || (g.s.x == x && g.s.y == y))
+    if (!g.s.exists)
+        return;
+    /* a resize is on its way: the position goes with its first buffer (see mew_surface_set_position_on_resize) */
+    if (g.s.resize_pos_set) {
+        g.s.resize_x = x;
+        g.s.resize_y = y;
+        return;
+    }
+    if (g.s.x == x && g.s.y == y)
         return;
     g.s.x = x;
     g.s.y = y;
@@ -1741,6 +1767,11 @@ MEW_API void mew_surface_set_position(int x, int y)
         struct view *v = &g.s.views[i];
         if (!v->used || !v->wl)
             continue;
+        /* waiting for the buffer of a new size: the new position goes with it */
+        if (v->margins_stale || v->size_pending) {
+            v->margins_stale = 1;
+            continue;
+        }
         view_apply_margins(v);
         wl_surface_commit(v->wl);
         track_position(v);
@@ -1953,11 +1984,22 @@ MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, in
         /* resize: request the new size and wait for the configure before attaching */
         g.s.width = width;
         g.s.height = height;
+        /* a position that comes with the resize (e.g. growing upwards): applied with the first buffer of the new size,
+           in the same commit, so the old frame never shows at the new position */
+        int moved = 0;
+        if (g.s.resize_pos_set) {
+            g.s.resize_pos_set = 0;
+            moved = g.s.x != g.s.resize_x || g.s.y != g.s.resize_y;
+            g.s.x = g.s.resize_x;
+            g.s.y = g.s.resize_y;
+        }
         for (int i = 0; i < MAX_OUTPUTS; i++) {
             struct view *v = &g.s.views[i];
             if (!v->used || !v->layer)
                 continue;
             zwlr_layer_surface_v1_set_size(v->layer, (uint32_t)width, (uint32_t)height);
+            if (moved)
+                v->margins_stale = 1;
             v->size_pending = 1;
             v->full_damage = 1;
             wl_surface_commit(v->wl);
@@ -2013,6 +2055,12 @@ static void present(struct view *v, struct shm_buffer *b)
         zwlr_layer_surface_v1_set_keyboard_interactivity(v->layer, keyboard_mode_supported(g.s.keyboard));
         v->kb_mode = g.s.keyboard;
     }
+    /* a position that waited for this size (see mew_surface_set_position_on_resize): in this commit */
+    int moved = v->margins_stale && b->width == g.s.width && b->height == g.s.height;
+    if (moved) {
+        view_apply_margins(v);
+        v->margins_stale = 0;
+    }
     wl_surface_attach(v->wl, b->wl, 0, 0);
     /* only what changed: the new content and where the last frame had content (the compositor uploads the damage) */
     struct rect damage = rect_union(b->content, v->shown);
@@ -2027,6 +2075,8 @@ static void present(struct view *v, struct shm_buffer *b)
     v->frame_cb_ms = now_ms();
     wl_callback_add_listener(v->frame_cb, &frame_listener, v);
     wl_surface_commit(v->wl);
+    if (moved)
+        track_position(v);
     b->busy = 1;
     v->queued = NULL;
     v->mapped = 1;

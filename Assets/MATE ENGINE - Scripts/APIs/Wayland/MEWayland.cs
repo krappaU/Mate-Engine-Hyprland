@@ -88,6 +88,7 @@ namespace APIs.Wayland
         [DllImport(Lib)] public static extern void mew_surface_destroy();
         [DllImport(Lib)] public static extern int mew_surface_exists();
         [DllImport(Lib)] public static extern void mew_surface_set_position(int x, int y);
+        [DllImport(Lib)] public static extern void mew_surface_set_position_on_resize(int x, int y, int width, int height);
         [DllImport(Lib)] public static extern void mew_surface_get_position(out int x, out int y);
         [DllImport(Lib)] public static extern void mew_surface_get_size(out int width, out int height);
         [DllImport(Lib)] public static extern void mew_surface_set_layer(int layer);
