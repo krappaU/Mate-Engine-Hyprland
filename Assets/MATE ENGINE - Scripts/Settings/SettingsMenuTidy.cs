@@ -38,9 +38,8 @@ public static class SettingsMenuTidy
     static void RemoveUpstreamButtons(Transform canvas, Transform mainMenu)
     {
         var header = canvas.Find("OuterMenu/HeaderToggles");
-        // the upstream Linux port's discussions, and a button that does nothing
+        // the upstream Linux port's discussions
         Hide(header?.Find("Discussions"));
-        Hide(header?.Find("Resize Window"));
         // the upstream Linux port's issue tracker; the instances button takes its place next to Close
         var bug = mainMenu.Find("Report Bug") as RectTransform;
         var instances = mainMenu.Find("Multi Instance Window") as RectTransform;
@@ -49,6 +48,34 @@ public static class SettingsMenuTidy
             if (instances != null) instances.anchoredPosition = bug.anchoredPosition;
             Hide(bug);
         }
+    }
+
+    /// <summary>Keeps the window size button's tooltip on the size it is at (the button switches it).</summary>
+    class WindowSizeTooltip : MonoBehaviour
+    {
+        UiTooltip tip;
+        float next;
+
+        void Update()
+        {
+            if (Time.unscaledTime < next) return;
+            next = Time.unscaledTime + 0.5f;
+            if (tip == null) tip = GetComponent<UiTooltip>();
+            if (tip != null) tip.tooltipText = WindowSizeTip();
+        }
+    }
+
+    internal static string WindowSizeTip()
+    {
+        var state = SaveLoadHandler.Instance != null ? SaveLoadHandler.Instance.data.windowSizeState : SaveLoadHandler.SettingsData.WindowSizeState.Normal;
+        string size = state switch
+        {
+            SaveLoadHandler.SettingsData.WindowSizeState.Big => "Big (2048x1536)",
+            SaveLoadHandler.SettingsData.WindowSizeState.Small => "Small (768x512)",
+            _ => "Normal (1536x1024)",
+        };
+        return $"Window size: {size}. Click to switch (Normal, Big, Small): zooms the avatar and the menus. " +
+               "The window also grows upwards by itself, without zooming, when she or an open menu needs more room.";
     }
 
     static void Hide(Transform t)
@@ -178,5 +205,13 @@ public static class SettingsMenuTidy
         };
         foreach (var (t, text, offset) in tips)
             if (t != null) SettingsMenuLayout.SetTooltip(t.gameObject, text, tipStyle, offset);
+
+        // the window size button (wired in code, SettingsHandlerButtons): its tooltip says the size it is at
+        var resizer = header?.Find("Resize Window/Resizer");
+        if (resizer != null)
+        {
+            SettingsMenuLayout.SetTooltip(resizer.gameObject, WindowSizeTip(), tipStyle, belowRight);
+            resizer.gameObject.AddComponent<WindowSizeTooltip>();
+        }
     }
 }
