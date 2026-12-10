@@ -1,6 +1,7 @@
 using UnityEngine;
 using TMPro;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using ollama;
 
 public class SettingsHandlerDropdowns : MonoBehaviour
@@ -25,7 +26,7 @@ public class SettingsHandlerDropdowns : MonoBehaviour
     private readonly int[] contextOptions = { 2048, 4096, 8192, 16384, 32768 };
     private readonly List<string> ollamaModelOptions = new();
 
-    async void Start()
+    void Start()
     {
         if (graphicsDropdown != null)
         {
@@ -45,23 +46,11 @@ public class SettingsHandlerDropdowns : MonoBehaviour
 
         if (ollamaModelDropdown != null)
         {
-            ollamaModelDropdown.ClearOptions();
-            var models = await Ollama.List();
-            if (models == null || models.Length == 0)
-            {
-                Debug.LogWarning("No Ollama models found.");
-                ollamaModelDropdown.AddOptions(new List<string> { "N/A" });
-                return;
-            }
-            foreach (var model in models)
-            {
-                ollamaModelDropdown.AddOptions(new List<string> { model.name });
-                ollamaModelOptions.Add(model.name);
-            }
             ollamaModelDropdown.onValueChanged.AddListener(OnOllamaModelChanged);
-            if (!string.IsNullOrEmpty(SaveLoadHandler.Instance.data.ollamaModel))
-                ollamaModelDropdown.value = ollamaModelOptions.IndexOf(SaveLoadHandler.Instance.data.ollamaModel);
-            else SaveLoadHandler.Instance.data.ollamaModel = ollamaModelOptions[0];
+            AIChatSettingsRows.Install(this, ollamaModelDropdown);
+            SettingsMenuTidy.Install(ollamaModelDropdown.transform);
+            // (not awaited: the rest of the settings must not wait for Ollama)
+            _ = RefreshOllamaModels();
         }
 
         if (particleDropdown != null)
@@ -119,8 +108,54 @@ public class SettingsHandlerDropdowns : MonoBehaviour
         SaveLoadHandler.Instance.SaveToDisk();
     }
     
+    /// <summary>Lists Ollama's models in the dropdown (again: models may have been pulled since).</summary>
+    public async Task RefreshOllamaModels()
+    {
+        if (ollamaModelDropdown == null) return;
+        var models = await Ollama.List();
+        if (this == null) return;
+        ollamaModelOptions.Clear();
+        ollamaModelDropdown.ClearOptions();
+        if (models == null || models.Length == 0)
+        {
+            Debug.LogWarning("No Ollama models found.");
+            ollamaModelDropdown.AddOptions(new List<string> { "N/A" });
+            OllamaModelsChanged?.Invoke();
+            return;
+        }
+        foreach (var model in models)
+            ollamaModelOptions.Add(model.name);
+        ollamaModelDropdown.AddOptions(ollamaModelOptions);
+        string saved = SaveLoadHandler.Instance.data.ollamaModel;
+        int index = ollamaModelOptions.IndexOf(saved);
+        if (index >= 0)
+            ollamaModelDropdown.SetValueWithoutNotify(index);
+        else
+        {
+            // keep a saved model that is not installed (or Ollama listed another server's): the chat says so
+            ollamaModelDropdown.SetValueWithoutNotify(0);
+            if (string.IsNullOrEmpty(saved)) SaveLoadHandler.Instance.data.ollamaModel = ollamaModelOptions[0];
+        }
+        ollamaModelDropdown.RefreshShownValue();
+        OllamaModelsChanged?.Invoke();
+    }
+
+    /// <summary>Raised after <see cref="RefreshOllamaModels"/>.</summary>
+    public event System.Action OllamaModelsChanged;
+
+    /// <summary>Shows <paramref name="model"/> (picked elsewhere, e.g. with /model in the chat) in the dropdown.</summary>
+    public void ShowOllamaModel(string model)
+    {
+        int index = ollamaModelOptions.IndexOf(model);
+        if (ollamaModelDropdown != null && index >= 0) ollamaModelDropdown.SetValueWithoutNotify(index);
+    }
+
+    /// <summary>The installed Ollama models listed in the dropdown (empty when Ollama could not be reached).</summary>
+    public IReadOnlyList<string> OllamaModels => ollamaModelOptions;
+
     void OnOllamaModelChanged(int index)
     {
+        if (index < 0 || index >= ollamaModelOptions.Count) return;
         SaveLoadHandler.Instance.data.ollamaModel = ollamaModelOptions[index];
         SaveLoadHandler.Instance.SaveToDisk();
     }

@@ -223,6 +223,9 @@ public class PetVoiceReactionHandler : MonoBehaviour
                     region.wasHovering = true;
                     TriggerAnim(region, true);
                     PlayRandomVoice(region);
+                    AvatarReactionEvents.RaiseInteraction(region.patMode ? AvatarReactionEvents.HeadPat
+                        : !string.IsNullOrEmpty(region.hoverAnimationParameter) && region.hoverAnimationParameter.StartsWith("Intim")
+                            ? AvatarReactionEvents.LowerBodyHover : region.name);
 
                     if (GlobalHoverObjectsEnabled && region.enableHoverObject && region.hoverObject != null)
                     {

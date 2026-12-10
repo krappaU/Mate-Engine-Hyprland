@@ -57,8 +57,12 @@ public class LinuxSpecificSettings : MonoBehaviour
         LocalizationSettings.SelectedLocaleChanged += OnLocaleChanged;
 #if UNITY_EDITOR
         inEditor = true;
-        return;
 #endif
+        // the options are in the settings menu now (SettingsMenuTidy): the GTK window is made only if something opens it
+    }
+
+    void CreateWindow()
+    {
         window = new Window($"{stringTable.GetEntry("LINUX_SPECIFIC").GetLocalizedString()} - {UnityEngine.Application.productName}")
         {
             Resizable = false,
@@ -92,6 +96,11 @@ public class LinuxSpecificSettings : MonoBehaviour
                 background.SetActive(false);
             }
             return;
+        }
+        if (window == null)
+        {
+            if (!show) return;
+            CreateWindow();
         }
         if (show)
         {
@@ -155,7 +164,7 @@ public class LinuxSpecificSettings : MonoBehaviour
     private void OnLocaleChanged(Locale locale)
     {
         stringTable = LocalizationSettings.StringDatabase.GetTable("Languages (UI)");
-        if (inEditor | SaveLoadHandler.Instance.safeMode) return;
+        if (inEditor | SaveLoadHandler.Instance.safeMode || window == null) return;
         GLib.Idle.Add(() =>
         {
             UpdateTexts();

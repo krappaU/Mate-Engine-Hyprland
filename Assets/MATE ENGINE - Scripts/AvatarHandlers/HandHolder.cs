@@ -30,6 +30,8 @@ public class HandHolder : MonoBehaviour
     private Vector3 leftTargetPos, rightTargetPos;
     private float leftIKWeight, rightIKWeight;
     private bool leftIsActive, rightIsActive;
+    private float holdingSince = -1f;
+    private bool holdReported;
 
     void Start()
     {
@@ -93,6 +95,22 @@ public class HandHolder : MonoBehaviour
 
         leftIKWeight = Mathf.MoveTowards(leftIKWeight, leftWeight, Time.deltaTime / (leftWeight > leftIKWeight ? blendInTime : blendOutTime));
         rightIKWeight = Mathf.MoveTowards(rightIKWeight, rightWeight, Time.deltaTime / (rightWeight > rightIKWeight ? blendInTime : blendOutTime));
+
+        // holding the cursor like a hand for a moment: a reaction (AvatarRandomMessages)
+        if (leftIsActive || rightIsActive)
+        {
+            if (holdingSince < 0f) holdingSince = Time.unscaledTime;
+            else if (!holdReported && Time.unscaledTime - holdingSince > 1.5f)
+            {
+                holdReported = true;
+                AvatarReactionEvents.RaiseInteraction(AvatarReactionEvents.HandHold);
+            }
+        }
+        else
+        {
+            holdingSince = -1f;
+            holdReported = false;
+        }
 
         Vector3 target = GetProjectedMouseTarget();
         if (leftIsActive) leftTargetPos = Vector3.Lerp(leftTargetPos, target, Time.deltaTime * followSpeed);

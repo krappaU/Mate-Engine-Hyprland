@@ -1449,6 +1449,24 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         print($"override_redirect set to {value}");
     }
 
+    /// <summary>A window's title ("" when unknown).</summary>
+    public string GetWindowTitle(IntPtr window)
+    {
+        if (_windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland)
+            return hyprland.GetWindowTitle(window);
+        if (_windowManagerImplementation != null || _display == IntPtr.Zero || window == IntPtr.Zero)
+            return "";
+        IntPtr nameAtom = XInternAtom(_display, "_NET_WM_NAME", false);
+        if (XGetWindowProperty(_display, window, nameAtom, 0, 1024, false, IntPtr.Zero,
+                out _, out _, out ulong nitems, out _, out IntPtr prop) == 0 && prop != IntPtr.Zero)
+        {
+            string title = nitems > 0 ? Marshal.PtrToStringUTF8(prop, (int)nitems) : "";
+            XFree(prop);
+            return title ?? "";
+        }
+        return "";
+    }
+
     public string GetClassName(IntPtr window)
     {
         if(_windowManagerImplementation != null)

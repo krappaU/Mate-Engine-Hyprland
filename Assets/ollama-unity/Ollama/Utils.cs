@@ -11,17 +11,23 @@ namespace ollama
         public const int UnloadImmediately = 0;
         public const int LoadForever = -1;
 
-        /// <summary>Call this function to ensure Ollama is running</summary>
+        /// <summary>Runs "ollama list" (editor menu). The app checks the server with <see cref="Version"/> instead.</summary>
         public static void Launch()
         {
-            var ollama = new Process();
-            ollama.StartInfo.FileName = "ollama";
-            ollama.StartInfo.Arguments = "list";
-            ollama.StartInfo.CreateNoWindow = false;
-            ollama.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-            ollama.Start();
-            ollama.WaitForExit();
-            ollama.Close();
+            try
+            {
+                using var ollama = new Process();
+                ollama.StartInfo.FileName = "ollama";
+                ollama.StartInfo.Arguments = "list";
+                ollama.StartInfo.CreateNoWindow = true;
+                ollama.StartInfo.UseShellExecute = false;
+                ollama.Start();
+                ollama.WaitForExit(5000);
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning($"[Ollama] cannot run ollama: {e.Message}");
+            }
         }
 
         /// <summary>The max streaming iterations to handle server issues</summary>

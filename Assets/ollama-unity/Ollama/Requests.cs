@@ -1,144 +1,219 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.IO;
-using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace ollama
 {
     /// <summary> https://github.com/ollama/ollama/blob/main/docs/api.md </summary>
     public static partial class Ollama
     {
-        private const string SERVER = "http://localhost:11434/";
-        
-        private static readonly HttpClient httpClient = new HttpClient();
+        /// <summary>
+        /// Server address: <c>OLLAMA_HOST</c> like the ollama CLI (<c>host</c>, <c>host:port</c> or a URL), else
+        /// http://127.0.0.1:11434.
+        /// </summary>
+        public static readonly string Server = ResolveServer(Environment.GetEnvironmentVariable("OLLAMA_HOST"));
+
+        /// <summary>The last request error in words, for showing to the user (null after a successful request).</summary>
+        public static string LastError { get; private set; }
+
+        // one client for everything; no overall timeout (streams and model loads can take minutes): requests
+        // that need one pass a token
+        private static readonly HttpClient httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
 
         private static class Endpoints
         {
             public const string GENERATE = "api/generate";
             public const string CHAT = "api/chat";
             public const string LIST = "api/tags";
+            public const string SHOW = "api/show";
+            public const string VERSION = "api/version";
             public const string EMBEDDINGS = "api/embed";
         }
 
-        private static async Task<T> PostRequest<T>(string payload, string endpoint) where T : Response.Base
+        static string ResolveServer(string host)
         {
-            HttpWebRequest httpWebRequest;
-
-            try
+            host = host?.Trim();
+            if (string.IsNullOrEmpty(host))
+                return "http://127.0.0.1:11434/";
+            if (!host.Contains("://"))
+                host = "http://" + host;
+            if (Uri.TryCreate(host, UriKind.Absolute, out var uri))
             {
-                httpWebRequest = (HttpWebRequest)WebRequest.Create($"{SERVER}{endpoint}");
-                httpWebRequest.ContentType = "application/json";
-                httpWebRequest.Method = "POST";
-
-                using (var streamWriter = new StreamWriter(await httpWebRequest.GetRequestStreamAsync().ConfigureAwait(false)))
-                    await streamWriter.WriteAsync(payload).ConfigureAwait(false);
-
-                string result;
-
-                using (var httpResponse = await httpWebRequest.GetResponseAsync().ConfigureAwait(false))
-                using (var streamReader = new StreamReader(httpResponse.GetResponseStream()))
-                    result = await streamReader.ReadToEndAsync().ConfigureAwait(false);
-
-                return JsonConvert.DeserializeObject<T>(result);
+                var b = new UriBuilder(uri);
+                // "0.0.0.0" is where a server listens, not an address to connect to
+                if (b.Host == "0.0.0.0") b.Host = "127.0.0.1";
+                if (uri.IsDefaultPort && !host.Substring(host.IndexOf("://") + 3).Contains(":")) b.Port = 11434;
+                string s = b.Uri.ToString();
+                return s.EndsWith("/") ? s : s + "/";
             }
-            catch (WebException webEx)
-            {
-                string errorResponse = "";
-
-                if (webEx.Response != null)
-                {
-                    using (var errorStream = webEx.Response.GetResponseStream())
-                    using (var reader = new StreamReader(errorStream))
-                        errorResponse = await reader.ReadToEndAsync().ConfigureAwait(false);
-                }
-
-                Debug.LogError($"HTTP Error during \"{endpoint}\" PostRequest:\n{webEx.Message}\n{errorResponse}\n{webEx.StackTrace}");
-                return default;
-            }
-            catch (Exception e)
-            {
-                Debug.LogError($"Error during \"{endpoint}\" PostRequest:\n{e.Message}\n{e.StackTrace}");
-                return default;
-            }
+            Debug.LogWarning($"[Ollama] OLLAMA_HOST=\"{host}\" is not an address; using http://127.0.0.1:11434");
+            return "http://127.0.0.1:11434/";
         }
 
-        private static async Task PostRequestStream<T>(string payload, string endpoint, Action<T> onChunkReceived) where T : Response.BaseResponse
+        static string Describe(Exception e)
+        {
+            for (var x = e; x != null; x = x.InnerException)
+                if (x is System.Net.Sockets.SocketException)
+                    return $"Can't reach Ollama at {Server.TrimEnd('/')}. Is it running? (ollama serve)";
+            if (e is HttpRequestException)
+                return $"Can't reach Ollama at {Server.TrimEnd('/')}: {e.Message}";
+            return e.Message;
+        }
+
+        /// <summary>The "error" of an Ollama error reply, or the status line.</summary>
+        static string ErrorFrom(int status, string body)
         {
             try
             {
-                var request = new HttpRequestMessage(HttpMethod.Post, $"{SERVER}{endpoint}");
-                request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
-
-                // SendAsync with HttpCompletionOption.ResponseHeadersRead is crucial for streaming data
-                using (var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
-                using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                var err = JObject.Parse(body)?["error"]?.ToString();
+                if (!string.IsNullOrEmpty(err))
                 {
-                    bool isEnd = false;
-                    int it = 0;
-
-                    while (!isEnd && !reader.EndOfStream)
-                    {
-                        it++;
-                        string result = await reader.ReadLineAsync().ConfigureAwait(false);
-                
-                        if (string.IsNullOrWhiteSpace(result)) continue;
-
-                        var chunkResponse = JsonConvert.DeserializeObject<T>(result);
-                
-                        if (it > MaxIterations)
-                        {
-                            Debug.LogError($"Stream has reached {MaxIterations} iterations... Probably server error?");
-                            chunkResponse.done = true;
-                        }
-
-                        onChunkReceived?.Invoke(chunkResponse);
-                        isEnd = chunkResponse.done;
-                    }
+                    if (status == 404 && err.Contains("not found"))
+                        return $"Ollama: {err}. Pick another model in the settings or run `ollama pull <model>`.";
+                    return "Ollama: " + err;
                 }
             }
-            catch (HttpRequestException httpEx)
-            {
-                Debug.LogError($"HTTP Error during \"{endpoint}\" PostRequestStream:\n{httpEx.Message}\n{httpEx.StackTrace}");
-            }
-            catch (Exception e)
-            {
-                Debug.LogError($"Error during \"{endpoint}\" PostRequestStream:\n{e.Message}\n{e.StackTrace}");
-            }
+            catch { }
+            return $"Ollama answered HTTP {status}";
         }
 
-        private static async Task<T> GetRequest<T>(string endpoint) where T : Response.Base
+        private static async Task<T> PostRequest<T>(string payload, string endpoint, CancellationToken token = default) where T : Response.Base
         {
-            using (UnityWebRequest webRequest = UnityWebRequest.Get($"{SERVER}{endpoint}"))
+            try
             {
-                // To use await with UnityWebRequest, we yield until it's done
-                var operation = webRequest.SendWebRequest();
-
-                while (!operation.isDone)
-                    await Task.Yield();
-
-                if (webRequest.result != UnityWebRequest.Result.Success)
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var response = await httpClient.PostAsync(Server + endpoint, content, token).ConfigureAwait(false);
+                string result = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
                 {
-                    Debug.LogError($"Error during \"{endpoint}\" GetRequest: {webRequest.error}");
-                    return default; // Still returns null, but with a clear error
-                }
-
-                try
-                {
-                    string result = webRequest.downloadHandler.text;
-                    return JsonConvert.DeserializeObject<T>(result);
-                }
-                catch (Exception e)
-                {
-                    Debug.LogError($"JSON Parsing Error in GetRequest: {e.Message}");
+                    LastError = ErrorFrom((int)response.StatusCode, result);
+                    Debug.LogWarning($"[Ollama] {endpoint}: {LastError}");
                     return default;
                 }
+                LastError = null;
+                return JsonConvert.DeserializeObject<T>(result);
             }
+            catch (OperationCanceledException)
+            {
+                LastError = token.IsCancellationRequested ? null : "Ollama took too long to answer";
+                return default;
+            }
+            catch (Exception e)
+            {
+                LastError = Describe(e);
+                Debug.LogWarning($"[Ollama] {endpoint}: {LastError}");
+                return default;
+            }
+        }
+
+        /// <summary>
+        /// Streams an ndjson reply, one chunk per line. Returns false on errors (see <see cref="LastError"/>) and when
+        /// cancelled (LastError null).
+        /// </summary>
+        private static async Task<bool> PostRequestStream<T>(string payload, string endpoint, Action<T> onChunkReceived, CancellationToken token = default) where T : Response.BaseResponse
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, Server + endpoint)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                };
+                // ResponseHeadersRead: read the chunks as they come
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    LastError = ErrorFrom((int)response.StatusCode, body);
+                    Debug.LogWarning($"[Ollama] {endpoint}: {LastError}");
+                    return false;
+                }
+                using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                using var reg = token.Register(() => { try { stream.Dispose(); } catch { } });
+
+                int it = 0;
+                while (true)
+                {
+                    string line = await reader.ReadLineAsync().ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (line == null)
+                        break;
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+
+                    var chunk = JsonConvert.DeserializeObject<T>(line);
+                    if (chunk == null) continue;
+                    if (!string.IsNullOrEmpty(chunk.error))
+                    {
+                        // an error in the middle of a stream (e.g. the runner crashed)
+                        LastError = "Ollama: " + chunk.error;
+                        Debug.LogWarning($"[Ollama] {endpoint}: {LastError}");
+                        return false;
+                    }
+                    if (++it > MaxIterations)
+                    {
+                        Debug.LogError($"[Ollama] stream has reached {MaxIterations} chunks, stopping it");
+                        chunk.done = true;
+                    }
+                    onChunkReceived?.Invoke(chunk);
+                    if (chunk.done)
+                        break;
+                }
+                LastError = null;
+                return true;
+            }
+            catch (Exception) when (token.IsCancellationRequested)
+            {
+                LastError = null;
+                return false;
+            }
+            catch (Exception e)
+            {
+                LastError = Describe(e);
+                Debug.LogWarning($"[Ollama] {endpoint}: {LastError}");
+                return false;
+            }
+        }
+
+        private static async Task<T> GetRequest<T>(string endpoint, CancellationToken token = default) where T : class
+        {
+            try
+            {
+                using var response = await httpClient.GetAsync(Server + endpoint, token).ConfigureAwait(false);
+                string result = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    LastError = ErrorFrom((int)response.StatusCode, result);
+                    return default;
+                }
+                LastError = null;
+                return JsonConvert.DeserializeObject<T>(result);
+            }
+            catch (OperationCanceledException)
+            {
+                LastError = token.IsCancellationRequested ? null : $"Ollama at {Server.TrimEnd('/')} does not answer";
+                return default;
+            }
+            catch (Exception e)
+            {
+                LastError = Describe(e);
+                return default;
+            }
+        }
+
+        /// <summary>Ollama's version, or null when the server can't be reached (in <paramref name="timeoutSeconds"/>).</summary>
+        public static async Task<string> Version(float timeoutSeconds = 3f)
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+            var v = await GetRequest<JObject>(Endpoints.VERSION, cts.Token).ConfigureAwait(false);
+            if (v == null && LastError == null)
+                LastError = $"Can't reach Ollama at {Server.TrimEnd('/')}. Is it running? (ollama serve)";
+            return v?["version"]?.ToString();
         }
     }
 }

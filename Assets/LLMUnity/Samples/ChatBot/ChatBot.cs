@@ -8,7 +8,7 @@ using System.Linq;
 
 namespace LLMUnitySamples
 {
-    public class ChatBot : MonoBehaviour
+    public class ChatBot : MonoBehaviour, IChatBackend
     {
         [Header("Containers")]
         public Transform chatContainer;         
@@ -66,7 +66,10 @@ namespace LLMUnitySamples
         private bool layoutDirty;
 
         private InputBubble inputBubble;
+        private ChatToolbar toolbar;
         private Task chatTask;
+        // the scene's chat list positions the bubbles with a layout group: then they are left to it
+        private bool containerHasLayout;
         private List<Bubble> chatBubbles = new List<Bubble>();
         private bool blockInput = true;
         private BubbleUI playerUI, aiUI;
@@ -81,6 +84,7 @@ namespace LLMUnitySamples
         void Start()
         {
             avatarAnimator = GetComponent<Animator>();
+            containerHasLayout = chatContainer != null && chatContainer.GetComponent<LayoutGroup>() != null;
 
             if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (cornerRadius <= 16) sprite = roundedSprite16;
@@ -123,6 +127,8 @@ namespace LLMUnitySamples
             inputBubble.AddSubmitListener(onInputFieldSubmit);
             inputBubble.AddValueChangedListener(onValueChanged);
             inputBubble.setInteractable(false);
+            toolbar = ChatToolbar.Create(this, (RectTransform)inputParent, inputBubble.GetOuterRectTransform(), font,
+                Mathf.Max(12, fontSize - 4), sprite, new Color(0.12f, 0.12f, 0.12f, 0.92f), Color.white);
 
             ShowLoadedMessages();
             _ = llmCharacter.Warmup(WarmUpCallback);
@@ -177,6 +183,25 @@ namespace LLMUnitySamples
                 streamAudioSource.volume = 1f; 
             }
             if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
+            SetUiVisible(false);
+        }
+
+        void OnEnable()
+        {
+            layoutDirty = true;
+            SetUiVisible(true);
+        }
+
+        /// <summary>
+        /// The input field, toolbar and bubbles are on the chat panel, which the Ollama chat shares: hide them while
+        /// this chat is off.
+        /// </summary>
+        void SetUiVisible(bool visible)
+        {
+            if (inputBubble != null && inputBubble.bubbleObject != null) inputBubble.bubbleObject.SetActive(visible);
+            if (toolbar != null) toolbar.gameObject.SetActive(visible);
+            foreach (var b in chatBubbles)
+                if (b.bubbleObject != null) b.bubbleObject.SetActive(visible);
         }
 
         Bubble AddBubble(string message, bool isPlayerMessage)
@@ -206,6 +231,7 @@ namespace LLMUnitySamples
             }
 
             TrimHistoryIfNeeded();
+            layoutDirty = true;
 
             return bubble;
         }
@@ -237,14 +263,11 @@ namespace LLMUnitySamples
 
         void ShowLoadedMessages()
         {
-            int start = 1;
-            int total = llmCharacter.chat.Count;
-            if (maxMessages > 0)
-                start = Mathf.Max(1, total - maxMessages);
-
-            for (int i = start; i < total; i++)
+            var messages = llmCharacter.chat.Where(m => m.role != "system").ToList();
+            int start = maxMessages > 0 ? Mathf.Max(0, messages.Count - maxMessages) : 0;
+            for (int i = start; i < messages.Count; i++)
             {
-                AddBubble(llmCharacter.chat[i].content, i % 2 == 1);
+                AddBubble(messages[i].content, messages[i].role == llmCharacter.playerName);
             }
             StartCoroutine(ScrollToBottomNextFrame());
         }
@@ -252,14 +275,37 @@ namespace LLMUnitySamples
         void onInputFieldSubmit(string newText)
         {
             inputBubble.ActivateInputField();
-            if (blockInput || newText.Trim() == "" || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+            if (blockInput)
             {
                 StartCoroutine(BlockInteraction());
                 return;
             }
-            blockInput = true;
+            if (MEInput.GetKey(KeyCode.LeftShift) || MEInput.GetKey(KeyCode.RightShift))
+            {
+                // Shift+Enter: a new line (the field submits on Enter)
+                inputBubble.SetText(inputBubble.GetText() + "\n");
+                StartCoroutine(BlockInteraction());
+                return;
+            }
 
             string message = inputBubble.GetText().Replace("\v", "\n");
+            if (message.Trim() == "")
+            {
+                StartCoroutine(BlockInteraction());
+                return;
+            }
+            inputBubble.SetText("");
+            if (ChatCommands.TryHandle(message, this))
+            {
+                StartCoroutine(BlockInteraction());
+                return;
+            }
+            Send(ChatCommands.Unescape(message).Trim());
+        }
+
+        void Send(string message)
+        {
+            blockInput = true;
 
             AddBubble(message, true);
             Bubble aiBubble = AddBubble("...", false);
@@ -270,12 +316,13 @@ namespace LLMUnitySamples
 
             chatTask = llmCharacter.Chat(
                 message,
-                (partial) => { aiBubble.SetText(partial); layoutDirty = true; },
+                (partial) => { if (aiBubble.bubbleObject != null) aiBubble.SetText(partial); layoutDirty = true; },
                 () =>
                 {
                     if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
 
-                    aiBubble.SetText(aiBubble.GetText());
+                    // the bubble is gone when the chat was cleared meanwhile
+                    if (aiBubble.bubbleObject != null) aiBubble.SetText(aiBubble.GetText());
                     layoutDirty = true;
 
                     if (streamAudioSource != null && streamAudioSource.isPlaying)
@@ -284,7 +331,6 @@ namespace LLMUnitySamples
                     AllowInput();
                 }
             );
-            inputBubble.SetText("");
         }
 
         private IEnumerator FadeOutStreamAudio(float duration = 0.5f)
@@ -320,6 +366,91 @@ namespace LLMUnitySamples
             if (inputBubble != null) AllowInput();
         }
 
+        public string EngineName => "LLMUnity";
+
+        public void StopReply() => CancelRequests();
+
+        /// <summary>Removes the last user message and what follows it from the history; returns that message.</summary>
+        string RemoveLastExchange()
+        {
+            var chat = llmCharacter.chat;
+            for (int i = chat.Count - 1; i >= 1; i--)
+            {
+                if (chat[i].role != llmCharacter.playerName) continue;
+                string prompt = chat[i].content;
+                chat.RemoveRange(i, chat.Count - i);
+                if (!string.IsNullOrEmpty(llmCharacter.save)) _ = llmCharacter.Save(llmCharacter.save);
+                return prompt;
+            }
+            return null;
+        }
+
+        void RebuildBubbles()
+        {
+            ClearBubbles();
+            ShowLoadedMessages();
+        }
+
+        public bool RetryLast()
+        {
+            if (Busy) return false;
+            string prompt = RemoveLastExchange();
+            if (prompt == null) return false;
+            RebuildBubbles();
+            Send(prompt);
+            return true;
+        }
+
+        public bool UndoLast()
+        {
+            if (Busy) return false;
+            string prompt = RemoveLastExchange();
+            if (prompt == null) return false;
+            RebuildBubbles();
+            // back in the input, to edit it
+            inputBubble.SetText(prompt);
+            AllowInput();
+            return true;
+        }
+
+        public void ClearDialogue()
+        {
+            if (!isActiveAndEnabled)
+            {
+                llmCharacter.ClearChat();
+                ClearBubbles();
+                DeleteAIHistory.DeleteFiles();
+                return;
+            }
+            StartCoroutine(ClearWhenIdle());
+        }
+
+        IEnumerator ClearWhenIdle()
+        {
+            if (Busy)
+            {
+                CancelRequests();
+                float until = Time.realtimeSinceStartup + 5f;
+                while (Busy && Time.realtimeSinceStartup < until) yield return null;
+            }
+            llmCharacter.ClearChat();
+            ClearBubbles();
+            // after the reply ended: LLMCharacter saves the history when a reply completes
+            DeleteAIHistory.DeleteFiles();
+        }
+
+        public void ShowNotice(string text)
+        {
+            if (chatContainer == null) return;
+            var bubble = AddBubble(text, false);
+            var t = bubble.bubbleObject.GetComponent<Text>();
+            if (t != null) t.fontStyle = FontStyle.Italic;
+            var image = bubble.GetRectTransform().GetComponentInChildren<Image>(true);
+            if (image != null) image.color = new Color(image.color.r, image.color.g, image.color.b, image.color.a * 0.6f);
+        }
+
+        public bool HandleEngineCommand(string command, string argument) => false;
+
         /// <summary>Whether a reply is still being generated.</summary>
         public bool Busy => chatTask != null && !chatTask.IsCompleted;
 
@@ -347,7 +478,7 @@ namespace LLMUnitySamples
 
         void onValueChanged(string newText)
         {
-            if (Input.GetKey(KeyCode.Return))
+            if (MEInput.GetKey(KeyCode.Return))
             {
                 if (inputBubble.GetText().Trim() == "")
                     inputBubble.SetText("");
@@ -356,6 +487,13 @@ namespace LLMUnitySamples
 
         public void UpdateBubblePositions()
         {
+            if (containerHasLayout)
+            {
+                // positioning them here too would fight the layout group (bubbles placed after a layout pass sat
+                // outside the view until the next one)
+                LayoutRebuilder.MarkLayoutForRebuild(chatContainer.GetComponent<RectTransform>());
+                return;
+            }
             float y = bottomPadding;
             for (int i = chatBubbles.Count - 1; i >= 0; i--)
             {
@@ -388,13 +526,16 @@ namespace LLMUnitySamples
                 StartCoroutine(BlockInteraction());
             }
 
+            if (Busy && MEInput.GetKeyDown(KeyCode.Escape))
+                StopReply();
+
             if (enableOffscreenTrim && lastBubbleOutsideFOV != -1)
             {
-                for (int i = 0; i <= lastBubbleOutsideFOV; i++)
+                for (int i = 0; i <= lastBubbleOutsideFOV && i < chatBubbles.Count; i++)
                 {
                     chatBubbles[i].Destroy();
                 }
-                chatBubbles.RemoveRange(0, lastBubbleOutsideFOV + 1);
+                chatBubbles.RemoveRange(0, Mathf.Min(lastBubbleOutsideFOV + 1, chatBubbles.Count));
                 lastBubbleOutsideFOV = -1;
                 UpdateBubblePositions();
             }

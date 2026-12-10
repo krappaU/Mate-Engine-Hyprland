@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using LLMUnity;
+using Newtonsoft.Json;
 using UnityEngine;
 
 namespace ollama
@@ -36,8 +37,15 @@ namespace ollama
             public class Chat : Base
             {
                 public List<ChatMessage> messages;
+                [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
                 public List<Tool> tools;
                 public bool stream;
+                /// <summary>false/true, or "low"/"medium"/"high" (gpt-oss); null: the model's default</summary>
+                [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+                public object think;
+                /// <summary>Model options (temperature, num_predict, ...); null: the model's defaults</summary>
+                [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+                public Dictionary<string, object> options;
 
                 public Chat(string model, List<ChatMessage> messages, bool stream, int keep_alive, List<Tool> tools)
                 {
@@ -80,7 +88,7 @@ namespace ollama
 
             public class Chat : BaseResponse
             {
-                public ChatMessage message;
+                public ReplyMessage message;
             }
 
             public abstract class BaseResponse : Base
@@ -88,6 +96,9 @@ namespace ollama
                 public string model;
                 public DateTime created_at;
                 public bool done;
+                public string done_reason;
+                /// <summary>Set when Ollama reports an error (also in the middle of a stream).</summary>
+                public string error;
 #if OLLAMA_ADVANCED
                 public int[] context;
                 public long total_duration;
@@ -97,6 +108,12 @@ namespace ollama
                 public int eval_count;
                 public long eval_duration;
 #endif
+            }
+
+            public class Show : Base
+            {
+                public string[] capabilities;
+                public Newtonsoft.Json.Linq.JObject details;
             }
 
             public class List : Base
@@ -114,6 +131,16 @@ namespace ollama
                 public int prompt_eval_count;
 #endif
             }
+        }
+
+        /// <summary>A message in a chat reply.</summary>
+        public class ReplyMessage
+        {
+            public string role;
+            public string content;
+            /// <summary>Reasoning of thinking models (when "think" is on)</summary>
+            public string thinking;
+            public ToolCall[] tool_calls;
         }
 
         public class Model

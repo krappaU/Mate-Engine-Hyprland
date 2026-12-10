@@ -353,7 +353,8 @@ namespace Xamin
             }
             buttonCount = visibleCount;
 
-            if (buttonCount > 0 && buttonCount < 11)
+            // (up to 12 items: the reactions toggle made it 11)
+            if (buttonCount > 0 && buttonCount <= 12)
             {
                 startButCount = buttonCount;
                 _desiredFill = 1f / buttonCount;

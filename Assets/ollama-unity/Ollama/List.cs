@@ -12,10 +12,12 @@ namespace ollama
         /// <returns>an array of <see cref="Model">Ollama.Model</see></returns>
         public static async Task<Model[]> List()
         {
-            var response = await GetRequest<Response.List>(Endpoints.LIST);
+            using var cts = new System.Threading.CancellationTokenSource(System.TimeSpan.FromSeconds(5));
+            var response = await GetRequest<Response.List>(Endpoints.LIST, cts.Token);
             if (response == null)
             {
-                Debug.LogWarning("Ollama is not installed.");
+                if (LastError == null) LastError = $"Ollama at {Server.TrimEnd('/')} does not answer";
+                Debug.LogWarning($"[Ollama] cannot list the models: {LastError}");
                 return null;
             }
             return response.models;
