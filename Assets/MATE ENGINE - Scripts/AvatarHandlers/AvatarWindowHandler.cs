@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 
-public class AvatarWindowHandler : MonoBehaviour
+public partial class AvatarWindowHandler : MonoBehaviour
 {
     [Header("Snap Safety")]
     public float minDragHoldSecondsToSit = 1f;
@@ -181,6 +181,7 @@ public class AvatarWindowHandler : MonoBehaviour
 
     void OnDisable()
     {
+        EndTrip(false);
         ClearSnapAndHide();
     }
 
@@ -213,6 +214,7 @@ public class AvatarWindowHandler : MonoBehaviour
     void Update()
     {
         if (WindowManager.Instance == null || unityHWND == IntPtr.Zero || animator == null || controller == null) return;
+        UpdateTrip();
         
         if (snappedHWND != IntPtr.Zero)
         {
@@ -570,13 +572,17 @@ public class AvatarWindowHandler : MonoBehaviour
 
     void UpdateCachedWindows()
     {
-        cachedWindows.Clear();
         // Get Z-ordered list (bottom to top usually in X11 stacking lists)
         _currentStackingList = WindowManager.Instance.GetClientStackingList(); 
-        
-        // Reverse iterate so we process top-most windows first (if needed) or just populate list
+        FillWindows(cachedWindows, _currentStackingList);
+    }
+
+    /// <summary>The windows of <paramref name="stacking"/> one can sit on, and the bars, in that order.</summary>
+    void FillWindows(List<WindowEntry> into, List<IntPtr> stacking)
+    {
+        into.Clear();
         // We will store them in order so we can check occlusion later
-        foreach(var hWnd in _currentStackingList)
+        foreach(var hWnd in stacking)
         {
             if (hWnd == unityHWND) continue;
             if (!WindowManager.Instance.GetWindowRect(hWnd, out RectInt r)) continue;
@@ -588,13 +594,13 @@ public class AvatarWindowHandler : MonoBehaviour
             // On Linux "Taskbar" is usually a Dock type window
             if (isDock) 
             { 
-                cachedWindows.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = true }); 
+                into.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = true }); 
                 continue; 
             }
 
             if (!IsSitEligibleWindow(hWnd, r)) continue;
             
-            cachedWindows.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = false });
+            into.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = false });
         }
     }
 
@@ -699,49 +705,59 @@ public class AvatarWindowHandler : MonoBehaviour
             // Occlusion Check on cursor point
             if (IsOccludedByHigherWindowsAtPoint(win.hwnd, Mathf.RoundToInt(px), Mathf.RoundToInt(py))) continue;
 
-            SitDebug($"sits on {WindowManager.Instance.GetClassName(win.hwnd)} (top {top})", false);
-            lastDesktopPosition = WindowManager.Instance.GetWindowPosition();
-            snappedHWND = win.hwnd;
-            _guardZoneActive = false;
-
-            animator.SetBool("isWindowSit", true);
-            // "taskbar sit" leaves only "jump off" in the radial menu (Windows' taskbar). Here docks are bars and the
-            // screen's bottom edge, where the avatar is used like on a window: keep the whole menu
-            animator.SetBool("isTaskbarSit", false);
-            animator.Update(0f);
-            CalibrateSeatAnchorToDesktopY(top + seatOffsetPx);
-
-            _postSettleFrames = 1; _postSettleRecalib = true;
-            _seatSettleAt = Time.unscaledTime + seatSettleSeconds;
-            _occluderDepthFromHips = 0f;
-
-            if (ComputeSeatDesktop(out float px2, out _))
-            {
-                float w = Mathf.Max(1, right - left);
-                snapFraction = Mathf.Clamp01((px2 - left) / w);
-            }
-
-            _lastSnapTopY = top;
-            _recentUnsnap = false;
-            SetStuckAboveSnapped(true);
-
-            var cp = WindowManager.Instance.GetMousePosition();
-            _snapCursorY = (int)cp.y;
-            
-            _guard = Mathf.Max(1, snapGuardFrames);
-            _latch = Mathf.Max(1, snapLatchFrames);
-
-            _snapSmoothingActive = enableSnapSmoothing;
-            _snapVelX = _snapVelY = 0f;
-            _havePrevSnapRect = false;
-
-            RebuildActiveOccluders(); 
-            UpdateOccluderQuadsFrameSync();
-            
-            if (WindowManager.Instance.GetWindowRect(win.hwnd, out RectInt tr)) PinToTarget(RECT.FromRect(tr)); 
-            else PinToTarget(win.rect);
+            SnapTo(win);
             return;
         }
+    }
+
+    /// <summary>
+    /// Sits down on <paramref name="win"/>: the body point at its top edge now (the probe, near the edge) becomes the
+    /// seat, and the sit animation starts; once it has settled, the pose's contact is put on the edge.
+    /// </summary>
+    void SnapTo(WindowEntry win)
+    {
+        int left = win.rect.Left, right = win.rect.Right, top = win.rect.Top;
+        SitDebug($"sits on {WindowManager.Instance.GetClassName(win.hwnd)} (top {top})", false);
+        lastDesktopPosition = WindowManager.Instance.GetWindowPosition();
+        snappedHWND = win.hwnd;
+        _guardZoneActive = false;
+
+        animator.SetBool("isWindowSit", true);
+        // "taskbar sit" leaves only "jump off" in the radial menu (Windows' taskbar). Here docks are bars and the
+        // screen's bottom edge, where the avatar is used like on a window: keep the whole menu
+        animator.SetBool("isTaskbarSit", false);
+        animator.Update(0f);
+        CalibrateSeatAnchorToDesktopY(top + seatOffsetPx);
+
+        _postSettleFrames = 1; _postSettleRecalib = true;
+        _seatSettleAt = Time.unscaledTime + seatSettleSeconds;
+        _occluderDepthFromHips = 0f;
+
+        if (ComputeSeatDesktop(out float px2, out _))
+        {
+            float w = Mathf.Max(1, right - left);
+            snapFraction = Mathf.Clamp01((px2 - left) / w);
+        }
+
+        _lastSnapTopY = top;
+        _recentUnsnap = false;
+        SetStuckAboveSnapped(true);
+
+        var cp = WindowManager.Instance.GetMousePosition();
+        _snapCursorY = (int)cp.y;
+        
+        _guard = Mathf.Max(1, snapGuardFrames);
+        _latch = Mathf.Max(1, snapLatchFrames);
+
+        _snapSmoothingActive = enableSnapSmoothing;
+        _snapVelX = _snapVelY = 0f;
+        _havePrevSnapRect = false;
+
+        RebuildActiveOccluders(); 
+        UpdateOccluderQuadsFrameSync();
+        
+        if (WindowManager.Instance.GetWindowRect(win.hwnd, out RectInt tr)) PinToTarget(RECT.FromRect(tr)); 
+        else PinToTarget(win.rect);
     }
 
     void CancelSnapSmoothingIfTargetMoved(RECT tr)
@@ -1120,17 +1136,17 @@ public class AvatarWindowHandler : MonoBehaviour
     }
     
     // Check if 'hwnd' is occluded by any window that is HIGHER in the z-order
-    bool IsOccludedByHigherWindowsAtPoint(IntPtr hwnd, int x, int y)
+    bool IsOccludedByHigherWindowsAtPoint(IntPtr hwnd, int x, int y, List<IntPtr> stacking = null)
     {
-        // _currentStackingList is Bottom -> Top.
-        // Find index of 'hwnd'
-        int myIndex = _currentStackingList.IndexOf(hwnd);
+        // the stacking list is Bottom -> Top.
+        stacking ??= _currentStackingList;
+        int myIndex = stacking.IndexOf(hwnd);
         if (myIndex == -1) return false; // Should not happen if it's visible
         
         // Iterate windows ABOVE 'hwnd'
-        for (int i = myIndex + 1; i < _currentStackingList.Count; i++)
+        for (int i = myIndex + 1; i < stacking.Count; i++)
         {
-            IntPtr h = _currentStackingList[i];
+            IntPtr h = stacking[i];
             if (h == unityHWND || IsSameProcessWindow(h)) continue;
             
             if (!WindowManager.Instance.GetWindowRect(h, out RectInt r)) continue;

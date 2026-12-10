@@ -17,7 +17,7 @@ shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayl
 | `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
 | `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
 | `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: X11 calls, or the Hyprland integration when one is active. |
-| `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose (`AvatarAutoMove` does it by itself), the occluder that hides what's behind the window. Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
+| `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose, the occluder that hides what's behind the window. `AvatarWindowHandler.Moves.cs` (same class): floating to another seat or a monitor's bottom by herself; `AvatarAutoMove` decides when and where. Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
 | `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
 | `Assets/MATE ENGINE - Scripts/AI/` | AI chat and reactions: the chat engine setting (`ChatEngineSelector`), chat commands and buttons, Ollama-written reactions (`OllamaReactions`, used by `AvatarHandlers/AvatarRandomMessages.cs`), cursor gestures, bubble placement, the reaction settings page and radial menu item. The Ollama client is in `Assets/ollama-unity/`. |
@@ -72,7 +72,7 @@ Test in a nested Hyprland instead:
 
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter and sitting logs), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
-`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`. Per-process VRAM is in
+`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`. Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
 ## Things that bite

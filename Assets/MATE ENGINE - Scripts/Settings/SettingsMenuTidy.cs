@@ -132,8 +132,13 @@ public static class SettingsMenuTidy
         Toggle("SAVE MEMORY", "LSS_PMO", "Releases memory MateEngine does not use, now and then.",
             data.enableAutoMemoryTrim, v => data.enableAutoMemoryTrim = v);
         AutoMoveToggle = Toggle("MOVE ON HER OWN", "LSS_AUTOMOVE",
-            "While she sits on a window, a bar or the screen's edge, she changes pose now and then. Also in the radial menu.",
+            "Now and then she changes pose where she sits, floats over to another window's top, a bar or the screen's " +
+            "bottom edge, or gets up and stands on the bottom of the screen. Also in the radial menu.",
             data.enableAutoMove, v => data.enableAutoMove = v);
+        Toggle("MOVE TO OTHER MONITORS", "LSS_AUTOMOVE_MONITORS",
+            "With Move on her own: she also goes to other monitors (what they show: nothing on hidden workspaces). " +
+            "Otherwise she stays on the monitor she's on.",
+            data.autoMoveOtherMonitors, v => data.autoMoveOtherMonitors = v);
         if (NativeWayland.IsHyprland)
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",

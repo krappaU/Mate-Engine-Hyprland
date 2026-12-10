@@ -161,7 +161,10 @@ public static class OllamaReactions
         {
             case "Drag": return "The user grabbed you with the mouse and is dragging you around the screen.";
             case "Dance": return "Music started playing and you began to dance.";
-            case "WindowSit": return "You just settled down on top of one of the user's open windows.";
+            case "WindowSit":
+                return Time.unscaledTime - AvatarWindowHandler.ArrivedAt < 3f
+                    ? "You just floated over there by yourself and settled down on top of one of the user's open windows."
+                    : "You just settled down on top of one of the user's open windows.";
             case "Sitting": return "You just sat down to rest.";
             case "Sleeping": return "You are getting sleepy and lying down for a nap.";
             case "Eat": return "The user gave you something to eat.";

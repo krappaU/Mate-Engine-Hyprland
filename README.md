@@ -74,8 +74,13 @@ Everywhere:
   settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
   prompt for that many lines. A radial menu item pauses and resumes the reactions.
 - **Sit poses**: while she sits on a window, a bar or the screen's edge, a radial menu item switches to her next
-  pose (she blends into it, then rests on the edge again). With "Move on her own" (Settings > Window Feature, and an
-  item in the radial menu) she changes pose by herself every few minutes.
+  pose (she blends into it, then rests on the edge again).
+- **Moving on her own** (Settings > Window Feature, and an item in the radial menu): every few minutes she changes
+  pose where she sits, floats over (in the pose she has when carried) to another window's top edge, a bar or the
+  screen's bottom edge and sits down there, or gets up and stands on the bottom of the screen; standing, she goes to
+  sit somewhere after a while. She only goes where she can be seen: windows on the workspaces shown, at a spot no
+  other window covers, never maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors"
+  is on. Not while a menu is open or she is talking, dancing or sleeping; grabbing her ends a trip.
 - **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the
   running session); the buttons linking to the upstream Linux port's issues and discussions are gone; the icon
   buttons have tooltips.

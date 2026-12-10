@@ -184,6 +184,8 @@ public class WindowRoom : MonoBehaviour
 
     static bool IsDragging()
     {
+        // (floating somewhere by herself moves the window like a drag)
+        if (AvatarWindowHandler.Traveling) return true;
         foreach (var c in FindObjectsByType<AvatarAnimatorController>(FindObjectsSortMode.None))
             if (c.isDragging) return true;
         return false;

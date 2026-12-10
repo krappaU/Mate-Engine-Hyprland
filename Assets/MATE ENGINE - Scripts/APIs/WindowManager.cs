@@ -256,6 +256,16 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         UpdateCursorState();
     }
 
+    /// <summary>
+    /// The avatar is being moved by code (she floats somewhere by herself): the window manager integration treats it
+    /// like a drag, and its end like a drop (on Hyprland she then belongs to the workspace shown where she landed).
+    /// </summary>
+    public void SetMovedByCode(bool moving)
+    {
+        if (_windowManagerImplementation != null && !_isDragging)
+            _windowManagerImplementation.IsDragging = moving;
+    }
+
     public void OnPointerUp(PointerEventData eventData)
     {
         _isDragging = false;
@@ -1692,6 +1702,13 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return null;
     }
     
+    /// <summary>
+    /// The windows that show anywhere, bottom to top: on Hyprland those of every workspace shown (GetClientStackingList
+    /// has the avatar's only); elsewhere the same list.
+    /// </summary>
+    public List<IntPtr> GetVisibleStackingList() =>
+        _windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland ? hyprland.GetVisibleStackingList() : GetClientStackingList();
+
     public List<IntPtr> GetClientStackingList()
     {
         if(_windowManagerImplementation != null)

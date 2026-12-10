@@ -224,8 +224,10 @@ public class SaveLoadHandler : MonoBehaviour
         public bool hyprlandShowOnAllWorkspaces = false;
         // Hyprland: windows tagged "nobar" have no hyprbars title bar (for sitting on them)
         public bool hyprlandNoBarTag = false;
-        // "Move on her own": while she sits, she changes pose now and then (AvatarAutoMove)
+        // "Move on her own": now and then she changes pose, or floats to another seat or a monitor's bottom (AvatarAutoMove)
         public bool enableAutoMove = false;
+        // ... also to what other monitors show (their workspaces); otherwise only on her monitor
+        public bool autoMoveOtherMonitors = false;
         public bool overrideRedirect = false;
 
         //ALARM

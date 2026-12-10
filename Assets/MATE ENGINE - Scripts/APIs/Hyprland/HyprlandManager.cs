@@ -1145,6 +1145,26 @@ namespace APIs.Hyprland
             return stacking;
         }
 
+        /// <summary>
+        /// Like GetClientStackingList, over every monitor: the windows of the workspaces shown (an open special
+        /// workspace covering its monitor's), and the layers of all monitors. Hidden workspaces are left out.
+        /// </summary>
+        public List<IntPtr> GetVisibleStackingList()
+        {
+            var stacking = new List<IntPtr>();
+            if (_Window == null || _Monitors == null)
+                return stacking;
+            var monitors = _Monitors.ToList();
+            bool Shown(HyprlandWorkspace ws) => monitors.Any(m =>
+                HasSpecialOpen(m) ? SameWorkspace(ws, m.specialWorkspace) : SameWorkspace(ws, m.activeWorkspace));
+            var windows = _Clients.ToList().Where(a => a.Key != _Window.addressIntPtr && !a.Value.hidden &&
+                                                       (a.Value.pinned || Shown(a.Value.workspace))).ToList();
+            stacking.AddRange(_Layers.Select(a => a.Key));
+            stacking.AddRange(windows.Where(a => !a.Value.floating).Select(a => a.Key));
+            stacking.AddRange(windows.Where(a => a.Value.floating).OrderBy(a => a.Value.focusHistoryID).Select(a => a.Key));
+            return stacking;
+        }
+
         public List<(IntPtr Id, RectInt Rect)> GetAllMonitors()
         {
             if (_Monitors == null)

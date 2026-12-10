@@ -1,17 +1,21 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
 /// <summary>
-/// "Move on her own" (Window Feature, and the radial menu): while she sits on a window, a bar or the screen's edge,
-/// she changes pose now and then. Not while something else is going on (a menu or the chat open, talking, dancing,
-/// sleeping, being dragged).
+/// "Move on her own" (Window Feature, and the radial menu): now and then she changes pose where she sits, floats over
+/// to another window's top edge, a bar or the screen's bottom edge, or gets up and stands on the bottom of the
+/// screen; standing, she goes to sit somewhere after a while. On her monitor, or on all of them with "Move to other
+/// monitors" (only what they show). Not while something else is going on (a menu or the chat open, talking, dancing,
+/// sleeping, being dragged), and the time counts again from when she was put down or arrived.
 /// </summary>
 public class AvatarAutoMove : MonoBehaviour
 {
     // MATEENGINE_AUTOMOVE_FAST=1: every ~10 s instead of every few minutes (for trying it out)
     static readonly bool Fast = Environment.GetEnvironmentVariable("MATEENGINE_AUTOMOVE_FAST") == "1";
-    static readonly string[] BusyBools = { "isTalking", "isDancing", "isCustomDancing", "IsSleeping", "isBigScreen", "isEating", "isDrinking" };
+    static readonly string[] BusyBools =
+        { "isTalking", "isDancing", "isCustomDancing", "IsSleeping", "isBigScreen", "isEating", "isDrinking", "HideLeft", "HideRight" };
 
     float nextCheck;
     float nextMoveAt = -1f;
@@ -26,21 +30,23 @@ public class AvatarAutoMove : MonoBehaviour
         go.AddComponent<AvatarAutoMove>();
     }
 
-    static float Interval() => Fast ? Random.Range(8f, 12f) : Random.Range(120f, 300f);
+    static float Interval(bool sitting) => Fast ? Random.Range(8f, 12f) : sitting ? Random.Range(120f, 300f) : Random.Range(60f, 180f);
 
     void Update()
     {
         if (Time.unscaledTime < nextCheck) return;
-        nextCheck = Time.unscaledTime + 1f;
+        nextCheck = Time.unscaledTime + 0.5f;
 
         var handler = Enabled ? AvatarWindowHandler.Active : null;
-        // (the time counts from when she sat down)
-        if (handler == null || !handler.IsSitting)
+        var controller = handler != null ? handler.GetComponent<AvatarAnimatorController>() : null;
+        // off, on her way, or in the user's hands: the time counts from when she is put down or arrives
+        if (handler == null || controller == null || AvatarWindowHandler.Traveling || controller.isDragging || MEInput.GetMouseButton(0))
         {
             nextMoveAt = -1f;
             return;
         }
-        if (nextMoveAt < 0f) nextMoveAt = Time.unscaledTime + Interval();
+        bool sitting = handler.IsSitting;
+        if (nextMoveAt < 0f) nextMoveAt = Time.unscaledTime + Interval(sitting);
         if (Time.unscaledTime < nextMoveAt) return;
         // busy: a little later
         if (MenuActions.IsAnyMenuOpen() || Busy(handler.GetComponent<Animator>()))
@@ -48,8 +54,56 @@ public class AvatarAutoMove : MonoBehaviour
             nextMoveAt = Time.unscaledTime + 10f;
             return;
         }
-        if (handler.SwitchSitPose(random: true)) Debug.Log("[AutoMove] she changes her pose");
-        nextMoveAt = Time.unscaledTime + Interval();
+        Act(handler, sitting);
+        nextMoveAt = Time.unscaledTime + Interval(sitting);
+    }
+
+    static void Act(AvatarWindowHandler handler, bool sitting)
+    {
+        var data = SaveLoadHandler.Instance.data;
+        var targets = handler.FindMoveTargets(data.autoMoveOtherMonitors);
+        var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands) : new List<AvatarWindowHandler.MoveTarget>();
+        var stands = targets.FindAll(t => t.Stands);
+        float roll = Random.value;
+        if (sitting)
+        {
+            // mostly a new pose or another seat; now and then she gets up
+            if (roll < 0.45f || seats.Count + stands.Count == 0)
+            {
+                if (handler.SwitchSitPose(random: true)) Debug.Log("[AutoMove] she changes her pose");
+                return;
+            }
+            if (roll < 0.85f && seats.Count > 0) Go(handler, seats);
+            else if (stands.Count > 0) Go(handler, stands);
+            else Go(handler, seats);
+            return;
+        }
+        // standing (or left somewhere): mostly she goes to sit somewhere
+        if (seats.Count > 0 && (roll < 0.75f || stands.Count == 0)) Go(handler, seats);
+        else if (stands.Count > 0) Go(handler, stands);
+    }
+
+    /// <summary>To one of <paramref name="options"/>, nearer ones likelier.</summary>
+    static void Go(AvatarWindowHandler handler, List<AvatarWindowHandler.MoveTarget> options)
+    {
+        var wm = WindowManager.Instance;
+        Vector2 here = wm.GetWindowRect(wm.UnityWindow, out RectInt w) ? w.center : Vector2.zero;
+        float total = 0f;
+        var weights = new float[options.Count];
+        for (int i = 0; i < options.Count; i++)
+        {
+            weights[i] = 1f / (1f + Vector2.Distance(here, options[i].Spot) / 800f);
+            total += weights[i];
+        }
+        float pick = Random.value * total;
+        int chosen = options.Count - 1;
+        for (int i = 0; i < options.Count; i++)
+        {
+            pick -= weights[i];
+            if (pick <= 0f) { chosen = i; break; }
+        }
+        var target = options[chosen];
+        if (handler.StartTrip(target)) Debug.Log($"[AutoMove] she floats over to {target.Name}");
     }
 
     static bool Busy(Animator animator)
