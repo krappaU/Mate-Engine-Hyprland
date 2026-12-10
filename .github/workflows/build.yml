@@ -5,12 +5,15 @@ name: Build
 #
 # - A tag X<version> (e.g. X3.2.0_6-hyprland2) makes a draft release with the archive, the .deb and the .rpm.
 #   Publish it by hand once its notes are written.
-# - "Run workflow" (or a push to a test branch) only uploads the archive as a workflow artifact.
+# - A push to main or "Run workflow" only uploads the archive as a workflow artifact (kept 7 days).
+# The first build imports the whole project (~1.5 hours); with the Library cache it's much shorter.
 
 on:
   push:
     tags: ['X*']
-    branches: ['claude/stoic-ramanujan-r4i6ka']  # TEMPORARY: test runs before this is on main
+    # Also keeps a fresh Library cache for tag builds, which can only restore caches from main or their own tag.
+    branches: [main]
+    paths-ignore: ['**.md', 'packaging/aur/**', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
 
 concurrency:
@@ -20,7 +23,27 @@ permissions:
   contents: write
 
 jobs:
+  # A release made from a local build creates its tag too: don't build that one again.
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # (the release exists before its files are uploaded, so don't wait for the archive)
+          if [[ "$GITHUB_REF_TYPE" == tag ]] && gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME exists already."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     steps:

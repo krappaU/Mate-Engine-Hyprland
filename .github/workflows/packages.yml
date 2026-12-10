@@ -25,7 +25,7 @@ jobs:
       - name: Check for packages
         id: check
         run: |
-          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qE '\.(deb|rpm)$'; then
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' | grep -qE '\.(deb|rpm)$'; then
             echo "The release already has packages."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
