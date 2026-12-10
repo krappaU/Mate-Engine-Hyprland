@@ -288,6 +288,7 @@ public class AvatarRandomMessages : MonoBehaviour
 
     void OnStateEntered(string state)
     {
+        if (IsBlockedByObjects()) { LogReaction(state, "skipped (menu open)"); return; }
         // not right after another bubble (the line about being dragged may give way to where she was put down)
         bool replacesDrag = state != "Drag" && isBubbleActive && bubbleIsDrag;
         if (!replacesDrag && Time.unscaledTime - lastShownAt < reactionSpacing) { LogReaction(state, "skipped (just had a bubble)"); return; }
@@ -674,6 +675,8 @@ public class AvatarRandomMessages : MonoBehaviour
 
     bool IsBlockedByObjects()
     {
+        // no bubble over an open menu, the radial menu or the chat
+        if (MenuActions.IsAnyMenuOpen()) return true;
         if (blockObjects == null || blockObjects.Count == 0) return false;
         foreach (var go in blockObjects) if (go != null && go.activeInHierarchy) return true;
         return false;
