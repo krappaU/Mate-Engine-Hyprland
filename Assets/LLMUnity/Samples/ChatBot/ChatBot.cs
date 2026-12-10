@@ -66,6 +66,7 @@ namespace LLMUnitySamples
         private bool layoutDirty;
 
         private InputBubble inputBubble;
+        private Task chatTask;
         private List<Bubble> chatBubbles = new List<Bubble>();
         private bool blockInput = true;
         private BubbleUI playerUI, aiUI;
@@ -267,7 +268,7 @@ namespace LLMUnitySamples
                 streamAudioSource.Play();
             if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, true);
 
-            Task chatTask = llmCharacter.Chat(
+            chatTask = llmCharacter.Chat(
                 message,
                 (partial) => { aiBubble.SetText(partial); layoutDirty = true; },
                 () =>
@@ -316,7 +317,24 @@ namespace LLMUnitySamples
         public void CancelRequests()
         {
             llmCharacter.CancelRequests();
-            AllowInput();
+            if (inputBubble != null) AllowInput();
+        }
+
+        /// <summary>Whether a reply is still being generated.</summary>
+        public bool Busy => chatTask != null && !chatTask.IsCompleted;
+
+        /// <summary>
+        /// Removes the shown messages (the chat history itself is the LLMCharacter's: clear it there).
+        /// </summary>
+        public void ClearBubbles()
+        {
+            foreach (var bubble in chatBubbles) bubble.Destroy();
+            chatBubbles.Clear();
+            lastBubbleOutsideFOV = -1;
+            if (streamAudioSource != null && streamAudioSource.isPlaying) streamAudioSource.Stop();
+            if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
+            if (chatContainer != null) UpdateBubblePositions();
+            if (warmUpDone && inputBubble != null) AllowInput();
         }
 
         IEnumerator<string> BlockInteraction()

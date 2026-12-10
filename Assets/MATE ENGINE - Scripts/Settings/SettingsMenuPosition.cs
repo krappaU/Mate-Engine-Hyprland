@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -116,17 +117,17 @@ public class SettingsMenuPosition : MonoBehaviour
         {
             var menu = m.settingsMenu;
             if (!menu.gameObject.activeInHierarchy) continue;
-            // the bounds where the menu is, moved to where it goes (unshifted)
-            Bounds b = RectTransformUtility.CalculateRelativeRectTransformBounds(root, menu);
+            // what the menu shows where it is, moved to where it goes (unshifted)
+            if (!VisibleBounds(root, menu, out Rect b)) continue;
             float targetX = atRightEdge ? -m.originalX : m.originalX;
             var parent = menu.parent as RectTransform;
             Vector3 offset = new Vector3(targetX - menu.anchoredPosition.x, m.originalY - menu.anchoredPosition.y, 0f);
             if (parent != null && parent != root)
                 offset = root.InverseTransformVector(parent.TransformVector(offset));
-            xMin = Mathf.Min(xMin, b.min.x + offset.x);
-            xMax = Mathf.Max(xMax, b.max.x + offset.x);
-            yMin = Mathf.Min(yMin, b.min.y + offset.y);
-            yMax = Mathf.Max(yMax, b.max.y + offset.y);
+            xMin = Mathf.Min(xMin, b.xMin + offset.x);
+            xMax = Mathf.Max(xMax, b.xMax + offset.x);
+            yMin = Mathf.Min(yMin, b.yMin + offset.y);
+            yMax = Mathf.Max(yMax, b.yMax + offset.y);
         }
         if (float.IsInfinity(xMin))
             return Vector2.zero;
@@ -136,6 +137,52 @@ public class SettingsMenuPosition : MonoBehaviour
         if (anyParent != null && anyParent != root)
             shift = anyParent.InverseTransformVector(root.TransformVector(shift));
         return new Vector2(Mathf.Round(shift.x), Mathf.Round(shift.y));
+    }
+
+    static readonly List<Graphic> graphics = new();
+    static readonly Vector3[] corners = new Vector3[4];
+
+    /// <summary>
+    /// The bounds (root units) of what a menu draws: its graphics, clipped by the masks they are under. Not the
+    /// whole of its RectTransforms: a scroll view's content reaches far beyond its viewport and moves as it scrolls.
+    /// </summary>
+    static bool VisibleBounds(RectTransform root, RectTransform menu, out Rect bounds)
+    {
+        bounds = default;
+        bool any = false;
+        menu.GetComponentsInChildren(false, graphics);
+        foreach (var g in graphics)
+        {
+            if (!g.enabled || g.canvasRenderer.cull || g.color.a <= 0f) continue;
+            Rect r = RectIn(root, g.rectTransform);
+            for (Transform t = g.transform.parent; t != null && r.width > 0f && r.height > 0f; t = t.parent)
+            {
+                if ((t.TryGetComponent<RectMask2D>(out var rm) && rm.enabled) || (t.TryGetComponent<Mask>(out var mk) && mk.enabled))
+                {
+                    Rect c = RectIn(root, (RectTransform)t);
+                    r = Rect.MinMaxRect(Mathf.Max(r.xMin, c.xMin), Mathf.Max(r.yMin, c.yMin), Mathf.Min(r.xMax, c.xMax), Mathf.Min(r.yMax, c.yMax));
+                }
+                if (t == menu) break;
+            }
+            if (r.width <= 0f || r.height <= 0f) continue;
+            bounds = any ? Rect.MinMaxRect(Mathf.Min(bounds.xMin, r.xMin), Mathf.Min(bounds.yMin, r.yMin), Mathf.Max(bounds.xMax, r.xMax), Mathf.Max(bounds.yMax, r.yMax)) : r;
+            any = true;
+        }
+        graphics.Clear();
+        return any;
+    }
+
+    static Rect RectIn(RectTransform root, RectTransform rt)
+    {
+        rt.GetWorldCorners(corners);
+        Vector3 a = root.InverseTransformPoint(corners[0]), b = a;
+        for (int i = 1; i < 4; i++)
+        {
+            Vector3 p = root.InverseTransformPoint(corners[i]);
+            a = Vector3.Min(a, p);
+            b = Vector3.Max(b, p);
+        }
+        return Rect.MinMaxRect(a.x, a.y, b.x, b.y);
     }
 
     /// <summary>
