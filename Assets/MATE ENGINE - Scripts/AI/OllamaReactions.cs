@@ -188,7 +188,14 @@ public static class OllamaReactions
             string pose = DescribeSitPose(sit.SitClipName);
             string app = SafeWindowManager(w => w.GetClassName(sit.SnappedWindow));
             string title = SafeWindowManager(w => w.GetWindowTitle(sit.SnappedWindow));
-            yield return $"You are {pose} on top of {DescribeWindow(app, title)}.";
+            // the screen's bottom edge (Hyprland "screen sitting") and bars are not windows: no app, and their
+            // "title" is a monitor's name
+            if (app == "hyprland.imaginary")
+                yield return $"You are {pose} on the bottom edge of the user's screen.";
+            else if (SafeWindowManager(w => w.IsDock(sit.SnappedWindow) ? "dock" : null) != null)
+                yield return $"You are {pose} on top of the user's taskbar.";
+            else
+                yield return $"You are {pose} on top of {DescribeWindow(app, title)}.";
         }
         else
         {
