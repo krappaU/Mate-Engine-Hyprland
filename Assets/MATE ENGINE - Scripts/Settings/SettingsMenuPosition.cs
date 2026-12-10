@@ -146,7 +146,8 @@ public class SettingsMenuPosition : MonoBehaviour
     /// The bounds (root units) of what a menu draws: its graphics, clipped by the masks they are under. Not the
     /// whole of its RectTransforms: a scroll view's content reaches far beyond its viewport and moves as it scrolls.
     /// </summary>
-    static bool VisibleBounds(RectTransform root, RectTransform menu, out Rect bounds)
+    /// <summary>What <paramref name="menu"/> shows (graphics, clipped by masks), in <paramref name="root"/>'s units.</summary>
+    public static bool VisibleBounds(RectTransform root, RectTransform menu, out Rect bounds)
     {
         bounds = default;
         bool any = false;
@@ -210,6 +211,84 @@ public class SettingsMenuPosition : MonoBehaviour
         // window y grows downwards, canvas y upwards
         return Rect.MinMaxRect(area.xMin + (x1 - win.x) * sx, area.yMax - (y2 - win.y) * sy,
                                area.xMin + (x2 - win.x) * sx, area.yMax - (y1 - win.y) * sy);
+    }
+
+    static List<RectInt> sharedMonitors = new();
+    static float sharedMonitorsAt = -10f;
+    static readonly Dictionary<RectTransform, (float at, Vector2 shift)> shiftCache = new();
+
+    /// <summary>
+    /// The shift (in <paramref name="menu"/>'s parent units) that puts what <paramref name="menu"/> shows on the part
+    /// of the window that is on its monitor: for menus another script positions every frame (the chat panels follow
+    /// the head). Measured ten times a second.
+    /// </summary>
+    public static Vector2 ShiftOnScreen(RectTransform menu, bool fresh = false)
+    {
+        var wm = WindowManager.Instance;
+        var canvas = menu != null ? menu.GetComponentInParent<Canvas>()?.rootCanvas : null;
+        if (wm == null || canvas == null || !wm.GetWindowRect(wm.UnityWindow, out var win)) return Vector2.zero;
+        float now = Time.unscaledTime;
+        if (!fresh && shiftCache.TryGetValue(menu, out var cached) && now - cached.at < 0.1f) return cached.shift;
+        if (now - sharedMonitorsAt > 2f)
+        {
+            sharedMonitorsAt = now;
+            wm.QueryMonitors();
+            sharedMonitors = wm.GetAllMonitors().Values.ToList();
+        }
+        Vector2 shift = Vector2.zero;
+        var root = (RectTransform)canvas.transform;
+        if (sharedMonitors.Count > 0 && VisibleBounds(root, menu, out Rect b))
+        {
+            RectInt screen = sharedMonitors.OrderByDescending(m => Overlap(win, m)).First();
+            Rect area = VisibleArea(root.rect, win, screen);
+            const float margin = 8f;
+            float Fit(float min, float max, float lo, float hi, bool high) =>
+                max - min > hi - lo - 2f * margin ? (high ? hi - margin - max : 0f)
+                : min < lo + margin ? lo + margin - min : max > hi - margin ? hi - margin - max : 0f;
+            Vector3 s = new Vector3(Fit(b.xMin, b.xMax, area.xMin, area.xMax, false), Fit(b.yMin, b.yMax, area.yMin, area.yMax, true), 0f);
+            var parent = menu.parent as RectTransform;
+            if (parent != null && parent != root) s = parent.InverseTransformVector(root.TransformVector(s));
+            shift = new Vector2(Mathf.Round(s.x), Mathf.Round(s.y));
+        }
+        if (!fresh) shiftCache[menu] = (now, shift);
+        return shift;
+    }
+
+    /// <summary>The monitor with most of <paramref name="win"/> (false: none known).</summary>
+    public static bool MonitorOf(RectInt win, out RectInt monitor)
+    {
+        monitor = default;
+        var wm = WindowManager.Instance;
+        if (wm == null) return false;
+        float now = Time.unscaledTime;
+        if (now - sharedMonitorsAt > 2f)
+        {
+            sharedMonitorsAt = now;
+            wm.QueryMonitors();
+            sharedMonitors = wm.GetAllMonitors().Values.ToList();
+        }
+        if (sharedMonitors.Count == 0) return false;
+        monitor = sharedMonitors.OrderByDescending(m => Overlap(win, m)).First();
+        return true;
+    }
+
+    static int Overlap(RectInt a, RectInt b)
+    {
+        int w = Mathf.Min(a.x + a.width, b.x + b.width) - Mathf.Max(a.x, b.x);
+        int h = Mathf.Min(a.y + a.height, b.y + b.height) - Mathf.Max(a.y, b.y);
+        return w > 0 && h > 0 ? w * h : 0;
+    }
+
+    /// <summary>Keeps <paramref name="menu"/> on screen too (menus made at runtime, like a copy of a tracked one).</summary>
+    public static void Track(RectTransform menu)
+    {
+        if (menu == null) return;
+        foreach (var p in FindObjectsByType<SettingsMenuPosition>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (p.menus.Any(m => m.settingsMenu == menu)) continue;
+            p.menus.Add(new MenuEntry { settingsMenu = menu, originalX = menu.anchoredPosition.x, originalY = menu.anchoredPosition.y, lastApplied = menu.anchoredPosition });
+            return;
+        }
     }
 
     void RefreshMonitors()

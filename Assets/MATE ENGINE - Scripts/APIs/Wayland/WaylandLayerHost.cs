@@ -192,6 +192,9 @@ namespace APIs.Wayland
             get { lock (_lock) return _position; }
         }
 
+        /// <summary>The layer surface exists (it is made with the first frame).</summary>
+        public bool SurfaceCreated => _surfaceCreated;
+
         /// <summary>Size of the surface: the size of Unity's back buffer.</summary>
         public Vector2Int Size
         {
@@ -230,6 +233,20 @@ namespace APIs.Wayland
             if (OnMainThread)
                 ApplyPending();
         }
+
+        /// <summary>
+        /// Moves the surface by <paramref name="move"/> when Unity's window gets to <paramref name="size"/> (it is being
+        /// resized): the first frame of the new size shows there, in the same commit, so a window growing upwards
+        /// doesn't show its old frame moved up first. The move adds to wherever the surface is then; if the resize
+        /// doesn't come within a few seconds (or another size does), it is dropped.
+        /// </summary>
+        public void MoveOnResize(Vector2Int size, Vector2Int move)
+        {
+            lock (_lock)
+                _resizeMove = (size, move, Time.realtimeSinceStartup);
+        }
+
+        (Vector2Int size, Vector2Int move, float at)? _resizeMove;
 
         /// <summary>Places the surface centered on a monitor unless something already chose a position.</summary>
         public void SetInitialMonitor(RectInt monitor)
@@ -514,10 +531,27 @@ namespace APIs.Wayland
             _readbacksInFlight--;
             if (!_active || request.hasError)
                 return;
+            Vector2Int? moved = null;
             lock (_lock)
+            {
+                if (_resizeMove is { } rm && new Vector2Int(w, h) != _size)
+                {
+                    // the resize MoveOnResize waits for: the surface moves with this frame (another size drops it)
+                    _resizeMove = null;
+                    if (rm.size == new Vector2Int(w, h) && _surfaceCreated)
+                    {
+                        _position += rm.move;
+                        moved = _position;
+                    }
+                }
+                else if (_resizeMove is { } old && Time.realtimeSinceStartup - old.at > 3f)
+                    _resizeMove = null;
                 _size = new Vector2Int(w, h);
+            }
             if (!_surfaceCreated && !CreateSurface(w, h))
                 return;
+            if (moved is { } p)
+                MEWayland.mew_surface_set_position_on_resize(p.x, p.y, w, h);
             var data = request.GetData<byte>();
             MEWayland.mew_surface_submit_rect(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(data), region.x, region.y,
                 region.width, region.height, region.width * 4, w, h, _flip ? 1 : 0);

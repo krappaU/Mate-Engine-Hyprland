@@ -17,6 +17,14 @@ public sealed class ReactionBubblePlacer
     readonly RectTransform anchor;
     readonly Canvas canvas;
     Spot? spot;
+    // smoothing (her outline moves with every animation frame; a flipping spot or a jittering bubble flickers)
+    Rect heldBody;
+    bool hasHeldBody;
+    Vector2 shownCorner;
+    bool hasShownCorner;
+    float spotFailingSince = -1f;
+    RectTransform placedBubble;
+    CanvasGroup hiddenUntilSized;
     float nextMonitorQuery;
     List<RectInt> monitors = new();
     Animator renderersOf;
@@ -41,7 +49,13 @@ public sealed class ReactionBubblePlacer
     }
 
     /// <summary>Forget the spot (a new bubble picks again).</summary>
-    public void Reset() => spot = null;
+    public void Reset()
+    {
+        spot = null;
+        hasHeldBody = hasShownCorner = false;
+        spotFailingSince = -1f;
+        placedBubble = null;
+    }
 
     /// <summary>
     /// Moves <paramref name="bubble"/> (its rect, a child of the anchor) beside <paramref name="avatar"/>, to the first
@@ -59,17 +73,37 @@ public sealed class ReactionBubblePlacer
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(root, headScreen, eventCam, out var headPos)) return;
 
         // in the root canvas: her bounds, the bubble's size (with its background) and the visible area
-        Rect body = BodyRect(cam, avatar, root, eventCam, headScreen, headRadius);
+        Rect body = HoldBody(BodyRect(cam, avatar, root, eventCam, headScreen, headRadius));
         GetVisual(bubble, root, out Vector2 size, out Vector2 padMin, out Vector2 padMax);
         Rect area = VisibleArea(root);
+
+        // a new bubble has no size until its layout ran: hidden until then, so it doesn't show at a wrong spot first
+        if (bubble != placedBubble)
+        {
+            placedBubble = bubble;
+            hiddenUntilSized = bubble.GetComponent<CanvasGroup>() ?? bubble.gameObject.AddComponent<CanvasGroup>();
+        }
+        bool sized = size.x > 1f && size.y > 1f && bubble.rect.height > 1f;
+        if (hiddenUntilSized != null)
+        {
+            hiddenUntilSized.alpha = sized ? 1f : 0f;
+            if (sized) hiddenUntilSized = null;
+        }
+        if (!sized) spot = null;
 
         // the side with more room first, beside her before above her
         bool rightFirst = area.xMax - body.xMax >= body.xMin - area.xMin;
         var order = rightFirst
             ? new[] { Spot.Right, Spot.Left, Spot.AboveRight, Spot.AboveLeft }
             : new[] { Spot.Left, Spot.Right, Spot.AboveLeft, Spot.AboveRight };
-        if (spot == null || !Fits(RectAt(spot.Value, body, headPos, size), area))
+        // the spot changes only when it has not fitted for a moment (not for a frame of hair sway)
+        bool failing = spot != null && !Fits(RectAt(spot.Value, body, headPos, size), area);
+        if (failing && spotFailingSince < 0f) spotFailingSince = Time.unscaledTime;
+        if (!failing) spotFailingSince = -1f;
+        if (spot == null || (failing && Time.unscaledTime - spotFailingSince > 0.3f))
         {
+            spotFailingSince = -1f;
+            hasShownCorner = false;
             Spot? pick = null;
             foreach (var s in order)
                 if (Fits(RectAt(s, body, headPos, size), area)) { pick = s; break; }
@@ -88,13 +122,33 @@ public sealed class ReactionBubblePlacer
         // hang it from the corner next to her, so that while the text grows it grows away from her (and upwards)
         bool fromLeft = spot == Spot.Right || spot == Spot.AboveRight;
         Vector2 corner = fromLeft ? new Vector2(r.xMin, r.yMin) : new Vector2(r.xMax, r.yMin);
-        anchor.position = root.TransformPoint(corner);
+        // glide there (a new spot: jump)
+        if (!hasShownCorner || !sized) shownCorner = corner;
+        else shownCorner = Vector2.Lerp(shownCorner, corner, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
+        hasShownCorner = sized;
+        anchor.position = root.TransformPoint(shownCorner);
         var pivot = new Vector2(fromLeft ? 0f : 1f, 0f);
         bubble.pivot = pivot;
         bubble.anchorMin = bubble.anchorMax = pivot;
         // (the bubble's rect is its text; the background reaches past it by the padding)
         Vector2 pad = (Vector2)bubble.InverseTransformVector(root.TransformVector(fromLeft ? -padMin : new Vector2(padMax.x, -padMin.y)));
         bubble.anchoredPosition = fromLeft ? new Vector2(Mathf.Abs(pad.x), Mathf.Abs(pad.y)) : new Vector2(-Mathf.Abs(pad.x), Mathf.Abs(pad.y));
+    }
+
+    /// <summary>Her outline, grown at once but shrunk slowly: animations (hair, arms) don't push the bubble around.</summary>
+    Rect HoldBody(Rect body)
+    {
+        if (!hasHeldBody)
+        {
+            heldBody = body;
+            hasHeldBody = true;
+            return body;
+        }
+        float shrink = 60f * Time.unscaledDeltaTime;
+        heldBody = Rect.MinMaxRect(
+            Mathf.Min(body.xMin, heldBody.xMin + shrink), Mathf.Min(body.yMin, heldBody.yMin + shrink),
+            Mathf.Max(body.xMax, heldBody.xMax - shrink), Mathf.Max(body.yMax, heldBody.yMax - shrink));
+        return heldBody;
     }
 
     static Rect RectAt(Spot s, Rect body, Vector2 head, Vector2 size)

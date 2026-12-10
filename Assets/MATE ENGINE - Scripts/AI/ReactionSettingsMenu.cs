@@ -62,6 +62,8 @@ public static class ReactionSettingsMenu
         title.GetComponent<TMP_Text>().text = "REACTIONS";
 
         SetUpButtons(page.transform.Find("Back"));
+        // kept on the monitor like the lighting page it is a copy of
+        SettingsMenuPosition.Track((RectTransform)page.transform);
         Build(container, ((RectTransform)title.transform).anchoredPosition, subtitleTemplate, toggleTemplate, sliderTemplate, tipStyle,
             out float lowest);
         UnityEngine.Object.DestroyImmediate(subtitleTemplate);
