@@ -12,6 +12,9 @@ public class SwingFollowEntry
     [HideInInspector] public bool hasBaseOffset;
     [HideInInspector] public Vector2 currentPosition;
     [HideInInspector] public float originalY;
+    // on the other side of the head (its own side runs off the screen's edge)
+    [HideInInspector] public bool mirrored;
+    [HideInInspector] public float nextSideCheck;
 
     public bool blockYMovement = false;
 
@@ -85,7 +88,19 @@ public class SwingController : MonoBehaviour
                 entry.hasBaseOffset = true;
             }
 
-            Vector2 finalTarget = targetLocal + entry.baseOffset;
+            // at a screen edge, the side the panel is on may run off the screen: then it goes to the other side of the
+            // head (checked a few times a second, with the panel at its usual side's spot)
+            if (rect.gameObject.activeInHierarchy && Time.unscaledTime >= entry.nextSideCheck)
+            {
+                entry.nextSideCheck = Time.unscaledTime + 0.2f;
+                Vector2 keep = rect.anchoredPosition;
+                rect.anchoredPosition = new Vector2(targetLocal.x + entry.baseOffset.x, keep.y);
+                float need = Mathf.Abs(SettingsMenuPosition.ShiftOnScreen(rect, true).x);
+                rect.anchoredPosition = keep;
+                if (!entry.mirrored && need > rect.rect.width * 0.25f) entry.mirrored = true;
+                else if (entry.mirrored && need < 1f) entry.mirrored = false;
+            }
+            Vector2 finalTarget = targetLocal + (entry.mirrored ? new Vector2(-entry.baseOffset.x, entry.baseOffset.y) : entry.baseOffset);
 
             if (entry.blockYMovement || entry.yThreshold >= 100f)
             {
@@ -100,6 +115,9 @@ public class SwingController : MonoBehaviour
 
             entry.currentPosition = Vector2.Lerp(entry.currentPosition, finalTarget, 1f - entry.smoothness);
             rect.anchoredPosition = entry.currentPosition;
+            // on the screen (at an edge, following the head would take it off): the follow itself stays unclamped
+            if (rect.gameObject.activeInHierarchy)
+                rect.anchoredPosition += SettingsMenuPosition.ShiftOnScreen(rect);
         }
     }
 
