@@ -200,7 +200,7 @@ public class SettingsMenuPosition : MonoBehaviour
     }
 
     /// <summary>The canvas area (canvas y up) showing the part of the window that is on its monitor.</summary>
-    static Rect VisibleArea(Rect area, RectInt win, RectInt screen)
+    public static Rect VisibleArea(Rect area, RectInt win, RectInt screen)
     {
         if (win.width <= 0 || win.height <= 0) return area;
         int x1 = Mathf.Max(win.x, screen.x), x2 = Mathf.Min(win.x + win.width, screen.x + screen.width);

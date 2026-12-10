@@ -613,6 +613,15 @@ namespace APIs.Wayland
                 {
                     bool multiLine = tmp ? tmp.lineType == TMP_InputField.LineType.MultiLineNewline
                                          : legacy.lineType == InputField.LineType.MultiLineNewline;
+                    bool submitsOnEnter = tmp ? tmp.lineType == TMP_InputField.LineType.MultiLineSubmit
+                                              : legacy.lineType == InputField.LineType.MultiLineSubmit;
+                    if (submitsOnEnter && (modifiers & EventModifiers.Shift) != 0)
+                    {
+                        // Shift+Enter in a field that submits on Enter (the chat): a new line. As a character, not
+                        // the Return key, which these fields take as "submit".
+                        Send(tmp, legacy, new Event { type = EventType.KeyDown, character = '\n' });
+                        continue;
+                    }
                     if (!multiLine)
                     {
                         if (tmp)

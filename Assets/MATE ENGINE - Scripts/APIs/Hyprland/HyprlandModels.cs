@@ -62,6 +62,8 @@ namespace APIs.Hyprland
         public int monitor;
         public int fullscreen;
         public string title;
+        // window tags; ones set by window rules end with "*"
+        public string[] tags;
         public bool hidden;
         public bool pinned;
         public bool xwayland;

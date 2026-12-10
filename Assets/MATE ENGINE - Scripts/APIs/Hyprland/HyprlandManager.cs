@@ -140,6 +140,10 @@ namespace APIs.Hyprland
         {
             if (_Disposed)
                 return;
+            // focus and title changes: the user is at the computer (typing, without moving the pointer)
+            if (hyprlandEventArgs.EventName == HyprlandEventNames.ActiveWindowV2 ||
+                hyprlandEventArgs.EventName == HyprlandEventNames.WindowTitleV2)
+                AvatarReactionEvents.Activity();
             try
             {
                 switch (hyprlandEventArgs.EventName)
@@ -747,6 +751,24 @@ namespace APIs.Hyprland
         volatile bool _DecorationsKnown;
         int _BorderSize;
         int _BarHeight;
+
+        /// <summary>
+        /// Settings > Window Feature: windows tagged <see cref="NoBarTag"/> have no hyprbars title bar (a rule turned it
+        /// off for them, which hyprctl can't tell). Set from the main thread, read by the polling loop.
+        /// </summary>
+        public static volatile bool NoBarTagEnabled;
+        public const string NoBarTag = "nobar";
+
+        static bool HasTag(HyprlandClient window, string tag)
+        {
+            if (window.tags == null) return false;
+            foreach (var t in window.tags)
+                if (t != null && string.Equals(t.TrimEnd('*'), tag, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>The hyprbars title bar height of <paramref name="window"/>.</summary>
+        int BarHeightOf(HyprlandClient window) => NoBarTagEnabled && HasTag(window, NoBarTag) ? 0 : _BarHeight;
         int _GapsOutTop;
         int _GapsIn;
 
@@ -771,7 +793,8 @@ namespace APIs.Hyprland
             if (window.at == null || window.size == null || window.fullscreen != 0 || window.pid == _OwnPid)
                 return 0;
             // floating windows: border plus a title bar if hyprbars is loaded
-            var guess = _BorderSize + _BarHeight;
+            var bar = BarHeightOf(window);
+            var guess = _BorderSize + bar;
             if (window.floating)
                 return guess;
             // tiled windows: their tile starts gaps_out below the monitor's bars, or gaps_in below the tile above; what
@@ -799,7 +822,7 @@ namespace APIs.Hyprland
             }
             var decoration = top - edge;
             // no edge found, or one far off (e.g. special workspaces are scaled down): guess
-            return edge != int.MinValue && decoration <= _BorderSize + _BarHeight + 40 ? decoration : guess;
+            return edge != int.MinValue && decoration <= _BorderSize + bar + 40 ? decoration : guess;
         }
 
         async Task UpdateFocusableAsync()
@@ -1134,6 +1157,8 @@ namespace APIs.Hyprland
             // if the window is on a layer its a surface
             return _Layers.ContainsKey(window);
         }
+
+        public string GetWindowTitle(IntPtr window) => FindClientByWindowId(window)?.title ?? string.Empty;
 
         public string GetClassName(IntPtr window)
         {

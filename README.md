@@ -54,6 +54,28 @@ Everywhere:
   Removing a Workshop item in the app hides it (unsubscribe in Steam to delete it; picking its file in the import
   dialog brings it back). The library and the mod list rescan when opened, and have a Refresh button. Importing
   files by hand works as before.
+- **AI chat**: the engine (LLMUnity, Ollama or ask) is a setting (Settings > AI > Chat engine) instead of a question
+  every time. Buttons and commands under the input: Stop (or Esc), Retry, Undo, Clear, and `/help`, `/model`,
+  `/engine`; Shift+Enter makes a new line. The Ollama chat says when Ollama can't be reached or a model is
+  missing, turns "thinking" off for models that think, and honors `OLLAMA_HOST`.
+- **Reactions written by Ollama** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
+  from an Ollama model (Settings > AI > Reaction model; a small one is fast enough), in the character of the chat's
+  system prompt:
+  - when dragged (once per drag), dancing, napping, fed, or put down on a window (with the pose and the window's app
+    and title); poses taken while still held wait until she is let go;
+  - for cursor gestures in any pose, once the cursor has stayed on her for a moment: head pats, the cursor resting
+    in front of her face, tickling her feet, holding hands, and pokes (a quick click on her head or body);
+  - an idle line now and then (50% every 30 s, in any pose), with the time of day, pose and window;
+  - a welcome back after 5 minutes without input (no idle lines meanwhile).
+
+  Requests are rate-limited (one at a time, 3 s apart, cooldowns per kind); the preset line is shown when Ollama is
+  busy, slow or off. The bubble shows beside her face, on the side and above or below where it fits on the monitor;
+  a bubble replaced by a new one drifts away and fades. The timings and chances are in Settings > AI > Reaction
+  settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
+  prompt for that many lines. A radial menu item pauses and resumes the reactions.
+- **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the
+  running session); the buttons linking to the upstream Linux port's issues and discussions and a button that did
+  nothing are gone; the icon buttons have tooltips.
 - **Voice packs** are switched one at a time: turning one on in the mod list turns the others off (they replace
   the same sounds).
 - Fixes: Big Screen mode on a second monitor, the settings menu's side panels at the screen edge, dragging along

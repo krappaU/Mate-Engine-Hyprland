@@ -75,9 +75,19 @@ public class MarkdownTextAutoConverter : MonoBehaviour
         }
     }
 
+    private readonly HashSet<Text> inputTexts = new();
+
     public void ConvertAllNow()
     {
         var texts = GetComponentsInChildren<Text>(true);
+
+        // leave text fields alone: their text is what is typed (rich text there moves the caret off the characters)
+        inputTexts.Clear();
+        foreach (var field in GetComponentsInChildren<InputField>(true))
+        {
+            if (field.textComponent != null) inputTexts.Add(field.textComponent);
+            if (field.placeholder is Text placeholder) inputTexts.Add(placeholder);
+        }
 
         if (rawText.Count > 0 || baseTextColor.Count > 0)
         {
@@ -92,7 +102,7 @@ public class MarkdownTextAutoConverter : MonoBehaviour
         for (int i = 0; i < texts.Length; i++)
         {
             var t = texts[i];
-            if (t == null) continue;
+            if (t == null || inputTexts.Contains(t)) continue;
             t.supportRichText = true;
 
             if (!baseTextColor.ContainsKey(t)) baseTextColor[t] = t.color;
@@ -139,6 +149,18 @@ public class MarkdownTextAutoConverter : MonoBehaviour
         rawText[target] = raw;
 
         // 直接解析并赋值，绕过 ConvertAllNow 的防覆盖冲突
+        target.text = ParseMarkdown(raw);
+        target.color = HueShiftColor(baseTextColor[target]);
+    }
+
+    /// <summary>Replaces the (markdown) text of <paramref name="target"/>.</summary>
+    public void SetText(Text target, string raw)
+    {
+        if (target == null) return;
+        if (!baseTextColor.ContainsKey(target))
+            baseTextColor[target] = target.color;
+        raw ??= "";
+        rawText[target] = raw;
         target.text = ParseMarkdown(raw);
         target.color = HueShiftColor(baseTextColor[target]);
     }

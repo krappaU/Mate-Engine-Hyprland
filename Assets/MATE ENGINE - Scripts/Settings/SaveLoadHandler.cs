@@ -194,10 +194,36 @@ public class SaveLoadHandler : MonoBehaviour
         public bool verboseDiscordRPCLog = false;
         public WindowType windowType = WindowType.Normal;
         public string ollamaModel = string.Empty;
+        // chat engine when the chat opens: "ask", "llmunity" or "ollama" (ChatEngineSelector)
+        public string chatEngine = "ask";
+        // reactions (AvatarRandomMessages): written by an Ollama model instead of the preset lines
+        public bool llmReactions = false;
+        // Ollama model for the reactions; empty: the chat's model
+        public string reactionModel = string.Empty;
+        // reaction tuning (Settings > AI > Reaction settings)
+        public bool reactionIdleLines = true;
+        public float reactionIdleInterval = 30f;
+        public int reactionIdleChance = 50;
+        public bool reactionWelcomeBack = true;
+        public float reactionAwayMinutes = 5f;
+        public int reactionPoseChance = 60;
+        public float reactionPoseCooldown = 20f;
+        public float reactionSpacing = 8f;
+        public bool reactionTouch = true;
+        public float reactionTouchDwell = 1.5f;
+        public float reactionTouchCooldown = 45f;
+        public float reactionBubbleSeconds = 10f;
+        public float reactionOllamaInterval = 3f;
+        public float reactionOllamaTimeout = 15f;
+        // her last lines sent with each request (so she doesn't repeat herself); also how many lines the time is left
+        // out of the prompt after she mentioned it
+        public int reactionRecentLines = 6;
         public bool useKWinApi = false;
         public bool allowHyprlandMonitorSitting = false;
         // native Wayland on Hyprland: show the avatar on every workspace instead of the one it was dropped on
         public bool hyprlandShowOnAllWorkspaces = false;
+        // Hyprland: windows tagged "nobar" have no hyprbars title bar (for sitting on them)
+        public bool hyprlandNoBarTag = false;
         public bool overrideRedirect = false;
 
         //ALARM

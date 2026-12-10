@@ -57,11 +57,16 @@ public class DeleteAIHistory : MonoBehaviour
 
         if (character != null) character.ClearChat();
         if (bot != null) bot.ClearBubbles();
-        DeleteFiles();
+        // the Ollama chat keeps its own copy of the history (in the same file)
+        var ollamaChat = FindFirstObjectByType<ChatOllama>(FindObjectsInactive.Include);
+        if (ollamaChat != null) ollamaChat.ClearDialogue();
+        else ollama.Ollama.InitChat();
+        DeleteFiles(fileName);
         clearing = false;
     }
 
-    void DeleteFiles()
+    /// <summary>Deletes the saved chat history (shared by the LLMUnity and Ollama chats).</summary>
+    public static void DeleteFiles(string fileName = "ZomeAI")
     {
         string jsonPath = Path.Combine(Application.persistentDataPath, fileName + ".json");
         string cachePath = Path.Combine(Application.persistentDataPath, fileName + ".cache");

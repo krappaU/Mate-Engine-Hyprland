@@ -7,13 +7,15 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Collections.Concurrent;
+using System.Threading;
+using System.Threading.Tasks;
 using LLMUnitySamples;
 
-public class ChatOllama : MonoBehaviour
+public class ChatOllama : MonoBehaviour, IChatBackend
 {
     [Header("Containers")]
-    public Transform chatContainer;         
-    public Transform inputContainer;        
+    public Transform chatContainer;
+    public Transform inputContainer;
 
     [Header("Colors & Font")]
     public Color playerColor = new Color32(81, 164, 81, 255);
@@ -26,7 +28,7 @@ public class ChatOllama : MonoBehaviour
     public int bubbleWidth = 600;
     public float textPadding = 10f;
     public float bubbleSpacing = 10f;
-    public float bottomPadding = 10f;       
+    public float bottomPadding = 10f;
     public Sprite sprite;
     public Sprite roundedSprite16;
     public Sprite roundedSprite32;
@@ -39,20 +41,20 @@ public class ChatOllama : MonoBehaviour
     public AudioSource streamAudioSource;
 
     [Header("Bubble Materials")]
-    public Material playerMaterial;         
-    public Material aiMaterial;             
+    public Material playerMaterial;
+    public Material aiMaterial;
     [Header("Text Materials")]
-    public Material playerTextMaterial;      
-    public Material aiTextMaterial;        
+    public Material playerTextMaterial;
+    public Material aiTextMaterial;
     [Header("Scroll")]
-    public ScrollRect scrollRect;           
-    public bool autoScrollOnNewMessage = true;     
-    public bool respectUserScroll = true;            
+    public ScrollRect scrollRect;
+    public bool autoScrollOnNewMessage = true;
+    public bool respectUserScroll = true;
 
     [Header("History")]
-    [Min(0)] public int maxMessages = 100;           
-    public bool trimOnlyWhenAtBottom = true;       
-    public bool enableOffscreenTrim = false;        
+    [Min(0)] public int maxMessages = 100;
+    public bool trimOnlyWhenAtBottom = true;
+    public bool enableOffscreenTrim = false;
 
     [Header("Font Colors (per side)")]
     public Color playerFontColor = Color.white;
@@ -60,16 +62,19 @@ public class ChatOllama : MonoBehaviour
 
     [Header("Rounded Sprite Radius")]
     [Range(0, 64)]
-    public int cornerRadius = 16; 
-    
+    public int cornerRadius = 16;
+
     private bool layoutDirty;
 
     private InputBubble inputBubble;
+    private ChatToolbar toolbar;
     private List<Bubble> chatBubbles = new List<Bubble>();
     private bool blockInput = true;
     private BubbleUI playerUI, aiUI;
     private bool warmUpDone = false;
     private int lastBubbleOutsideFOV = -1;
+    // the scene's chat list positions the bubbles with a layout group: then they are left to it
+    private bool containerHasLayout;
 
     private Animator avatarAnimator;
     private Animator lastAvatarAnimator;
@@ -78,14 +83,26 @@ public class ChatOllama : MonoBehaviour
     private Text aiBubbleText;
     private MarkdownTextAutoConverter markdowner;
 
-    private ConcurrentQueue<string> tokenQueue = new ConcurrentQueue<string>();
-    
-    private volatile bool requestFinished = false;
+    // the reply being generated
+    private readonly ConcurrentQueue<string> tokenQueue = new ConcurrentQueue<string>();
+    private volatile bool thinking;
+    private bool gotText;
+    private bool busy;
+    private int requestId;
+    private CancellationTokenSource cts;
+    // a prompt whose reply failed (not in the history): Retry sends it again
+    private string failedPrompt;
+
+    private string Model => SaveLoadHandler.Instance != null ? SaveLoadHandler.Instance.data.ollamaModel : "";
+
+    public string EngineName => "Ollama";
+    public bool Busy => busy;
 
     void Start()
     {
         avatarAnimator = GetComponent<Animator>();
         markdowner = FindFirstObjectByType<MarkdownTextAutoConverter>();
+        containerHasLayout = chatContainer != null && chatContainer.GetComponent<LayoutGroup>() != null;
 
         if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         if (cornerRadius <= 16) sprite = roundedSprite16;
@@ -128,18 +145,54 @@ public class ChatOllama : MonoBehaviour
         inputBubble.AddSubmitListener(onInputFieldSubmit);
         inputBubble.AddValueChangedListener(onValueChanged);
         inputBubble.setInteractable(false);
+        toolbar = ChatToolbar.Create(this, (RectTransform)inputParent, inputBubble.GetOuterRectTransform(), font,
+            Mathf.Max(12, fontSize - 4), sprite, new Color(0.12f, 0.12f, 0.12f, 0.92f), Color.white);
 
-        ShowLoadedMessages();
-        FindAvatarSmart();
-        Ollama.Launch();
-        WarmUpCallback();
         Ollama.AIName = "assistant";
         Ollama.playerName = "user";
+        Ollama.LoadChatHistory(null, maxMessages > 0 ? maxMessages : 100);
+        RebuildBubbles();
+        FindAvatarSmart();
+        WarmUpCallback();
+        _ = CheckServer();
+    }
+
+    /// <summary>Tells the user when Ollama can't be reached or the model is missing, and picks a model if none is set.</summary>
+    async Task CheckServer()
+    {
+        string version = await Ollama.Version();
+        if (this == null) return;
+        if (version == null)
+        {
+            ShowNotice((Ollama.LastError ?? "Can't reach Ollama.") + "\nStart it, then just send your message.");
+            return;
+        }
+        var models = await Ollama.List();
+        if (this == null || models == null) return;
+        if (models.Length == 0)
+        {
+            ShowNotice("Ollama has no models yet: run `ollama pull <model>` (e.g. ollama pull llama3.2), then pick it with /model.");
+            return;
+        }
+        string model = Model;
+        if (string.IsNullOrEmpty(model) || !models.Any(m => m.name == model))
+        {
+            string picked = models[0].name;
+            if (SaveLoadHandler.Instance != null)
+            {
+                SaveLoadHandler.Instance.data.ollamaModel = picked;
+                SaveLoadHandler.Instance.SaveToDisk();
+            }
+            ShowNotice(string.IsNullOrEmpty(model)
+                ? $"Using the model {picked}. Change it in the settings or with /model."
+                : $"The model {model} is not installed; using {picked}. Change it with /model.");
+        }
     }
 
     void OnEnable()
     {
         layoutDirty = true;
+        SetUiVisible(true);
     }
 
     void FindAvatarSmart()
@@ -186,9 +239,27 @@ public class ChatOllama : MonoBehaviour
         if (streamAudioSource != null && streamAudioSource.isPlaying)
         {
             streamAudioSource.Stop();
-            streamAudioSource.volume = 1f; 
+            streamAudioSource.volume = 1f;
         }
         if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
+        SetUiVisible(false);
+    }
+
+    void OnDestroy()
+    {
+        cts?.Cancel();
+    }
+
+    /// <summary>
+    /// The input field, toolbar and bubbles are on the chat panel, which the LLMUnity chat shares: hide them while this
+    /// chat is off.
+    /// </summary>
+    void SetUiVisible(bool visible)
+    {
+        if (inputBubble != null && inputBubble.bubbleObject != null) inputBubble.bubbleObject.SetActive(visible);
+        if (toolbar != null) toolbar.gameObject.SetActive(visible);
+        foreach (var b in chatBubbles)
+            if (b.bubbleObject != null) b.bubbleObject.SetActive(visible);
     }
 
     Bubble AddBubble(string message, bool isPlayerMessage)
@@ -218,6 +289,7 @@ public class ChatOllama : MonoBehaviour
         }
 
         TrimHistoryIfNeeded();
+        layoutDirty = true;
 
         return bubble;
     }
@@ -243,55 +315,254 @@ public class ChatOllama : MonoBehaviour
 
     bool IsAtBottom(float tolerance = 0.01f)
     {
-        if (scrollRect == null) return true; 
+        if (scrollRect == null) return true;
         return scrollRect.verticalNormalizedPosition <= tolerance;
     }
 
-    void ShowLoadedMessages()
+    /// <summary>Shows the dialogue in <see cref="Ollama.ChatHistory"/>.</summary>
+    void RebuildBubbles()
     {
-        int start = 0;
-        int total = Ollama.LoadChatHistory();
-        if (maxMessages > 0)
-            start = Mathf.Max(0, total - maxMessages);
-
-        for (int i = start; i < total; i++)
-        {
-            AddBubble(Ollama.ChatHistory[i].content, i % 2 == 0);
-        }
+        ClearBubbles();
+        var history = Ollama.ChatHistory;
+        if (history == null) return;
+        var messages = history.Where(m => m.role != "system").ToList();
+        int start = maxMessages > 0 ? Mathf.Max(0, messages.Count - maxMessages) : 0;
+        for (int i = start; i < messages.Count; i++)
+            AddBubble(messages[i].content, messages[i].role == Ollama.playerName);
         StartCoroutine(ScrollToBottomNextFrame());
+    }
+
+    void ClearBubbles()
+    {
+        foreach (var bubble in chatBubbles) bubble.Destroy();
+        chatBubbles.Clear();
+        lastBubbleOutsideFOV = -1;
+        aiBubbleText = null;
+        layoutDirty = true;
+    }
+
+    public void ShowNotice(string text)
+    {
+        if (chatContainer == null) return;
+        var bubble = AddBubble(text, false);
+        var t = bubble.bubbleObject.GetComponent<Text>();
+        if (t != null) t.fontStyle = FontStyle.Italic;
+        var image = bubble.GetRectTransform().GetComponentInChildren<Image>(true);
+        if (image != null) image.color = new Color(image.color.r, image.color.g, image.color.b, image.color.a * 0.6f);
     }
 
     void onInputFieldSubmit(string newText)
     {
         inputBubble.ActivateInputField();
-        if (blockInput || newText.Trim() == "" || MEInput.GetKey(KeyCode.LeftShift) || MEInput.GetKey(KeyCode.RightShift))
+        if (blockInput)
         {
             StartCoroutine(BlockInteraction());
             return;
         }
-        blockInput = true;
+        if (MEInput.GetKey(KeyCode.LeftShift) || MEInput.GetKey(KeyCode.RightShift))
+        {
+            // Shift+Enter: a new line (the field submits on Enter)
+            inputBubble.SetText(inputBubble.GetText() + "\n");
+            StartCoroutine(BlockInteraction());
+            return;
+        }
 
         string message = inputBubble.GetText().Replace("\v", "\n");
+        if (message.Trim() == "")
+        {
+            StartCoroutine(BlockInteraction());
+            return;
+        }
+        inputBubble.SetText("");
+        if (ChatCommands.TryHandle(message, this))
+        {
+            StartCoroutine(BlockInteraction());
+            return;
+        }
+        Send(ChatCommands.Unescape(message).Trim());
+    }
 
+    void Send(string message)
+    {
+        failedPrompt = null;
+        blockInput = true;
+        busy = true;
         AddBubble(message, true);
         Bubble aiBubble = AddBubble("...", false);
-        aiBubbleText = aiBubble.bubbleObject.gameObject.GetComponent<Text>();
-        
-        while (tokenQueue.TryDequeue(out _)) {}
-        requestFinished = false;
-        
-        Ollama.OnStreamFinished += () =>
+        aiBubbleText = aiBubble.bubbleObject.GetComponent<Text>();
+
+        while (tokenQueue.TryDequeue(out _)) { }
+        thinking = false;
+        gotText = false;
+
+        string systemPrompt = ReadSystemPrompt();
+        if (string.IsNullOrWhiteSpace(systemPrompt)) Ollama.RemoveSystemPrompt();
+        else Ollama.SetSystemPrompt(systemPrompt);
+
+        cts?.Dispose();
+        cts = new CancellationTokenSource();
+        int id = ++requestId;
+        var task = Ollama.ChatStreamAsync(Model, message, token => tokenQueue.Enqueue(token), _ => thinking = true, cts.Token);
+        _ = FinishReply(task, id, message, aiBubbleText);
+    }
+
+    static string ReadSystemPrompt()
+    {
+        try
         {
-            requestFinished = true;
-        };
-        
-        Ollama.SetSystemPrompt(File.ReadAllText(Path.Combine(Application.persistentDataPath, "ZomeAI_prompt.txt")));
-        
-        _ = Ollama.ChatStream((token) => { 
-            tokenQueue.Enqueue(token);
-        }, SaveLoadHandler.Instance.data.ollamaModel, message);
-        
-        inputBubble.SetText("");
+            string path = Path.Combine(Application.persistentDataPath, "ZomeAI_prompt.txt");
+            return File.Exists(path) ? File.ReadAllText(path) : "";
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[ChatOllama] cannot read the system prompt: {e.Message}");
+            return "";
+        }
+    }
+
+    /// <summary>Runs on the main thread once the reply is complete, failed or was stopped.</summary>
+    async Task FinishReply(Task<Ollama.ChatResult> task, int id, string prompt, Text bubbleText)
+    {
+        Ollama.ChatResult result;
+        try { result = await task; }
+        catch (Exception e) { result = new Ollama.ChatResult { error = e.Message }; }
+        if (this == null || id != requestId) return; // destroyed, or the chat was cleared meanwhile
+
+        FlushTokens();
+        busy = false;
+        thinking = false;
+        if (!string.IsNullOrEmpty(result.text))
+        {
+            Ollama.AddExchange(prompt, result.text);
+            Ollama.SaveChatHistory();
+            if (result.cancelled) ShowNotice("Stopped.");
+            else if (result.error != null) ShowNotice(result.error);
+        }
+        else
+        {
+            failedPrompt = prompt;
+            string note = result.cancelled ? "Stopped." : result.error ?? "No reply.";
+            if (!result.cancelled) note += "\nRetry sends it again.";
+            if (bubbleText != null) SetBubbleText(bubbleText, note, true);
+        }
+
+        if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
+        if (streamAudioSource != null && streamAudioSource.isPlaying)
+            StartCoroutine(FadeOutStreamAudio());
+        AllowInput();
+        layoutDirty = true;
+    }
+
+    void SetBubbleText(Text text, string value, bool notice)
+    {
+        if (markdowner != null) markdowner.SetText(text, value);
+        else text.text = value;
+        if (notice) text.fontStyle = FontStyle.Italic;
+        layoutDirty = true;
+    }
+
+    void FlushTokens()
+    {
+        if (aiBubbleText == null) { while (tokenQueue.TryDequeue(out _)) { } return; }
+        while (tokenQueue.TryDequeue(out string token))
+        {
+            if (!gotText)
+            {
+                gotText = true;
+                SetBubbleText(aiBubbleText, "", false);
+            }
+            if (markdowner != null) markdowner.AppendText(aiBubbleText, token);
+            else aiBubbleText.text += token;
+            layoutDirty = true;
+
+            if (streamAudioSource != null && !streamAudioSource.isPlaying)
+                streamAudioSource.Play();
+            if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, true);
+        }
+    }
+
+    public void StopReply()
+    {
+        cts?.Cancel();
+    }
+
+    public bool RetryLast()
+    {
+        if (busy) return false;
+        string prompt = failedPrompt;
+        if (prompt == null)
+        {
+            prompt = Ollama.RemoveLastExchange();
+            if (prompt == null) return false;
+            Ollama.SaveChatHistory();
+        }
+        RebuildBubbles();
+        Send(prompt);
+        return true;
+    }
+
+    public bool UndoLast()
+    {
+        if (busy) return false;
+        string prompt = failedPrompt;
+        failedPrompt = null;
+        if (prompt == null)
+        {
+            prompt = Ollama.RemoveLastExchange();
+            if (prompt == null) return false;
+            Ollama.SaveChatHistory();
+        }
+        RebuildBubbles();
+        // back in the input, to edit it
+        inputBubble.SetText(prompt);
+        AllowInput();
+        return true;
+    }
+
+    public void ClearDialogue()
+    {
+        requestId++;
+        cts?.Cancel();
+        busy = false;
+        failedPrompt = null;
+        while (tokenQueue.TryDequeue(out _)) { }
+        Ollama.InitChat(maxMessages > 0 ? maxMessages : 100);
+        DeleteAIHistory.DeleteFiles();
+        ClearBubbles();
+        if (streamAudioSource != null && streamAudioSource.isPlaying) streamAudioSource.Stop();
+        if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
+        if (warmUpDone) AllowInput();
+    }
+
+    public bool HandleEngineCommand(string command, string argument)
+    {
+        if (command != "model") return false;
+        _ = ModelCommand(argument);
+        return true;
+    }
+
+    async Task ModelCommand(string argument)
+    {
+        if (string.IsNullOrEmpty(argument))
+        {
+            string list = await ChatCommands.DescribeOllamaModels(Model);
+            if (this != null) ShowNotice(list);
+            return;
+        }
+        string model = await ChatCommands.ResolveOllamaModel(argument);
+        if (this == null) return;
+        if (model == null)
+        {
+            ShowNotice($"No single installed model matches \"{argument}\". /model lists them.");
+            return;
+        }
+        if (SaveLoadHandler.Instance != null)
+        {
+            SaveLoadHandler.Instance.data.ollamaModel = model;
+            SaveLoadHandler.Instance.SaveToDisk();
+        }
+        FindFirstObjectByType<SettingsHandlerDropdowns>(FindObjectsInactive.Include)?.ShowOllamaModel(model);
+        ShowNotice($"Model: {model}");
     }
 
     private IEnumerator FadeOutStreamAudio(float duration = 0.5f)
@@ -305,7 +576,7 @@ public class ChatOllama : MonoBehaviour
         }
 
         streamAudioSource.Stop();
-        streamAudioSource.volume = startVolume; 
+        streamAudioSource.volume = startVolume;
     }
 
     public void WarmUpCallback()
@@ -321,10 +592,7 @@ public class ChatOllama : MonoBehaviour
         inputBubble.ReActivateInputField();
     }
 
-    public void CancelRequests()
-    {
-        throw new NotImplementedException();
-    }
+    public void CancelRequests() => StopReply();
 
     IEnumerator<string> BlockInteraction()
     {
@@ -345,6 +613,15 @@ public class ChatOllama : MonoBehaviour
 
     public void UpdateBubblePositions()
     {
+        var contentRect = chatContainer.GetComponent<RectTransform>();
+        if (containerHasLayout)
+        {
+            // positioning them here too would fight the layout group: bubbles placed by hand after a layout pass sat
+            // outside the view until the next pass (the chat seemed to vanish until the next message)
+            LayoutRebuilder.MarkLayoutForRebuild(contentRect);
+            return;
+        }
+
         float y = bottomPadding;
         for (int i = chatBubbles.Count - 1; i >= 0; i--)
         {
@@ -354,7 +631,7 @@ public class ChatOllama : MonoBehaviour
 
             if (enableOffscreenTrim)
             {
-                float containerHeight = chatContainer.GetComponent<RectTransform>().rect.height;
+                float containerHeight = contentRect.rect.height;
                 if (y > containerHeight && lastBubbleOutsideFOV == -1)
                 {
                     lastBubbleOutsideFOV = i;
@@ -363,7 +640,6 @@ public class ChatOllama : MonoBehaviour
 
             y += bubble.GetSize().y + bubbleSpacing;
         }
-        var contentRect = chatContainer.GetComponent<RectTransform>();
         contentRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, y + bottomPadding);
     }
 
@@ -377,40 +653,25 @@ public class ChatOllama : MonoBehaviour
             StartCoroutine(BlockInteraction());
         }
 
+        if (busy && MEInput.GetKeyDown(KeyCode.Escape))
+            StopReply();
+
         if (enableOffscreenTrim && lastBubbleOutsideFOV != -1)
         {
-            for (int i = 0; i <= lastBubbleOutsideFOV; i++)
+            for (int i = 0; i <= lastBubbleOutsideFOV && i < chatBubbles.Count; i++)
             {
                 chatBubbles[i].Destroy();
             }
-            chatBubbles.RemoveRange(0, lastBubbleOutsideFOV + 1);
+            chatBubbles.RemoveRange(0, Mathf.Min(lastBubbleOutsideFOV + 1, chatBubbles.Count));
             lastBubbleOutsideFOV = -1;
             UpdateBubblePositions();
         }
 
-        if (requestFinished)
-        {
-            requestFinished = false;
-            if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
-            if (streamAudioSource != null && streamAudioSource.isPlaying)
-                StartCoroutine(FadeOutStreamAudio());
-            AllowInput();
-            Ollama.SaveChatHistory();
-            layoutDirty = true;
-        }
+        if (busy && !gotText && thinking && aiBubbleText != null && tokenQueue.IsEmpty && aiBubbleText.text == "...")
+            SetBubbleText(aiBubbleText, "(thinking...)", false);
 
-        if (aiBubbleText != null && markdowner != null && !tokenQueue.IsEmpty)
-        {
-            while (tokenQueue.TryDequeue(out string token))
-            {
-                markdowner.AppendText(aiBubbleText, token);
-                layoutDirty = true;
-
-                if (streamAudioSource != null && !streamAudioSource.isPlaying)
-                    streamAudioSource.Play();
-                if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, true);
-            }
-        }
+        if (aiBubbleText != null && !tokenQueue.IsEmpty)
+            FlushTokens();
     }
 
     public void ExitGame()
@@ -424,10 +685,9 @@ public class ChatOllama : MonoBehaviour
         yield return null;
         Canvas.ForceUpdateCanvases();
         if (scrollRect != null)
-            scrollRect.verticalNormalizedPosition = 0f; 
+            scrollRect.verticalNormalizedPosition = 0f;
     }
 
-    bool onValidateWarning = true;
     void OnValidate()
     {
         if (cornerRadius <= 16) sprite = roundedSprite16;
@@ -440,9 +700,8 @@ public class ChatOllama : MonoBehaviour
         if (!layoutDirty) return;
         layoutDirty = false;
 
-        Canvas.ForceUpdateCanvases();
         UpdateBubblePositions();
-        
+
         if (autoScrollOnNewMessage && (!respectUserScroll || IsAtBottom()))
         {
             if (scrollRect != null) scrollRect.verticalNormalizedPosition = 0f;

@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using APIs.Wayland;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Localization.Settings;
+using UnityEngine.UI;
+
+/// <summary>
+/// Runtime changes to the settings menu: the options of the old "Linux-specific settings" window (a separate GTK
+/// window) move into Window Feature, showing those for the running session; buttons linking to upstream's issue
+/// tracker and discussions go; icon-only buttons get a tooltip.
+/// </summary>
+public static class SettingsMenuTidy
+{
+    static bool done;
+
+    public static void Install(Transform anyRow)
+    {
+        if (done || anyRow == null) return;
+        done = true;
+        Transform canvas = null;
+        for (var t = anyRow; t != null; t = t.parent)
+            if (t.name == "SettingsMenuCanvas") { canvas = t; break; }
+        var mainMenu = SettingsMenuLayout.FindDeep(canvas, "MenuPanel")?.Find("Main Menu");
+        if (canvas == null || mainMenu == null)
+        {
+            Debug.LogWarning("[SettingsMenuTidy] settings layout not as expected");
+            return;
+        }
+        var tipStyle = SettingsMenuLayout.FindDeep(mainMenu, "Discord RPC")?.GetComponent<UiTooltip>();
+
+        RemoveUpstreamButtons(canvas, mainMenu);
+        MoveLinuxOptions(mainMenu, tipStyle);
+        AddTooltips(canvas, mainMenu, tipStyle);
+    }
+
+    static void RemoveUpstreamButtons(Transform canvas, Transform mainMenu)
+    {
+        var header = canvas.Find("OuterMenu/HeaderToggles");
+        // the upstream Linux port's discussions, and a button that does nothing
+        Hide(header?.Find("Discussions"));
+        Hide(header?.Find("Resize Window"));
+        // the upstream Linux port's issue tracker; the instances button takes its place next to Close
+        var bug = mainMenu.Find("Report Bug") as RectTransform;
+        var instances = mainMenu.Find("Multi Instance Window") as RectTransform;
+        if (bug != null)
+        {
+            if (instances != null) instances.anchoredPosition = bug.anchoredPosition;
+            Hide(bug);
+        }
+    }
+
+    static void Hide(Transform t)
+    {
+        if (t != null) t.gameObject.SetActive(false);
+    }
+
+    static string Text(string key, string fallback)
+    {
+        try
+        {
+            var table = LocalizationSettings.StringDatabase.GetTable("Languages (UI)");
+            var text = table?.GetEntry(key)?.GetLocalizedString();
+            if (!string.IsNullOrWhiteSpace(text)) return text.Trim().Trim('\'', '"');
+        }
+        catch { }
+        return fallback;
+    }
+
+    static void Apply()
+    {
+        UnityEngine.Object.FindFirstObjectByType<SettingsHandlerToggles>()?.ApplySettings();
+        SaveLoadHandler.Instance.SaveToDisk();
+    }
+
+    /// <summary>The Linux-specific options as rows at the end of Window Feature; the old window's button goes.</summary>
+    static void MoveLinuxOptions(Transform mainMenu, UiTooltip tipStyle)
+    {
+        var window = mainMenu.Find("= WINDOW FEATURE");
+        var toggleTemplate = window?.Find("SystemStart")?.gameObject;
+        var dropdownTemplate = SettingsMenuLayout.FindDeep(mainMenu, "Graphics")?.gameObject;
+        var data = SaveLoadHandler.Instance?.data;
+        if (window == null || toggleTemplate == null || data == null) return;
+
+        // below the last row
+        float lowest = 0f, toggleX = ((RectTransform)toggleTemplate.transform).anchoredPosition.x;
+        foreach (Transform row in window)
+            if (row is RectTransform rt && row.gameObject.activeSelf) lowest = Mathf.Min(lowest, rt.anchoredPosition.y);
+        float y = lowest - 70f, start = y;
+        bool wayland = NativeWayland.IsSession;
+        bool kde = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").IndexOf("KDE", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        void Toggle(string label, string key, string tip, bool value, Action<bool> set)
+        {
+            SettingsMenuLayout.AddToggle(toggleTemplate, window, new Vector2(toggleX, y), label, Text(key + "_TIP", tip), value,
+                v => { set(v); Apply(); }, tipStyle);
+            y -= 60f;
+        }
+
+        Toggle("SAVE MEMORY", "LSS_PMO", "Releases memory MateEngine does not use, now and then.",
+            data.enableAutoMemoryTrim, v => data.enableAutoMemoryTrim = v);
+        if (NativeWayland.IsHyprland)
+        {
+            Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",
+                data.allowHyprlandMonitorSitting, v => data.allowHyprlandMonitorSitting = v);
+            APIs.Hyprland.HyprlandManager.NoBarTagEnabled = data.hyprlandNoBarTag;
+            Toggle("NO TITLE BAR ON 'NOBAR' WINDOWS", "LSS_HYPR_NOBAR",
+                "With hyprbars, she sits on a window's title bar. For windows without one (hyprbars turned off for them by a " +
+                "rule), give them the tag nobar (e.g. windowrule tag +nobar for Firefox) and turn this on: she sits on their top edge.",
+                data.hyprlandNoBarTag, v =>
+                {
+                    data.hyprlandNoBarTag = v;
+                    APIs.Hyprland.HyprlandManager.NoBarTagEnabled = v;
+                });
+            Toggle("SHOW ON ALL WORKSPACES", "LSS_HYPR_PIN",
+                "Shows the avatar on every workspace. Otherwise it stays on the workspace it was dropped on, or follows the window it sits on.",
+                data.hyprlandShowOnAllWorkspaces, v => data.hyprlandShowOnAllWorkspaces = v);
+        }
+        if (!wayland)
+        {
+            Toggle("MOVE WITH XMOVEWINDOW", "LSS_XMOVE", "Moves the window directly instead of asking the window manager (X11).",
+                data.useLegacyMoveResizeCalls, v => data.useLegacyMoveResizeCalls = v);
+            Toggle("OVERRIDE REDIRECT", "LSS_OVRR", "The window manager leaves the avatar's window alone (X11).",
+                data.overrideRedirect, v => data.overrideRedirect = v);
+            if (kde)
+                Toggle("KWIN SCRIPTING API", "LSS_KWIN", "Window management through KWin's scripting interface (KDE).",
+                    data.useKWinApi, v => data.useKWinApi = v);
+            if (dropdownTemplate != null)
+            {
+                y -= 30f; // its title is above it
+                var row = SettingsMenuLayout.Copy(dropdownTemplate, window, "Window Type");
+                var rt = (RectTransform)row.transform;
+                rt.anchoredPosition = new Vector2(toggleX + 60f, y);
+                var title = row.transform.Find("Text")?.GetComponent<TMP_Text>();
+                if (title != null) title.text = "WINDOW TYPE";
+                SettingsMenuLayout.SetTooltip(row, Text("LSS_WINTYPE_TIP", "The avatar window's type; some window managers need another one. Restart after changing it."), tipStyle);
+                var dropdown = row.GetComponent<TMP_Dropdown>();
+                dropdown.ClearOptions();
+                dropdown.AddOptions(new List<string> { "NORMAL", "DOCK", "DESKTOP", "BORDERED" });
+                dropdown.SetValueWithoutNotify((int)data.windowType);
+                dropdown.onValueChanged.AddListener(i => { data.windowType = (WindowType)i; Apply(); });
+                y -= 60f;
+            }
+        }
+        SettingsMenuLayout.MakeRoom(window, (start - y) * window.localScale.y);
+
+        // the old window's button (the last row of Debug), and its space
+        var debug = mainMenu.Find("= DEBUG");
+        var linux = debug?.Find("Linux Specific Settings") as RectTransform;
+        if (linux != null)
+        {
+            float above = float.NegativeInfinity;
+            foreach (Transform row in debug)
+                if (row != linux && row is RectTransform r && row.gameObject.activeSelf && r.anchoredPosition.y > linux.anchoredPosition.y)
+                    above = above == float.NegativeInfinity ? r.anchoredPosition.y : Mathf.Min(above, r.anchoredPosition.y);
+            Hide(linux);
+            if (above != float.NegativeInfinity)
+                SettingsMenuLayout.MakeRoom(debug, -(above - linux.anchoredPosition.y) * debug.localScale.y);
+        }
+    }
+
+    static void AddTooltips(Transform canvas, Transform mainMenu, UiTooltip tipStyle)
+    {
+        var header = canvas.Find("OuterMenu/HeaderToggles");
+        // at the top of the menu the bubble opens below the pointer (and to the left near the right edge)
+        var belowRight = new Vector2(-30f, -110f);
+        var belowLeft = new Vector2(-370f, -110f);
+        var tips = new List<(Transform, string, Vector2?)>
+        {
+            (header?.Find("DayNight Toggle"), "Lighting: the avatar's light and ambient colors", belowRight),
+            (header?.Find("BloomFX Toggle"), "Bloom: a soft glow on bright parts", belowRight),
+            (header?.Find("Trail Toggle"), "Particles: the effects around the avatar", belowRight),
+            (mainMenu.Find("Multi Instance Window/Button"), "More avatars: run extra avatars at the same time", belowLeft),
+            (mainMenu.Find("Close App/Button"), "Quit Mate Engine", belowLeft),
+            (mainMenu.Find("Mods/Button"), "Mods: turn your mods on or off", belowLeft),
+            (canvas.Find("OuterMenu/AllowedSoundApps/Viewport/Refresh/Refresh Button"), "Refresh the list of apps", null),
+        };
+        foreach (var (t, text, offset) in tips)
+            if (t != null) SettingsMenuLayout.SetTooltip(t.gameObject, text, tipStyle, offset);
+    }
+}

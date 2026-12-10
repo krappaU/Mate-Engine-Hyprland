@@ -749,6 +749,12 @@ public class AvatarWindowHandler : MonoBehaviour
 
     float PickSitPose() => _sitPoseOverride >= 0 ? _sitPoseOverride : UnityEngine.Random.Range(0, totalWindowSitAnimations);
 
+    /// <summary>The window the avatar sits on (zero when it doesn't).</summary>
+    public IntPtr SnappedWindow => snappedHWND;
+
+    /// <summary>The window sit clip playing with the most weight (null when not sitting).</summary>
+    public string SitClipName => animator != null && snappedHWND != IntPtr.Zero ? CurrentSitClip() : null;
+
     /// <summary>The window sit clip playing with the most weight.</summary>
     string CurrentSitClip()
     {

@@ -52,22 +52,133 @@ public class AvatarRandomMessages : MonoBehaviour
 
     [SerializeField] private string inspectorEvent;
 
+    [Header("Ollama reactions (Settings > AI > Reactions)")]
+    [Tooltip("Seconds before Ollama writes another line for the same state (the preset lines are used meanwhile)")]
+    public float stateCooldown = 20f;
+    [Tooltip("Seconds the cursor must have stayed on her before a head pat, a hover, ... gets a line (a click, a poke, needs none)")]
+    public float interactionDwell = 1.5f;
+    [Tooltip("Seconds between two lines for cursor interactions")]
+    public float interactionCooldown = 45f;
+    [Tooltip("Seconds between the chances of an idle line")]
+    public float idleInterval = 30f;
+    [Range(0, 100), Tooltip("Chance of an idle line every idleInterval seconds")]
+    public int idleChance = 50;
+    [Tooltip("Seconds after a bubble before a pose can get the next one")]
+    public float reactionSpacing = 8f;
+    [Tooltip("Minutes without input after which the user counts as away (no idle lines; a welcome back when they return)")]
+    public float awayAfterMinutes = 5f;
+
+    // states that get a line from Ollama only (they have no preset lines)
+    static readonly string[] ollamaOnlyStates = { "Sleeping", "Eat", "Drink" };
+    static readonly string[] idleThemes =
+    {
+        "Nothing special is happening. Make a small remark to the user.",
+        "Nothing special is happening. Ask the user a short, light question.",
+        "Nothing special is happening. Share a little thought of your own.",
+        "Nothing special is happening. Say something about the time of day.",
+        "Nothing special is happening. Comment on what the user might be doing, if the context says so.",
+    };
+
     private LLMUnitySamples.Bubble activeBubble;
     private Coroutine streamCoroutine;
     private Coroutine despawnCoroutine;
     private Coroutine loopCoroutine;
     private bool isBubbleActive = false;
+    // what the bubble shows: an idle line may give way to a cursor interaction
+    private bool bubbleIsIdle;
 
     private Animator avatarAnimator;
     private string lastAnimatorStateName = "";
+    // the state of the last reaction check: reactions come on entering a state, not on every clip change in it
+    private string lastReactionState;
+
+    // a reaction being written by Ollama (Settings > AI > Reactions)
+    private System.Threading.CancellationTokenSource reactionCts;
+    private int reactionId;
+
+    private float nextIdleCheck;
+    private float lastShownAt = -1000f;
+    // pose reactions wait until the mouse is let go (moving along a window edge sat and stood her up again and again)
+    private string pendingState;
+    private float releasedAt = -1f;
+    private bool dragReacted;
+    // the bubble shows the drag line of this drag: the pose she is let go in may replace it
+    private bool bubbleIsDrag;
+    private float dragSince = -1f;
+    private AvatarAnimatorController controller;
+    private readonly CursorInteractions cursorInteractions = new();
+    private ReactionBubblePlacer placer;
+    // a cursor interaction waiting for the cursor to have stayed on her long enough
+    private string pendingInteraction;
+    private float pendingInteractionAt;
+    private float nextActivityPoll;
+    private Vector2Int lastCursor;
+    private bool away;
+    private float awaySince;
 
     static readonly int isMaleHash = Animator.StringToHash("isMale");
+
+    private bool started;
+    static readonly bool fastMode = System.Environment.GetEnvironmentVariable("MATEENGINE_REACTIONS_FAST") == "1";
+    private bool idleLinesOn = true, welcomeBackOn = true, touchOn = true;
+
+    /// <summary>The tuning from Settings > AI > Reaction settings (MATEENGINE_REACTIONS_FAST keeps its own).</summary>
+    void SyncSettings()
+    {
+        var d = SaveLoadHandler.Instance != null ? SaveLoadHandler.Instance.data : null;
+        if (d == null) return;
+        idleLinesOn = d.reactionIdleLines;
+        welcomeBackOn = d.reactionWelcomeBack;
+        touchOn = d.reactionTouch;
+        if (fastMode) return;
+        idleInterval = Mathf.Max(5f, d.reactionIdleInterval);
+        idleChance = Mathf.Clamp(d.reactionIdleChance, 0, 100);
+        awayAfterMinutes = Mathf.Max(0.5f, d.reactionAwayMinutes);
+        onActiveChance = Mathf.Clamp(d.reactionPoseChance, 0, 100);
+        stateCooldown = Mathf.Max(0f, d.reactionPoseCooldown);
+        reactionSpacing = Mathf.Max(0f, d.reactionSpacing);
+        interactionDwell = Mathf.Max(0f, d.reactionTouchDwell);
+        interactionCooldown = Mathf.Max(0f, d.reactionTouchCooldown);
+        despawnTime = Mathf.Clamp(Mathf.RoundToInt(d.reactionBubbleSeconds), 2, 120);
+    }
 
     void Start()
     {
         avatarAnimator = GetComponent<Animator>();
+        controller = GetComponent<AvatarAnimatorController>();
         enableRandomMessages = GetGlobalEnabled();
         ApplyEnableStateImmediate(enableRandomMessages);
+        SyncSettings();
+        if (fastMode)
+        {
+            // for trying the Ollama reactions: idle lines every ~6 s, away after 15 s, short cooldowns
+            idleInterval = 6f;
+            idleChance = 100;
+            reactionSpacing = 2f;
+            awayAfterMinutes = 0.25f;
+            stateCooldown = 5f;
+            interactionDwell = 1f;
+            interactionCooldown = 5f;
+        }
+        nextIdleCheck = Time.unscaledTime + idleInterval;
+        started = true;
+    }
+
+    void OnEnable()
+    {
+        AvatarReactionEvents.Interaction += OnInteraction;
+        // the loop stopped with the object (Start runs only once)
+        if (started && enableRandomMessages && loopCoroutine == null)
+            loopCoroutine = StartCoroutine(RandomMessageLoop());
+    }
+
+    void OnDisable()
+    {
+        AvatarReactionEvents.Interaction -= OnInteraction;
+        // the bubble is on a shared panel, not under the avatar: without this it stayed on screen (with its
+        // coroutines stopped) when the avatar was switched or hidden
+        loopCoroutine = null;
+        RemoveBubble();
     }
 
     void Update()
@@ -79,7 +190,10 @@ public class AvatarRandomMessages : MonoBehaviour
             ApplyEnableStateImmediate(enableRandomMessages);
         }
 
+        PollActivity();
+
         if (!enableRandomMessages) return;
+        SyncSettings();
 
         if (isBubbleActive)
         {
@@ -90,22 +204,235 @@ public class AvatarRandomMessages : MonoBehaviour
         if (avatarAnimator != null)
         {
             var current = avatarAnimator.GetCurrentAnimatorStateInfo(0);
-            string currentStateName = GetCurrentStateName(current);
+            lastAnimatorStateName = GetCurrentStateName(current);
 
-            if (currentStateName != lastAnimatorStateName)
+            string state = ReactionState(current);
+            bool held = IsHeld();
+            if (state != lastReactionState)
             {
-                var candidates = messages.FindAll(m => m.onActive && !string.IsNullOrEmpty(m.state) && current.IsName(m.state) && IsMessageAllowedByGender(m));
-                if (candidates.Count > 0)
+                lastReactionState = state;
+                pendingState = null;
+                if (state == "Drag")
+                    dragSince = Time.unscaledTime; // see below: a click is a short drag too
+                else if (state != null)
                 {
-                    if (UnityEngine.Random.Range(0, 100) < onActiveChance)
-                    {
-                        AvatarMessage chosen = candidates[UnityEngine.Random.Range(0, candidates.Count)];
-                        ShowSpecificMessage(chosen);
-                    }
+                    if (held) pendingState = state;
+                    else OnStateEntered(state);
                 }
-                lastAnimatorStateName = currentStateName;
+            }
+            if (held)
+            {
+                releasedAt = -1f;
+                // once per drag, and only for a real one (held a moment): a click (a poke) is a drag of 0.3 s
+                if (!dragReacted && lastReactionState == "Drag" && dragSince >= 0f && Time.unscaledTime - dragSince > 0.6f)
+                {
+                    dragReacted = true;
+                    OnStateEntered("Drag");
+                }
+            }
+            else
+            {
+                dragReacted = false;
+                dragSince = -1f;
+                if (releasedAt < 0f) releasedAt = Time.unscaledTime;
+                // let go, and still in that pose a moment later
+                if (pendingState != null && pendingState == lastReactionState && Time.unscaledTime - releasedAt > 0.5f)
+                {
+                    string s = pendingState;
+                    pendingState = null;
+                    OnStateEntered(s);
+                }
+            }
+
+            cursorInteractions.SetAnimator(avatarAnimator);
+            cursorInteractions.Update(held);
+            if (pendingInteraction != null)
+            {
+                // the cursor left her, or it took too long: it was a pass-by, not meant for her
+                if (cursorInteractions.OnCharacterSeconds <= 0f || Time.unscaledTime - pendingInteractionAt > 4f)
+                    pendingInteraction = null;
+                else if (cursorInteractions.OnCharacterSeconds >= interactionDwell)
+                {
+                    string kind = pendingInteraction;
+                    pendingInteraction = null;
+                    OnInteraction(kind);
+                }
             }
         }
+
+        if (Time.unscaledTime >= nextIdleCheck)
+        {
+            nextIdleCheck = Time.unscaledTime + idleInterval * UnityEngine.Random.Range(0.8f, 1.2f);
+            TryIdleLine();
+        }
+    }
+
+    /// <summary>The state with reactions the avatar is in (null: none).</summary>
+    string ReactionState(AnimatorStateInfo current)
+    {
+        foreach (var m in messages)
+            if (m.onActive && !string.IsNullOrEmpty(m.state) && current.IsName(m.state)) return m.state;
+        if (OllamaReactions.Enabled)
+            foreach (var s in ollamaOnlyStates)
+                if (current.IsName(s)) return s;
+        return null;
+    }
+
+    bool IsHeld() => MEInput.GetMouseButton(0) || (controller != null && controller.isDragging);
+
+    void LateUpdate()
+    {
+        if (activeBubble == null || placer == null || avatarAnimator == null) return;
+        placer.Place(activeBubble.GetRectTransform(), avatarAnimator);
+    }
+
+    void OnStateEntered(string state)
+    {
+        // not right after another bubble (the line about being dragged may give way to where she was put down)
+        bool replacesDrag = state != "Drag" && isBubbleActive && bubbleIsDrag;
+        if (!replacesDrag && Time.unscaledTime - lastShownAt < reactionSpacing) { LogReaction(state, "skipped (just had a bubble)"); return; }
+        if (UnityEngine.Random.Range(0, 100) >= onActiveChance) { LogReaction(state, "skipped (chance)"); return; }
+        var candidates = messages.FindAll(m => m.onActive && m.state == state && IsMessageAllowedByGender(m));
+        string preset = candidates.Count > 0 ? ResolveText(candidates[UnityEngine.Random.Range(0, candidates.Count)]) : null;
+        string happened = OllamaReactions.DescribeState(state);
+        string key = "state:" + state;
+        if (happened != null && OllamaReactions.CanRequest(key, stateCooldown))
+        {
+            _ = ShowOllamaReaction(new OllamaReactions.Request
+            {
+                Key = key,
+                Happened = happened,
+                Preset = preset,
+                Cooldown = stateCooldown,
+                WithContext = state == "WindowSit",
+            }, preset, true);
+            bubbleIsDrag = state == "Drag";
+            LogReaction(state, "Ollama");
+        }
+        else if (preset != null)
+        {
+            ShowText(preset);
+            bubbleIsDrag = state == "Drag";
+            LogReaction(state, "preset line");
+        }
+        else LogReaction(state, "skipped (Ollama busy or cooling down, no preset)");
+    }
+
+    static void LogReaction(string state, string what) => Debug.Log($"[Reactions] {state}: {what}");
+
+    void OnInteraction(string kind)
+    {
+        if (!enableRandomMessages || !OllamaReactions.Enabled || !touchOn) return;
+        if ((isBubbleActive && !bubbleIsIdle) || away || IsBlockedByObjects()) { LogReaction(kind, "skipped (bubble showing or menu open)"); return; }
+        string happened = kind switch
+        {
+            AvatarReactionEvents.HeadPat => "The user is patting your head with the mouse cursor.",
+            AvatarReactionEvents.HandHold => "The user's mouse cursor came close and you are holding it like a hand.",
+            AvatarReactionEvents.LowerBodyHover => "The user's mouse cursor is lingering below your waist, near your skirt.",
+            CursorInteractions.FaceHover => "The user's mouse cursor is resting right in front of your face.",
+            CursorInteractions.FeetTickle => "The user is tickling your feet with the mouse cursor.",
+            CursorInteractions.PokeHead => "The user poked your cheek with the mouse cursor.",
+            CursorInteractions.PokeBody => "The user poked you in the side with the mouse cursor.",
+            _ => null,
+        };
+        // one cooldown for all cursor interactions
+        if (happened == null) return;
+        if (!OllamaReactions.CanRequest("cursor", interactionCooldown)) { LogReaction(kind, "skipped (Ollama busy or cooling down)"); return; }
+        // not every flick of the mouse: only when the cursor stayed on her (a poke is a click, meant anyway)
+        bool poke = kind == CursorInteractions.PokeHead || kind == CursorInteractions.PokeBody;
+        if (!poke && cursorInteractions.OnCharacterSeconds < interactionDwell)
+        {
+            pendingInteraction = kind;
+            pendingInteractionAt = Time.unscaledTime;
+            LogReaction(kind, "waiting for the cursor to stay");
+            return;
+        }
+        LogReaction(kind, "Ollama");
+        _ = ShowOllamaReaction(new OllamaReactions.Request
+        {
+            Key = "cursor",
+            Happened = happened,
+            Cooldown = interactionCooldown,
+            WithContext = true,
+        }, null, false, true);
+    }
+
+    /// <summary>A random idle theme; not the time of day when she just talked about it.</summary>
+    static string PickIdleTheme()
+    {
+        string theme;
+        do theme = idleThemes[UnityEngine.Random.Range(0, idleThemes.Length)];
+        while (OllamaReactions.TimeMentionedRecently && theme.Contains("time of day"));
+        return theme;
+    }
+
+    void TryIdleLine()
+    {
+        if (!idleLinesOn) return;
+        if (!enableRandomMessages || !OllamaReactions.Enabled || isBubbleActive || away || IsBlockedByObjects()) return;
+        // any pose, but not while she is held
+        if (avatarAnimator == null || IsHeld() || avatarAnimator.GetCurrentAnimatorStateInfo(0).IsName("Drag")) return;
+        if (UnityEngine.Random.Range(0, 100) >= idleChance) return;
+        if (!OllamaReactions.CanRequest("idle", idleInterval)) return;
+        _ = ShowOllamaReaction(new OllamaReactions.Request
+        {
+            Key = "idle",
+            Happened = PickIdleTheme(),
+            Cooldown = idleInterval,
+            WithContext = true,
+        }, null, false, idle: true);
+    }
+
+    /// <summary>
+    /// The user is away when the pointer has not moved (and no window was focused, see HyprlandManager) for
+    /// <see cref="awayAfterMinutes"/>: no idle lines then, and a welcome back when they return.
+    /// </summary>
+    void PollActivity()
+    {
+        if (Time.unscaledTime < nextActivityPoll) return;
+        nextActivityPoll = Time.unscaledTime + 0.5f;
+
+        var wm = WindowManager.Instance;
+        if (wm != null)
+        {
+            var cursor = wm.GetMousePosition();
+            if (cursor != lastCursor)
+            {
+                lastCursor = cursor;
+                AvatarReactionEvents.Activity();
+            }
+        }
+        if (MEInput.anyKey) AvatarReactionEvents.Activity();
+
+        double idle = AvatarReactionEvents.IdleSeconds;
+        if (!away && idle > awayAfterMinutes * 60f)
+        {
+            away = true;
+            awaySince = Time.unscaledTime - (float)idle;
+        }
+        else if (away && idle < 2.0)
+        {
+            away = false;
+            WelcomeBack((Time.unscaledTime - awaySince) / 60f);
+        }
+    }
+
+    void WelcomeBack(float minutes)
+    {
+        if (!welcomeBackOn) return;
+        if (!enableRandomMessages || !OllamaReactions.Enabled || IsBlockedByObjects()) return;
+        if (!OllamaReactions.CanRequest("welcome", 60f)) return;
+        RemoveBubble(BubbleExit.DriftAway);
+        string duration = minutes < 1.5f ? "about a minute"
+            : minutes < 90f ? $"about {Mathf.RoundToInt(minutes)} minutes"
+            : $"about {minutes / 60f:0.#} hours";
+        _ = ShowOllamaReaction(new OllamaReactions.Request
+        {
+            Key = "welcome",
+            Happened = $"The user was away from the computer for {duration} and just came back.",
+            Cooldown = 60f,
+            WithContext = true,
+        }, null, false);
     }
 
     private bool GetGlobalEnabled()
@@ -156,9 +483,26 @@ public class AvatarRandomMessages : MonoBehaviour
 
     void ShowSpecificMessage(AvatarMessage msg)
     {
-        if (!enableRandomMessages) return;
-        if (chatContainer == null || msg == null) return;
-        RemoveBubble();
+        if (msg == null) return;
+        ShowText(ResolveText(msg));
+    }
+
+    /// <summary>Shows <paramref name="text"/> in a new bubble, typed out.</summary>
+    void ShowText(string text, bool idle = false)
+    {
+        if (!enableRandomMessages || !CreateBubble()) return;
+        bubbleIsIdle = idle;
+        StartStreaming(text);
+    }
+
+    bool CreateBubble()
+    {
+        if (chatContainer == null) return false;
+        RemoveBubble(BubbleExit.DriftAway);
+        // next to the head, where there is room (see ReactionBubblePlacer)
+        if (placer == null && chatContainer is RectTransform panel) placer = new ReactionBubblePlacer(panel);
+        placer?.Reset();
+        lastShownAt = Time.unscaledTime;
 
         var ui = new LLMUnitySamples.BubbleUI
         {
@@ -175,22 +519,63 @@ public class AvatarRandomMessages : MonoBehaviour
             bubbleHeight = -1
         };
 
-        string finalText = ResolveText(msg);
-
-        activeBubble = new LLMUnitySamples.Bubble(chatContainer, ui, "RandomBubble", "");
+        activeBubble = new LLMUnitySamples.Bubble(placer != null ? placer.Anchor : chatContainer, ui, "RandomBubble", "");
         var img = activeBubble.GetRectTransform().GetComponentInChildren<Image>(true);
         if (img != null && bubbleMaterial != null) img.material = bubbleMaterial;
+        LateUpdate();
 
         isBubbleActive = true;
+        return true;
+    }
 
+    void StartStreaming(string text)
+    {
         if (streamAudioSource != null) { streamAudioSource.Stop(); streamAudioSource.Play(); }
         if (streamCoroutine != null) StopCoroutine(streamCoroutine);
 
         if (avatarAnimator != null) avatarAnimator.SetBool("isTalking", true);
 
-        streamCoroutine = StartCoroutine(FakeStreamText(finalText));
+        streamCoroutine = StartCoroutine(FakeStreamText(text));
         if (despawnCoroutine != null) StopCoroutine(despawnCoroutine);
         despawnCoroutine = StartCoroutine(DespawnAfterDelay());
+    }
+
+    /// <summary>
+    /// Asks Ollama for a line and shows it (the preset one if Ollama fails). With <paramref name="placeholder"/> a
+    /// "..." bubble shows at once; otherwise the line shows when it is there, unless another bubble came meanwhile.
+    /// </summary>
+    async System.Threading.Tasks.Task ShowOllamaReaction(OllamaReactions.Request request, string preset, bool placeholder,
+        bool replaceIdle = false, bool idle = false)
+    {
+        if (placeholder)
+        {
+            if (!CreateBubble()) return;
+            activeBubble.SetText("...");
+        }
+        else if (replaceIdle && isBubbleActive && bubbleIsIdle)
+            RemoveBubble(BubbleExit.DriftAway);
+        int id = ++reactionId;
+        reactionCts?.Cancel();
+        reactionCts = new System.Threading.CancellationTokenSource();
+        string line = await OllamaReactions.Generate(request, reactionCts.Token);
+        // removed, replaced, switched off or disabled meanwhile
+        if (this == null || id != reactionId) return;
+        if (!enableRandomMessages || !isActiveAndEnabled)
+        {
+            if (placeholder) RemoveBubble();
+            return;
+        }
+        string text = string.IsNullOrWhiteSpace(line) ? preset : line;
+        if (placeholder)
+        {
+            if (activeBubble == null) return;
+            if (string.IsNullOrEmpty(text)) RemoveBubble();
+            else StartStreaming(text);
+        }
+        else if (!string.IsNullOrEmpty(text) && (!isBubbleActive || (replaceIdle && bubbleIsIdle)) && !IsBlockedByObjects())
+        {
+            ShowText(text, idle);
+        }
     }
 
     string ResolveText(AvatarMessage msg)
@@ -239,16 +624,42 @@ public class AvatarRandomMessages : MonoBehaviour
             t += Time.deltaTime;
             yield return null;
         }
-        RemoveBubble();
+        RemoveBubble(BubbleExit.Fade);
     }
 
-    void RemoveBubble()
+    enum BubbleExit { Immediate, Fade, DriftAway }
+
+    void RemoveBubble() => RemoveBubble(BubbleExit.Immediate);
+
+    /// <summary>
+    /// Ends the bubble: at once, fading out where it is (its time is up), or drifting away from the head while fading
+    /// (a new line replaces it).
+    /// </summary>
+    void RemoveBubble(BubbleExit exit)
     {
+        reactionId++;
+        if (reactionCts != null) { reactionCts.Cancel(); reactionCts = null; }
         if (streamCoroutine != null) { StopCoroutine(streamCoroutine); streamCoroutine = null; }
         if (despawnCoroutine != null) { StopCoroutine(despawnCoroutine); despawnCoroutine = null; }
-        if (activeBubble != null) { activeBubble.Destroy(); activeBubble = null; }
+        if (activeBubble != null)
+        {
+            var go = activeBubble.bubbleObject;
+            if (exit == BubbleExit.Immediate || go == null || !go.activeInHierarchy) activeBubble.Destroy();
+            else
+            {
+                var rt = activeBubble.GetRectTransform();
+                // away from the head: up, and out to the side the bubble is on
+                Vector2 drift = exit == BubbleExit.DriftAway
+                    ? new Vector2(rt.pivot.x > 0.5f ? -60f : 60f, 70f)
+                    : new Vector2(0f, 15f);
+                BubbleFadeOut.Begin(go, drift, exit == BubbleExit.DriftAway ? 1.2f : 0.6f);
+            }
+            activeBubble = null;
+        }
         if (streamAudioSource != null && streamAudioSource.isPlaying) streamAudioSource.Stop();
         isBubbleActive = false;
+        bubbleIsIdle = false;
+        bubbleIsDrag = false;
 
         if (avatarAnimator != null) avatarAnimator.SetBool("isTalking", false);
     }
