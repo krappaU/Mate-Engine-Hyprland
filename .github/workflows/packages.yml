@@ -1,7 +1,7 @@
 name: Release packages
 
 # Builds the .deb and .rpm packages from a release's archive (MateEngineX-Hyprland_<version>.tar.gz) and attaches
-# them to the release. The Unity build itself is made locally (see packaging/README.md); this only repackages it.
+# them to the release, for releases made from a local build. Releases made by the Build workflow already have them.
 
 on:
   release:
@@ -22,16 +22,29 @@ jobs:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Check for packages
+        id: check
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qE '\.(deb|rpm)$'; then
+            echo "The release already has packages."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
 
       - name: Install rpmbuild
+        if: steps.check.outputs.skip != 'true'
         run: sudo apt-get update -q && sudo apt-get install -y -q rpm
 
       - name: Download the release archive
+        if: steps.check.outputs.skip != 'true'
         run: gh release download "$TAG" --dir dl --pattern 'MateEngineX-Hyprland_*.tar.gz'
 
       - name: Build the packages
+        if: steps.check.outputs.skip != 'true'
         run: packaging/build-packages.sh dl/MateEngineX-Hyprland_*.tar.gz out
 
       - name: Attach them to the release
+        if: steps.check.outputs.skip != 'true'
         run: gh release upload "$TAG" out/*.deb out/*.rpm out/*.sha256 --clobber
