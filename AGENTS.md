@@ -22,7 +22,7 @@ shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayl
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
 | `launch.sh`, `install.sh`, `build.sh` | Launcher (picks native Wayland or X11), installer for release archives, CLI build. |
 | `Assets/Editor/CliBuilder.cs`, `PostBuildCopy.cs` | Batch build entry point; copies `launch.sh`/`install.sh` next to the build. |
-| `packaging/`, `.github/workflows/` | Releases: `build.yml` builds the player with GameCI (on pushes to main; a tag `X<version>` makes a draft release), `build-packages.sh` makes the .deb and .rpm from the archive, `aur/` has the PKGBUILD. Release steps in `packaging/README.md`. |
+| `packaging/`, `.github/workflows/` | Releases: `release.yml` (run by hand with a version) builds the player with GameCI and creates the release, `build-packages.sh` makes the .deb and .rpm from the archive, `aur/` has the PKGBUILD. Release steps in `packaging/README.md`. |
 
 ## Building
 

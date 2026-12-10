@@ -1,7 +1,7 @@
 name: Release packages
 
 # Builds the .deb and .rpm packages from a release's archive (MateEngineX-Hyprland_<version>.tar.gz) and attaches
-# them to the release, for releases made from a local build. Releases made by the Build workflow already have them.
+# them to the release, for releases made from a local build. Releases made by the Release workflow already have them.
 
 on:
   release:
