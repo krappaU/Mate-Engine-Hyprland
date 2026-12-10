@@ -15,18 +15,20 @@ icon. None of them touches `/opt/MateEngineX` from `install.sh`.
 
 ## Making a release
 
-In GitHub Actions (`.github/workflows/build.yml`, Unity Personal license from the `UNITY_LICENSE`, `UNITY_EMAIL` and
-`UNITY_PASSWORD` secrets):
+In GitHub: Actions > **Release** > Run workflow, on `main` (or the branch to release), with the version (e.g.
+`3.2.0_6-hyprland2`). `.github/workflows/release.yml` then
 
-1. Push a tag `X<version>` (e.g. `X3.2.0_6-hyprland2`) on the commit to release.
-2. The Build workflow builds the player, packs `MateEngineX-Hyprland_<version>.tar.gz`, builds the `.deb` and `.rpm`
-   and makes a **draft** release with all of them and their `.sha256` files.
-3. Write the release notes and publish the draft.
-4. Update the AUR package ([`aur/README.md`](aur/README.md)).
+1. checks the version and drafts notes from the commits since the previous release,
+2. builds the player with GameCI (Unity Personal license from the `UNITY_LICENSE`, `UNITY_EMAIL` and
+   `UNITY_PASSWORD` secrets) and packs `MateEngineX-Hyprland_<version>.tar.gz`,
+3. builds the `.deb` and `.rpm` and creates the release `X<version>` on the commit it built, with all of them and
+   their `.sha256` files: a draft by default, to edit the notes and publish by hand.
 
-Every push to `main` runs the same build without a release (the archive is a workflow artifact, kept 7 days), which
-also keeps Unity's Library cache fresh: without it a build imports the whole project, about 1.5 hours. When the
-Personal license expires, activate it again in Unity Hub and update the `UNITY_LICENSE` secret.
+Then update the AUR package ([`aur/README.md`](aur/README.md)).
+
+The first build imports the whole project, about 1.5 hours; later ones restore Unity's Library from the previous
+release on the same branch. When the Personal license expires, the build fails at activation: activate it again in
+Unity Hub and update the `UNITY_LICENSE` secret.
 
 From a local build instead:
 
@@ -37,10 +39,9 @@ From a local build instead:
    tar -C <dir> -czf MateEngineX-Hyprland_<version>.tar.gz MateEngineX
    sha256sum MateEngineX-Hyprland_<version>.tar.gz > MateEngineX-Hyprland_<version>.tar.gz.sha256
    ```
-3. Publish a GitHub release (new tag `X<version>`) with the archive and its `.sha256`. Don't push the tag before:
-   the Build workflow would build that tag too (it skips a tag that already has a release). The Release
-   packages workflow (`.github/workflows/packages.yml`) attaches the `.deb` and `.rpm` when the release is published;
-   for an existing release, run it by hand (Actions tab, "Run workflow").
+3. Publish a GitHub release (tag `X<version>`) with the archive and its `.sha256`. The Release packages workflow
+   (`.github/workflows/packages.yml`) attaches the `.deb` and `.rpm` when it is published; for an existing release,
+   run it by hand (Actions tab, "Run workflow").
 
 To build the `.deb` and `.rpm` locally instead:
 
