@@ -1,6 +1,9 @@
+using System.Collections;
+using System.IO;
+using LLMUnity;
+using LLMUnitySamples;
 using UnityEngine;
 using UnityEngine.UI;
-using System.IO;
 
 public class DeleteAIHistory : MonoBehaviour
 {
@@ -9,6 +12,11 @@ public class DeleteAIHistory : MonoBehaviour
 
     [Tooltip("Base filename for AI history. Default is 'ZomeAI'.")]
     public string fileName = "ZomeAI";
+
+    [Tooltip("Longest wait (seconds) for a reply being generated to stop")]
+    public float cancelTimeout = 5f;
+
+    bool clearing;
 
     void Start()
     {
@@ -22,7 +30,38 @@ public class DeleteAIHistory : MonoBehaviour
         }
     }
 
+    // (a coroutine stops with its object)
+    void OnDisable() => clearing = false;
+
     public void DeleteHistoryFiles()
+    {
+        if (!clearing) StartCoroutine(ClearHistory());
+    }
+
+    // The files alone are not the history: the loaded chat stays in the LLMCharacter (and on screen), and the
+    // next reply saves all of it again. Stop a reply in progress, clear the chat and its messages, then the files.
+    IEnumerator ClearHistory()
+    {
+        clearing = true;
+        var bot = FindFirstObjectByType<ChatBot>(FindObjectsInactive.Include);
+        LLMCharacter character = bot != null && bot.llmCharacter != null
+            ? bot.llmCharacter
+            : FindFirstObjectByType<LLMCharacter>(FindObjectsInactive.Include);
+
+        if (bot != null && bot.Busy)
+        {
+            bot.CancelRequests();
+            float start = Time.unscaledTime;
+            while (bot.Busy && Time.unscaledTime - start < cancelTimeout) yield return null;
+        }
+
+        if (character != null) character.ClearChat();
+        if (bot != null) bot.ClearBubbles();
+        DeleteFiles();
+        clearing = false;
+    }
+
+    void DeleteFiles()
     {
         string jsonPath = Path.Combine(Application.persistentDataPath, fileName + ".json");
         string cachePath = Path.Combine(Application.persistentDataPath, fileName + ".cache");
@@ -45,7 +84,11 @@ public class DeleteAIHistory : MonoBehaviour
 
         if (!deletedSomething)
         {
-            Debug.LogWarning("[DeleteAIHistory] No AI history files found at: " + jsonPath + " or " + cachePath);
+            Debug.Log("[DeleteAIHistory] Chat cleared; no AI history files at: " + jsonPath + " or " + cachePath);
+        }
+        else
+        {
+            Debug.Log("[DeleteAIHistory] Chat cleared");
         }
     }
 }
