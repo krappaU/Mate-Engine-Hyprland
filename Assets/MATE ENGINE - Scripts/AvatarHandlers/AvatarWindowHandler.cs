@@ -187,6 +187,8 @@ public class AvatarWindowHandler : MonoBehaviour
     void OnDestroy()
     {
         CleanupOccluderArtifacts();
+        _poseHandler?.Dispose();
+        _poseHandler = null;
     }
 
     void BuildBlockSitCache()
@@ -224,6 +226,7 @@ public class AvatarWindowHandler : MonoBehaviour
         bool isWindowSitNow = animator.GetBool("isWindowSit");
         if (isWindowSitNow && !wasSitting) animator.SetFloat(windowSitIndexParam, PickSitPose());
         wasSitting = isWindowSitNow;
+        UpdatePoseSwitch();
 
         float enumHz = (controller.isDragging || snappedHWND != IntPtr.Zero) ? Mathf.Max(1f, windowEnumFPS) : Mathf.Max(1f, windowEnumIdleFPS);
         if (Time.unscaledTime >= _nextEnumTime)
@@ -328,7 +331,140 @@ public class AvatarWindowHandler : MonoBehaviour
         wasDragging = controller.isDragging;
     }
 
-    void LateUpdate() { UpdateOccluderQuadsFrameSync(); }
+    void LateUpdate()
+    {
+        ApplyPoseBlend();
+        UpdateOccluderQuadsFrameSync();
+    }
+
+    // --- switching the sit pose (the radial menu's button, or by herself: AvatarAutoMove) ---
+    // The poses are the WindowSit blend tree's clips, some of them more than once (more likely to be picked at random).
+    // A switch steps WindowSitIndex until another clip plays (a frame per step, while the old pose is held), then
+    // blends from the old pose to the new one and settles the seat on it.
+    sealed class PoseSwitch
+    {
+        public string From;
+        public bool Random;
+        public int Steps;
+        public int StepFrame; // the frame of the last step: the animator plays it after this frame's Updates
+    }
+
+    PoseSwitch _poseSwitch;
+    // the poses shown since the cycle of "next pose" started: next is one not shown yet
+    readonly HashSet<string> _posesShown = new HashSet<string>();
+    HumanPoseHandler _poseHandler;
+    Avatar _poseHandlerAvatar;
+    HumanPose _poseFrom, _poseNow;
+    float _poseBlendStart = -1f; // < 0: no blend; infinity: holding the old pose
+    const float PoseBlendSeconds = 0.6f;
+
+    /// <summary>She sits on a window, a bar or the screen's edge, and isn't being dragged.</summary>
+    public bool IsSitting => snappedHWND != IntPtr.Zero && animator != null && controller != null && !controller.isDragging &&
+                             animator.GetBool("isWindowSit");
+
+    /// <summary>The handler of the avatar that is shown (null: none).</summary>
+    public static AvatarWindowHandler Active
+    {
+        get
+        {
+            foreach (var h in FindObjectsByType<AvatarWindowHandler>(FindObjectsSortMode.None))
+                if (h.isActiveAndEnabled && h.animator != null && h.animator.isActiveAndEnabled) return h;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Switches to another sit pose while she sits: the next one not shown yet, or with <paramref name="random"/> any
+    /// other. False when she doesn't sit, or a switch is already on its way.
+    /// </summary>
+    public bool SwitchSitPose(bool random)
+    {
+        if (!IsSitting || _poseSwitch != null || totalWindowSitAnimations < 2 || animator.IsInTransition(0)) return false;
+        string from = CurrentSitClip();
+        if (from == null) return false;
+        _poseSwitch = new PoseSwitch { From = from, Random = random };
+        _posesShown.Add(from);
+        BeginPoseBlend();
+        StepSitPose();
+        return true;
+    }
+
+    void StepSitPose()
+    {
+        int n = Mathf.Max(1, totalWindowSitAnimations);
+        int current = Mathf.Clamp(Mathf.RoundToInt(animator.GetFloat(windowSitIndexParam)), 0, n - 1);
+        int next = _poseSwitch.Random ? (current + UnityEngine.Random.Range(1, n)) % n : (current + 1) % n;
+        animator.SetFloat(windowSitIndexParam, next);
+        _poseSwitch.Steps++;
+        _poseSwitch.StepFrame = Time.frameCount;
+    }
+
+    /// <summary>Once the animator has played the last step: another step, or the new pose.</summary>
+    void UpdatePoseSwitch()
+    {
+        if (_poseSwitch == null) return;
+        if (!IsSitting)
+        {
+            _poseSwitch = null;
+            _poseBlendStart = -1f;
+            return;
+        }
+        // (the step isn't played yet: e.g. the radial menu's click came before this Update in the same frame)
+        if (Time.frameCount <= _poseSwitch.StepFrame) return;
+        int n = Mathf.Max(1, totalWindowSitAnimations);
+        string clip = CurrentSitClip();
+        bool other = clip != null && clip != _poseSwitch.From;
+        if (!_poseSwitch.Random && other && _posesShown.Contains(clip))
+        {
+            // all of them shown (a whole round without a new one): start the cycle again
+            if (_poseSwitch.Steps >= n)
+            {
+                _posesShown.Clear();
+                _posesShown.Add(_poseSwitch.From);
+            }
+            else other = false;
+        }
+        if (!other && _poseSwitch.Steps < 3 * n)
+        {
+            StepSitPose();
+            return;
+        }
+        if (clip != null) _posesShown.Add(clip);
+        SitDebug($"pose switched: {_poseSwitch.From} -> {clip} (index {animator.GetFloat(windowSitIndexParam):F0})", false);
+        _poseSwitch = null;
+        // blend to it, then put what it rests on on the edge
+        if (!float.IsInfinity(_poseBlendStart)) _poseBlendStart = -1f;
+        else _poseBlendStart = Time.unscaledTime;
+        _seatSettleAt = Time.unscaledTime + Mathf.Max(seatSettleSeconds, PoseBlendSeconds + 0.2f);
+    }
+
+    void BeginPoseBlend()
+    {
+        if (!animator.isHuman || animator.avatar == null) return;
+        if (_poseHandler == null || _poseHandlerAvatar != animator.avatar)
+        {
+            _poseHandler?.Dispose();
+            _poseHandler = new HumanPoseHandler(animator.avatar, animator.transform);
+            _poseHandlerAvatar = animator.avatar;
+        }
+        _poseHandler.GetHumanPose(ref _poseFrom);
+        _poseBlendStart = float.PositiveInfinity;
+    }
+
+    /// <summary>After the animator: her pose between the old pose and the animator's (a crossfade the blend tree can't do).</summary>
+    void ApplyPoseBlend()
+    {
+        if (_poseBlendStart < 0f || _poseHandler == null || _poseHandlerAvatar != animator.avatar) { _poseBlendStart = -1f; return; }
+        float t = float.IsInfinity(_poseBlendStart) ? 0f : (Time.unscaledTime - _poseBlendStart) / PoseBlendSeconds;
+        if (t >= 1f) { _poseBlendStart = -1f; return; }
+        t = t * t * (3f - 2f * t);
+        _poseHandler.GetHumanPose(ref _poseNow);
+        _poseNow.bodyPosition = Vector3.Lerp(_poseFrom.bodyPosition, _poseNow.bodyPosition, t);
+        _poseNow.bodyRotation = Quaternion.Slerp(_poseFrom.bodyRotation, _poseNow.bodyRotation, t);
+        int muscles = Mathf.Min(_poseNow.muscles.Length, _poseFrom.muscles.Length);
+        for (int i = 0; i < muscles; i++) _poseNow.muscles[i] = Mathf.Lerp(_poseFrom.muscles[i], _poseNow.muscles[i], t);
+        _poseHandler.SetHumanPose(ref _poseNow);
+    }
 
     bool DraggedPastSnapThreshold()
     {

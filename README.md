@@ -73,9 +73,12 @@ Everywhere:
   a bubble replaced by a new one drifts away and fades. The timings and chances are in Settings > AI > Reaction
   settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
   prompt for that many lines. A radial menu item pauses and resumes the reactions.
+- **Sit poses**: while she sits on a window, a bar or the screen's edge, a radial menu item switches to her next
+  pose (she blends into it, then rests on the edge again). With "Move on her own" (Settings > Window Feature, and an
+  item in the radial menu) she changes pose by herself every few minutes.
 - **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the
-  running session); the buttons linking to the upstream Linux port's issues and discussions and a button that did
-  nothing are gone; the icon buttons have tooltips.
+  running session); the buttons linking to the upstream Linux port's issues and discussions are gone; the icon
+  buttons have tooltips.
 - **Voice packs** are switched one at a time: turning one on in the mod list turns the others off (they replace
   the same sounds).
 - Fixes: Big Screen mode on a second monitor, the settings menu's side panels at the screen edge, dragging along

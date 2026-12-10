@@ -101,6 +101,9 @@ public static class SettingsMenuTidy
         SaveLoadHandler.Instance.SaveToDisk();
     }
 
+    /// <summary>The "Move on her own" checkbox (the radial menu's toggle keeps it in step).</summary>
+    public static Toggle AutoMoveToggle;
+
     /// <summary>The Linux-specific options as rows at the end of Window Feature; the old window's button goes.</summary>
     static void MoveLinuxOptions(Transform mainMenu, UiTooltip tipStyle)
     {
@@ -118,15 +121,19 @@ public static class SettingsMenuTidy
         bool wayland = NativeWayland.IsSession;
         bool kde = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").IndexOf("KDE", StringComparison.OrdinalIgnoreCase) >= 0;
 
-        void Toggle(string label, string key, string tip, bool value, Action<bool> set)
+        UnityEngine.UI.Toggle Toggle(string label, string key, string tip, bool value, Action<bool> set)
         {
-            SettingsMenuLayout.AddToggle(toggleTemplate, window, new Vector2(toggleX, y), label, Text(key + "_TIP", tip), value,
+            var toggle = SettingsMenuLayout.AddToggle(toggleTemplate, window, new Vector2(toggleX, y), label, Text(key + "_TIP", tip), value,
                 v => { set(v); Apply(); }, tipStyle);
             y -= 60f;
+            return toggle;
         }
 
         Toggle("SAVE MEMORY", "LSS_PMO", "Releases memory MateEngine does not use, now and then.",
             data.enableAutoMemoryTrim, v => data.enableAutoMemoryTrim = v);
+        AutoMoveToggle = Toggle("MOVE ON HER OWN", "LSS_AUTOMOVE",
+            "While she sits on a window, a bar or the screen's edge, she changes pose now and then. Also in the radial menu.",
+            data.enableAutoMove, v => data.enableAutoMove = v);
         if (NativeWayland.IsHyprland)
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",

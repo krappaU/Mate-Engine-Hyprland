@@ -224,6 +224,8 @@ public class SaveLoadHandler : MonoBehaviour
         public bool hyprlandShowOnAllWorkspaces = false;
         // Hyprland: windows tagged "nobar" have no hyprbars title bar (for sitting on them)
         public bool hyprlandNoBarTag = false;
+        // "Move on her own": while she sits, she changes pose now and then (AvatarAutoMove)
+        public bool enableAutoMove = false;
         public bool overrideRedirect = false;
 
         //ALARM
