@@ -1477,6 +1477,30 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return "";
     }
 
+    /// <summary>
+    /// The bars along the top of a monitor (desktop px): on Hyprland its layers there (a panel, not covering the
+    /// monitor), on X11 its docks there. The window list leaves Hyprland's top layers out (they can't be sat on).
+    /// </summary>
+    public List<RectInt> GetTopBars()
+    {
+        if (_windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland)
+            return hyprland.GetTopBars().ToList();
+        var bars = new List<RectInt>();
+        if (_windowManagerImplementation != null || _display == IntPtr.Zero) return bars;
+        var monitors = GetAllMonitors().Values.ToList();
+        foreach (var window in GetAllWindows())
+        {
+            if (!IsDock(window) || !GetWindowRect(window, out RectInt r)) continue;
+            if (monitors.Any(m => IsTopBar(r, m))) bars.Add(r);
+        }
+        return bars;
+    }
+
+    /// <summary>A panel along the top of <paramref name="monitor"/>: at its top, most of its width, not much of its height.</summary>
+    public static bool IsTopBar(RectInt bar, RectInt monitor) =>
+        Mathf.Abs(bar.y - monitor.y) <= 2 && bar.height > 0 && bar.height < monitor.height / 4 && bar.width >= monitor.width / 2 &&
+        bar.x >= monitor.x - 2 && bar.xMax <= monitor.xMax + 2;
+
     /// <summary>The window the user works in: the one with the keyboard focus (zero when unknown or none).</summary>
     public IntPtr GetActiveWindow()
     {

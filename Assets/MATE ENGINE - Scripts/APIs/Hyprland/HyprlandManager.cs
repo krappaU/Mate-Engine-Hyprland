@@ -570,9 +570,11 @@ namespace APIs.Hyprland
         {
             // sync layers 
             var layersPerMonitor = await _HyprlandDispatcher.GetLayersAsync();
+            var topBars = new List<RectInt>();
             foreach (var monitorName in layersPerMonitor.Keys)
             {
                 var levels = layersPerMonitor[monitorName];
+                var onMonitor = _Monitors?.FirstOrDefault(a => a.name == monitorName);
                 foreach (var levelKey in levels.levels.Keys)
                 {
                     var level = int.Parse(levelKey);
@@ -581,6 +583,10 @@ namespace APIs.Hyprland
                         var layers = levels.levels[levelKey];
                         foreach (var layer in layers)
                         {
+                            // a bar along the top of the monitor: to hang from (not in the window list)
+                            if (onMonitor != null && layer.pid != _OwnPid &&
+                                WindowManager.IsTopBar(new RectInt(layer.posVector, layer.sizeVector), new RectInt(onMonitor.position, onMonitor.size)))
+                                topBars.Add(new RectInt(layer.posVector, layer.sizeVector));
                             if(layer.posVector.y == 0)
                                 continue;
                             // the avatar's own layer surface
@@ -601,6 +607,8 @@ namespace APIs.Hyprland
                     }
                 }
             }
+
+            _TopBars = topBars.ToArray();
 
             foreach (var address in _Layers.Keys)
             {
@@ -654,6 +662,10 @@ namespace APIs.Hyprland
         }
 
         ConcurrentDictionary<IntPtr, HyprlandClient> _Layers;
+        volatile RectInt[] _TopBars = Array.Empty<RectInt>();
+
+        /// <summary>The layers along the top of a monitor (bars), as last seen.</summary>
+        public RectInt[] GetTopBars() => _TopBars;
 
         int _LastHashCode = 0;
 
