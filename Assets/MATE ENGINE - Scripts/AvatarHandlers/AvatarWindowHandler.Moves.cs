@@ -9,7 +9,7 @@ using UnityEngine;
 /// Targets are what can be seen: windows on the workspaces shown (the window list has only those), at a spot of their
 /// top edge no other window covers, never maximized or fullscreen ones, with room above the edge for her.
 /// Along the surface she is on (the window, bar or screen edge she sits on; the bottom of the monitor she stands on,
-/// which is also where its screen edge is) she walks instead: she gets up onto it, turns sideways, walks (the Walk
+/// which is also where its screen edge is; the window she stands on, AvatarWindowHandler.Stand.cs) she walks instead: she gets up onto it, turns sideways, walks (the Walk
 /// state, an in-place walk cycle: the window moves at her stride), turns back to the user, and sits down there.
 /// To anywhere else from a surface she jumps (the Jump states): she gets up, turns that way, takes off, the window
 /// carries her along an arc, she lands standing on the edge, turns back and sits down. Floating is left for models
@@ -125,10 +125,11 @@ public partial class AvatarWindowHandler
         // along the surface she is on: somewhere else than where she is
         float away = Mathf.Max(200f, width * 1.5f);
         RectInt? standingOn = StandsOnBottom(out var bottom) ? bottom : null;
+        StandsOnWindow(out IntPtr stoodOn);
         foreach (var w in windows)
         {
             if (w.hwnd == unityHWND || IsSameProcessWindow(w.hwnd)) continue;
-            bool mine = w.hwnd == snappedHWND || IsBottomEdgeOf(w.hwnd, standingOn);
+            bool mine = w.hwnd == snappedHWND || w.hwnd == stoodOn || IsBottomEdgeOf(w.hwnd, standingOn);
             if (wm.IsWindowMaximized(w.hwnd) || wm.IsWindowFullscreen(w.hwnd)) continue;
             int left = w.rect.Left, right = w.rect.Right, top = w.rect.Top;
             if (right - left < width * 1.5f) continue;
@@ -240,7 +241,7 @@ public partial class AvatarWindowHandler
 
     /// <summary>
     /// <paramref name="target"/> is on the surface she is on now, so she can walk there: the window (or bar, or screen
-    /// edge) she sits on, or the bottom of the monitor she stands on; a monitor's bottom and its screen edge are the
+    /// edge) she sits on, the window she stands on, or the bottom of the monitor she stands on; a monitor's bottom and its screen edge are the
     /// same surface. <paramref name="surface"/>: the window to walk on, or zero for the bottom of <paramref name="monitor"/>.
     /// </summary>
     bool OnMySurface(MoveTarget target, out IntPtr surface, out RectInt monitor)
@@ -258,6 +259,11 @@ public partial class AvatarWindowHandler
             }
             surface = snappedHWND;
             return target.Window == snappedHWND;
+        }
+        if (StandsOnWindow(out var stoodOn))
+        {
+            surface = stoodOn;
+            return target.Window == stoodOn;
         }
         if (!StandsOnBottom(out var on)) return false;
         monitor = on;
@@ -328,6 +334,11 @@ public partial class AvatarWindowHandler
             if (!IsSitting) return false;
             if (BottomEdgeMonitor(snappedHWND) is { } edge) monitor = edge;
             else surface = snappedHWND;
+            return true;
+        }
+        if (StandsOnWindow(out var stoodOn))
+        {
+            surface = stoodOn;
             return true;
         }
         if (!StandsOnBottom(out var on)) return false;

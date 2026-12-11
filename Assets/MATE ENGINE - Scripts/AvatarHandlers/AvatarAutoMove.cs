@@ -89,10 +89,9 @@ public class AvatarAutoMove : MonoBehaviour
             else Go(handler, seats);
             return;
         }
-        // standing (or left somewhere): mostly she goes to sit somewhere; on the bottom, half the time she walks along it
-        // (to stand somewhere else, or to sit on its screen edge)
-        bool onBottom = handler.StandsOnBottom(out _);
-        if (onBottom && along.Count > 0 && roll < 0.5f) Go(handler, along);
+        // standing (or left somewhere): mostly she goes to sit somewhere; on the bottom of a monitor or a window's top
+        // edge, half the time she walks along it (to stand somewhere else, or to sit on it or its screen edge)
+        if (handler.StandsOnSomething && along.Count > 0 && roll < 0.5f) Go(handler, along);
         else if (elsewhere.Count > 0 && (roll < 0.85f || stands.Count == 0)) Go(handler, elsewhere);
         else if (stands.Count > 0) Go(handler, stands);
     }

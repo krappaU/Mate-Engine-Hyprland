@@ -217,6 +217,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
     {
         if (WindowManager.Instance == null || unityHWND == IntPtr.Zero || animator == null || controller == null) return;
         UpdateTrip();
+        UpdateStand();
         UpdateIdleGestures();
         
         if (snappedHWND != IntPtr.Zero)

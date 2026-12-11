@@ -81,6 +81,9 @@ Everywhere:
   a bubble replaced by a new one drifts away and fades. The timings and chances are in Settings > AI > Reaction
   settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
   prompt for that many lines. A radial menu item pauses and resumes the reactions.
+- **Standing on edges**: put down standing with her feet near the bottom of the screen or a window's top edge, she
+  steps onto it. On a window she stays on it when it moves (until it is closed, hidden, maximized or fullscreen), and
+  walks along it or jumps from it when she moves on her own.
 - **Sit poses**: while she sits on a window, a bar or the screen's edge, a radial menu item switches to her next
   pose (she blends into it, then rests on the edge again).
 - **Moving on her own** (Settings > Window Feature, and an item in the radial menu): every few minutes she changes
