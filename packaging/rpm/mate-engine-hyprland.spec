@@ -52,5 +52,5 @@ cp -a %{me_root}/. %{buildroot}/
 /opt/%{name}
 %{_bindir}/%{name}
 %{_datadir}/applications/%{name}.desktop
-%{_datadir}/pixmaps/%{name}.png
+%{_datadir}/icons/hicolor/128x128/apps/mateengine-hyprland.png
 %license %{_datadir}/licenses/%{name}
