@@ -1579,10 +1579,9 @@ static void check_display_error(void)
         set_error("display error: %s", strerror(err));
 }
 
-MEW_API int mew_dispatch(void)
+/* Reads and handles what the compositor has sent so far, without waiting. -1: the connection is gone. */
+static int read_events(void)
 {
-    if (!g.display)
-        return -1;
     while (wl_display_prepare_read(g.display) != 0) {
         if (wl_display_dispatch_pending(g.display) < 0) {
             check_display_error();
@@ -1607,6 +1606,13 @@ MEW_API int mew_dispatch(void)
         check_display_error();
         return -1;
     }
+    return 0;
+}
+
+MEW_API int mew_dispatch(void)
+{
+    if (!g.display || read_events() < 0)
+        return -1;
     key_repeat_tick();
 
     /* the compositor may skip frame callbacks (e.g. output asleep); don't stall forever */
@@ -2258,6 +2264,10 @@ static const struct zwlr_screencopy_frame_v1_listener screencopy_listener = {
 MEW_API int mew_screencopy_request(int x, int y, int width, int height)
 {
     if (!g.display || !g.screencopy || width <= 0 || height <= 0)
+        return 0;
+    /* Hyprland ends the connection with a protocol error when a capture names a monitor that has gone away:
+     * take in a removal that has already arrived before choosing the output (mew_dispatch reports errors) */
+    if (read_events() < 0)
         return 0;
     struct output *o = output_at(x + width / 2, y + height / 2);
     if (!o)

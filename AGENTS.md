@@ -13,7 +13,7 @@ shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayl
 
 | Path | What |
 |---|---|
-| `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `make`, `make test`, `make install` (copies a stripped build to `Assets/Plugins/x86_64/`). |
+| `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `libMEPreload.so` (`mepreload.c`): preloaded by `launch.sh`, works around a crash in Unity's Wayland backend. `make`, `make test`, `make install` (copies stripped builds to `Assets/Plugins/x86_64/`). |
 | `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
 | `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
 | `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: X11 calls, or the Hyprland integration when one is active. |
@@ -72,7 +72,7 @@ Test in a nested Hyprland instead:
 
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter and sitting logs), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
-`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`. Per-process VRAM is in
+`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
 ## Things that bite
@@ -91,6 +91,14 @@ Test in a nested Hyprland instead:
 - The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
   `AvatarAnimatorControllerV2.controller`. Its Walk state comes from `Assets/Editor/AddWalkState.cs`
   (`-executeMethod AddWalkState.Run`; running it again changes nothing).
+- Unity's own Wayland backend (SDL inside `UnityPlayer.so`) frees a monitor's record when its `wl_output` goes away
+  but keeps it in its output list, and crashes when another `wl_output` appears (monitors that drop off in deep
+  sleep and come back). `launch.sh` preloads `libMEPreload.so`, which hides `wl_output` removals from it; run the
+  player through `launch.sh`. To test: `hyprctl output remove` a headless output of the nested instance, wait a
+  minute, create it again (the player without the fix crashed then).
+- A Wayland protocol error ends the plugin's whole connection (Hyprland sends one for a screen capture of a monitor
+  that just went away). `WaylandLayerHost` connects again and makes a new surface; it only stops, and the app falls
+  back to Unity's own window, when that keeps failing.
 
 ## Commits
 
@@ -98,5 +106,6 @@ Test in a nested Hyprland instead:
 - Don't commit what Unity regenerates: lilToon's `Shader/*.shader` and `Editor/CurrentRP.txt`,
   `ProjectSettings/QualitySettings.asset` churn, `addressables_content_state.bin`, `Library/`, build output in the
   repo root.
-- Rebuild and commit `Assets/Plugins/x86_64/libMEWayland.so` (via `make install`) whenever `mewayland.c` changes.
+- Rebuild and commit `Assets/Plugins/x86_64/libMEWayland.so` and `libMEPreload.so` (via `make install`) whenever
+  `mewayland.c` or `mepreload.c` changes.
 - Commits written with an AI assistant carry a `Co-Authored-By:` trailer naming it.

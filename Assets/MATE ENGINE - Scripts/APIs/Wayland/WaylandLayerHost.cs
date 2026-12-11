@@ -30,7 +30,10 @@ namespace APIs.Wayland
         public static bool Active => _active;
         static volatile bool _active;
 
-        /// <summary>Raised on the main thread when the presenter stops (the compositor went away or the plugin failed).</summary>
+        /// <summary>
+        /// Raised on the main thread when the presenter stops: it could not connect to the compositor again, or its
+        /// connection kept failing.
+        /// </summary>
         public static event Action Stopped;
 
         /// <summary>
@@ -93,6 +96,18 @@ namespace APIs.Wayland
         string _outputName = string.Empty;
         List<(string Name, RectInt Rect)> _outputs = new();
 
+        // A Wayland protocol error ends the plugin's whole connection: Hyprland sends one for a screen capture of a
+        // monitor that was just unplugged (monitors dropping off in deep sleep do that). The presenter then connects
+        // again and makes a new surface; it only stops when that keeps failing.
+        const int MaxFailures = 5; // within FailureWindow seconds
+        const float FailureWindow = 120f;
+        static readonly float[] ReconnectDelays = { 0f, 1f, 3f, 10f };
+        readonly List<float> _failures = new();
+        bool _connected;
+        bool _hasScreencopy;
+        int _reconnectAttempt;
+        float _reconnectAt;
+
         /// <summary>Starts the presenter. Returns null if it can't run (no plugin, no layer-shell, ...).</summary>
         public static WaylandLayerHost Create()
         {
@@ -115,7 +130,7 @@ namespace APIs.Wayland
             int err;
             try
             {
-                err = MEWayland.mew_init(Namespace);
+                err = Connect();
             }
             catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException)
             {
@@ -137,8 +152,6 @@ namespace APIs.Wayland
             // GL reads back bottom-up; MATEENGINE_LAYER_FLIP=0/1 overrides it for other graphics APIs
             var flip = Environment.GetEnvironmentVariable("MATEENGINE_LAYER_FLIP");
             _flip = string.IsNullOrEmpty(flip) ? !SystemInfo.graphicsUVStartsAtTop : flip != "0";
-            if (int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_ALPHA_THRESHOLD"), out var threshold))
-                MEWayland.mew_surface_set_alpha_threshold(threshold);
             if (int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_FPS"), out var fps) && fps > 0)
                 _minFrameInterval = 1f / fps;
 
@@ -168,9 +181,7 @@ namespace APIs.Wayland
                 return;
             _active = false;
             LayerInput.Active = false;
-            LayerInput.Reset();
-            MEWayland.mew_surface_destroy();
-            MEWayland.mew_shutdown();
+            Disconnect();
             if (_captureTexture)
             {
                 _captureTexture.Release();
@@ -178,7 +189,68 @@ namespace APIs.Wayland
             }
         }
 
+        /// <summary>Opens the plugin's connection to the compositor and sets it up. 0, or the plugin's error code.</summary>
+        int Connect()
+        {
+            var err = MEWayland.mew_init(Namespace);
+            if (err != 0)
+                return err;
+            _connected = true;
+            _hasScreencopy = MEWayland.mew_has_screencopy() != 0;
+            if (int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_ALPHA_THRESHOLD"), out var threshold))
+                MEWayland.mew_surface_set_alpha_threshold(threshold);
+            return 0;
+        }
+
+        void Disconnect()
+        {
+            if (!_connected)
+                return;
+            _connected = false;
+            _surfaceCreated = false;
+            LayerInput.Reset();
+            MEWayland.mew_surface_destroy();
+            MEWayland.mew_shutdown();
+        }
+
+        /// <summary>The connection failed: connect again in the next frame, unless it failed too often lately.</summary>
         void Fail(string reason)
+        {
+            Log($"presenter lost its connection: {reason}");
+            Disconnect();
+            var now = Time.realtimeSinceStartup;
+            _failures.RemoveAll(t => now - t > FailureWindow);
+            _failures.Add(now);
+            if (_failures.Count > MaxFailures)
+            {
+                Stop($"it failed {_failures.Count} times in {FailureWindow:0} s");
+                return;
+            }
+            _reconnectAttempt = 0;
+            _reconnectAt = now + ReconnectDelays[0];
+        }
+
+        void Reconnect()
+        {
+            var err = Connect();
+            if (err != 0)
+            {
+                if (++_reconnectAttempt >= ReconnectDelays.Length)
+                    Stop($"cannot connect again ({err}): {MEWayland.LastError}");
+                else
+                    _reconnectAt = Time.realtimeSinceStartup + ReconnectDelays[_reconnectAttempt];
+                return;
+            }
+            // the next frame makes the surface, with the current position, layer, visibility and cursor
+            _keyboardMode = -1;
+            _inputMode = -1;
+            lock (_lock)
+                _positionDirty = _layerDirty = _visibleDirty = false;
+            RefreshOutputs();
+            Log($"presenter connected again (outputs {string.Join(", ", _outputs.ConvertAll(o => $"{o.Name} {o.Rect}"))})");
+        }
+
+        void Stop(string reason)
         {
             Log($"presenter stopped: {reason}");
             Shutdown();
@@ -318,7 +390,7 @@ namespace APIs.Wayland
         /// <summary>Main thread: starts averaging a screen region with wlr-screencopy. Returns an id, or 0.</summary>
         public int RequestRegionAverage(RectInt region)
         {
-            if (!_active || !OnMainThread || MEWayland.mew_has_screencopy() == 0)
+            if (!_active || !_connected || !OnMainThread || !_hasScreencopy)
                 return 0;
             return Math.Max(0, MEWayland.mew_screencopy_request(region.x, region.y, region.width, region.height));
         }
@@ -337,7 +409,8 @@ namespace APIs.Wayland
             return result;
         }
 
-        public bool HasScreencopy => _active && MEWayland.mew_has_screencopy() != 0;
+        /// <summary>The compositor offers wlr-screencopy (also while the presenter connects again).</summary>
+        public bool HasScreencopy => _active && _hasScreencopy;
 
         /// <summary>Main thread: is the surface point (top-left origin) inside the current input region.</summary>
         public bool HitTest(Vector2 surfacePoint) => _active && MEWayland.mew_surface_hit_test((int)surfacePoint.x, (int)surfacePoint.y) != 0;
@@ -395,6 +468,13 @@ namespace APIs.Wayland
             LayerInput.BeginFrame();
             lock (_lock)
                 _screenSize = new Vector2Int(Screen.width, Screen.height);
+            if (!_connected)
+            {
+                if (Time.realtimeSinceStartup >= _reconnectAt)
+                    Reconnect();
+                if (!_connected)
+                    return;
+            }
             ApplyPending();
             if (MEWayland.mew_dispatch() < 0)
             {
@@ -486,7 +566,7 @@ namespace APIs.Wayland
                 yield return endOfFrame;
                 if (!_active)
                     yield break;
-                if (_readbacksInFlight >= MaxReadbacksInFlight || !Visible)
+                if (_readbacksInFlight >= MaxReadbacksInFlight || !Visible || !_connected)
                     continue;
                 if (_minFrameInterval > 0 && Time.unscaledTime - _lastCapture < _minFrameInterval)
                     continue;
@@ -529,7 +609,7 @@ namespace APIs.Wayland
         unsafe void OnReadback(AsyncGPUReadbackRequest request, RectInt region, int w, int h)
         {
             _readbacksInFlight--;
-            if (!_active || request.hasError)
+            if (!_active || !_connected || request.hasError)
                 return;
             Vector2Int? moved = null;
             lock (_lock)

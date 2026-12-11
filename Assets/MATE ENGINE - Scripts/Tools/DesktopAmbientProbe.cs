@@ -224,10 +224,18 @@ public class DesktopAmbientProbe : MonoBehaviour
         if (screencopyIds != null) return; // the previous capture is still running
         if (!CalculateGlobalBands(wm, out var bands)) return;
         screencopyIds = new int[bands.Length];
+        bool started = false;
         for (int i = 0; i < bands.Length; i++)
         {
             screencopyIds[i] = WaylandScreencopy.Request(bands[i]);
             screencopyColors[i] = Color.black;
+            started |= screencopyIds[i] > 0;
+        }
+        // no capture started (the connection is being opened again): keep the current colours until the next sample
+        if (!started)
+        {
+            screencopyIds = null;
+            return;
         }
         screencopyDeadline = Time.unscaledTime + ScreencopyTimeoutSeconds;
     }

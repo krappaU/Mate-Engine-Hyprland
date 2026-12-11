@@ -12,6 +12,11 @@ namespace APIs.Wayland
         static bool _ownConnection;
         static bool _unavailable;
         static int _pumpedFrame = -1;
+        // a lost connection (e.g. a protocol error for a capture of a monitor that was just unplugged) is opened
+        // again on a later request, at most this often
+        const float ReconnectSeconds = 10f;
+        static float _reconnectAt;
+        static bool _hadScreencopy;
 
         public static bool Available
         {
@@ -20,13 +25,16 @@ namespace APIs.Wayland
                 if (WaylandLayerHost.Active)
                     return WaylandLayerHost.Instance.HasScreencopy;
                 EnsureOwnConnection();
-                return _ownConnection && MEWayland.mew_has_screencopy() != 0;
+                if (_ownConnection && MEWayland.mew_has_screencopy() != 0)
+                    _hadScreencopy = true;
+                // while a lost connection waits to be opened again: still screencopy, not portal screenshots
+                return _hadScreencopy;
             }
         }
 
         static void EnsureOwnConnection()
         {
-            if (_ownConnection || _unavailable)
+            if (_ownConnection || _unavailable || Time.realtimeSinceStartup < _reconnectAt)
                 return;
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
             {
@@ -39,6 +47,7 @@ namespace APIs.Wayland
                 if (err == 0)
                 {
                     _ownConnection = true;
+                    Application.quitting -= Close; // once, also after reconnecting
                     Application.quitting += Close;
                 }
                 else
@@ -72,7 +81,7 @@ namespace APIs.Wayland
             {
                 Debug.Log($"[WaylandScreencopy] connection lost: {MEWayland.LastError}");
                 Close();
-                _unavailable = true;
+                _reconnectAt = Time.realtimeSinceStartup + ReconnectSeconds;
             }
         }
 

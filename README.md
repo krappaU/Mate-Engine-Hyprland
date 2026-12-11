@@ -39,6 +39,9 @@ On Hyprland (native Wayland mode):
   (Ctrl+C/X/V, Shift+Insert).
 - **Sitting on the screen's bottom edge or a bar** keeps the whole radial menu (upstream's "taskbar" menu only had
   "jump off"), and menus stay on the monitor there.
+- **Monitors coming and going**: a monitor that is unplugged and plugged back in, or drops off in deep sleep and
+  comes back when it wakes, no longer crashes the app (a bug in Unity's Wayland backend; `launch.sh` preloads a small
+  workaround), and the presenter reconnects after a compositor error.
 
 Everywhere:
 
