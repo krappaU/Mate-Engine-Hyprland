@@ -91,7 +91,7 @@ Everywhere:
 - **Animations** (Settings > Window Feature > Animations): her walks (15 motion-captured styles), runs (for going far
   along an edge), steps to the side and walking backwards (for a very short way), jumps (a short and a long one besides
   her usual jump; each trip picks one that suits the distance), gestures (she waves when you come back, sitting too,
-  with her right arm; now and then she bows, calls out, responds, or shows the way to the mouse pointer), sit poses (22) and idles, each with a button that
+  with her right arm; now and then she bows, calls out, responds, or shows the way to the mouse pointer), sit poses (17) and idles, each with a button that
   plays it on her, and turned on or off for the model she is (for a model some don't suit).
 - **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the
   running session); the buttons linking to the upstream Linux port's issues and discussions are gone; the icon

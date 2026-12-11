@@ -66,10 +66,11 @@ public static class AddMoveStates
     // upstream clips the controller didn't use: more sit and lying poses, more idles (female)
     static readonly string[] SitExtras =
     {
-        "PET_SIT_04", "PET_SIT_SMOOTHIE_01", "suwari1", "suwari3", "sippose39", "sipposeC06", "WINDOW_LAY_8", "WINDOW_LAY_9",
-        "WINDOW_LAY_10", "BETA_PET_WINDOW_LAY_2", "BETA_PET_WINDOW_LAY_3", "BETA_PET_WINDOW_LAY_4", "BETA_PET_WINDOW_LAY_5",
-        "BETA_PET_WINDOW_LAY_6", "BETA_PET_WINDOW_LAY_7",
+        "PET_SIT_04", "PET_SIT_SMOOTHIE_01", "suwari1", "suwari3", "WINDOW_LAY_8", "WINDOW_LAY_9", "WINDOW_LAY_10",
+        "BETA_PET_WINDOW_LAY_2", "BETA_PET_WINDOW_LAY_3", "BETA_PET_WINDOW_LAY_4",
     };
+    // upstream sit poses that came out broken on every model: taken out of the tree if an earlier run added them
+    static readonly string[] SitDropped = { "sippose39", "sipposeC06", "BETA_PET_WINDOW_LAY_5", "BETA_PET_WINDOW_LAY_6", "BETA_PET_WINDOW_LAY_7" };
     static readonly string[] IdleExtras = { "PET_IDLE_16", "PET_IDLE_17", "PET_IDLE_19", "PET_IDLE_20", "PET_IDLE_21", "PET_IDLE_22" };
 
     static AnimationClip ClipNamed(string name) => AssetDatabase.FindAssets($"{name} t:AnimationClip", new[] { "Assets/MATE ENGINE - Animations" })
@@ -90,6 +91,17 @@ public static class AddMoveStates
         }
         tree.useAutomaticThresholds = false;
         tree.children = children.ToArray();
+    }
+
+    /// <summary>Takes <paramref name="names"/> out of a whole-number blend tree; the clips after them move up one index each.</summary>
+    static void Remove(BlendTree tree, string[] names)
+    {
+        if (tree == null) return;
+        var children = tree.children.Where(c => c.motion == null || !names.Contains(c.motion.name)).OrderBy(c => c.threshold).ToArray();
+        if (children.Length == tree.children.Length) return;
+        for (int i = 0; i < children.Length; i++) children[i].threshold = i;
+        tree.useAutomaticThresholds = false;
+        tree.children = children;
     }
 
     /// <summary>
@@ -319,6 +331,7 @@ public static class AddMoveStates
         }
 
         // the upstream extras
+        Remove(windowSit.motion as BlendTree, SitDropped);
         Append(windowSit.motion as BlendTree, SitExtras);
         Append((idle.motion as BlendTree)?.children.Select(c => c.motion).OfType<BlendTree>().FirstOrDefault(t => t.name == "Female"), IdleExtras);
 

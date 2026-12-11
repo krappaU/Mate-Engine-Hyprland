@@ -923,14 +923,9 @@ public partial class AvatarWindowHandler : MonoBehaviour
             { "BETA_PET_WINDOW_LAY_2", new SeatRule { Contact = flat, Face = flat } },
             { "BETA_PET_WINDOW_LAY_3", new SeatRule { Contact = crossLegged, Face = crossLegged } },
             { "BETA_PET_WINDOW_LAY_4", new SeatRule { Contact = crossLegged, Face = crossLegged } },
-            { "BETA_PET_WINDOW_LAY_5", new SeatRule { Contact = belly, Face = belly } },
             { "suwari1", sitting },
-            { "BETA_PET_WINDOW_LAY_6", new SeatRule { Contact = crossLegged, Face = crossLegged } },
             { "suwari3", new SeatRule { Contact = flat, Face = flat } },
-            { "sippose39", new SeatRule { Contact = flat, Face = flat } },
-            { "sipposeC06", new SeatRule { Contact = flat, Face = flat } },
             { "WINDOW_LAY_8", new SeatRule { Contact = flat, Face = flat } },
-            { "BETA_PET_WINDOW_LAY_7", new SeatRule { Contact = flat, Face = flat } },
         };
     }
 

@@ -107,7 +107,8 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   [-styles feminine,happy,...]` and `AddMoveStates.Run` if the set of clips changed. Clips keep their GUIDs when
   converted again. A loop with a high loop cost (in the log; above ~1) jerks at its seam: leave it out.
 - `AddMoveStates` also adds the upstream sit poses and idles the controller didn't use to its blend trees (`SitExtras`,
-  `IdleExtras`); the pose and idle counts come from the catalog, not the scene's `totalWindowSitAnimations` and
+  `IdleExtras`), except the ones that are broken on every model (`SitDropped`, taken out again if a tree has them;
+  the poses after them move up one index); the pose and idle counts come from the catalog, not the scene's `totalWindowSitAnimations` and
   `totalIdleAnimations`. Every sit pose needs a seat rule in `AvatarWindowHandler.BuildSeatRules` (what rests on the
   edge), or it keeps the seat of the pose before it; `MATEENGINE_SIT_POSE=<index>` with `MATEENGINE_LAYER_DEBUG=1`
   logs how far each body part is below the edge.

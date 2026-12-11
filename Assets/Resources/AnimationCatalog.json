@@ -100,47 +100,27 @@
     },
     {
       "index": 16,
-      "clip": "sippose39"
-    },
-    {
-      "index": 17,
-      "clip": "sipposeC06"
-    },
-    {
-      "index": 18,
       "clip": "WINDOW_LAY_8"
     },
     {
-      "index": 19,
+      "index": 17,
       "clip": "WINDOW_LAY_9"
     },
     {
-      "index": 20,
+      "index": 18,
       "clip": "WINDOW_LAY_10"
     },
     {
-      "index": 21,
+      "index": 19,
       "clip": "BETA_PET_WINDOW_LAY_2"
     },
     {
-      "index": 22,
+      "index": 20,
       "clip": "BETA_PET_WINDOW_LAY_3"
     },
     {
-      "index": 23,
+      "index": 21,
       "clip": "BETA_PET_WINDOW_LAY_4"
-    },
-    {
-      "index": 24,
-      "clip": "BETA_PET_WINDOW_LAY_5"
-    },
-    {
-      "index": 25,
-      "clip": "BETA_PET_WINDOW_LAY_6"
-    },
-    {
-      "index": 26,
-      "clip": "BETA_PET_WINDOW_LAY_7"
     }
   ],
   "idlesFemale": [
