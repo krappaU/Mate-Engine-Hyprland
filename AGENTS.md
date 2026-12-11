@@ -17,7 +17,7 @@ shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayl
 | `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
 | `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
 | `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: X11 calls, or the Hyprland integration when one is active. |
-| `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose, the occluder that hides what's behind the window. `AvatarWindowHandler.Moves.cs` (same class): floating to another seat or a monitor's bottom by herself; `AvatarAutoMove` decides when and where. Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
+| `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose, the occluder that hides what's behind the window. `AvatarWindowHandler.Moves.cs` (same class): walking along what she sits on, jumping (or floating) to another seat or a monitor's bottom by herself; `AvatarAutoMove` decides when and where. `AvatarWindowHandler.Preview.cs`: the Animations page's previews. Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
 | `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
 | `Assets/MATE ENGINE - Scripts/AI/` | AI chat and reactions: the chat engine setting (`ChatEngineSelector`), chat commands and buttons, Ollama-written reactions (`OllamaReactions`, used by `AvatarHandlers/AvatarRandomMessages.cs`), cursor gestures, bubble placement, the reaction settings page and radial menu item. The Ollama client is in `Assets/ollama-unity/`. |
@@ -72,8 +72,8 @@ Test in a nested Hyprland instead:
 
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
-`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<style>` (always
-that walk, e.g. `feminine`). Per-process VRAM is in
+`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<part of a clip name>` (always
+that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
 ## Things that bite
@@ -90,17 +90,37 @@ that walk, e.g. `feminine`). Per-process VRAM is in
   elsewhere without it in mind. The window size setting (Normal, Big, Small) is a zoom.
 - Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
 - The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
-  `AvatarAnimatorControllerV2.controller`. Its Walk state comes from `Assets/Editor/AddWalkState.cs`
-  (`-executeMethod AddWalkState.Run`; running it again changes nothing): a blend tree of the `Walk_*` clips in
-  `Assets/MATE ENGINE - Animations/Walks`, one per `WalkIndex`, in the order of their names. It also adds Idle ->
-  WindowSit on `isWindowSit` (WindowSit was only reached from Drag): she sits down where she walked to.
-- The walks are converted from the Bandai Namco Research Motion Dataset 1 (CC BY-NC 4.0: non-commercial, credited in
-  `NOTICE.txt`, keep it that way) by `Assets/Editor/BvhWalks.cs`. The BVH files are not in the repository: clone the
-  dataset, then `-executeMethod BvhWalks.Run -bvhDir <dataset-1>/data [-styles feminine,happy,...]` and
-  `AddWalkState.Run` if the set of clips changed. Clips keep their GUIDs when converted again.
+  `AvatarAnimatorControllerV2.controller`. Its Walk and jump states come from `Assets/Editor/AddMoveStates.cs`
+  (`-executeMethod AddMoveStates.Run`; running it again changes nothing): Walk is a blend tree of the `Walk_*` clips
+  in `Assets/MATE ENGINE - Animations/Walks`, one per `WalkIndex`, in the order of their names; each jump (`JumpKinds`)
+  is `<name>Start`, `<name>Air` and `<name>Land` playing the clips in `Animations/Jumps`. It also adds Idle -> WindowSit on `isWindowSit` (WindowSit was only
+  reached from Drag): she sits down where she walked to. And it writes `Assets/Resources/AnimationCatalog.json`, which
+  clip each index of the walk, sit pose and idle blend trees plays, and the jumps with their timings: the Animations
+  settings page (`AnimationPrefs`, `Settings/AnimationSettingsMenu.cs`) turns clips off per model by name. Run it after
+  changing those blend trees or the jump clips.
+- The walks, runs, steps to the side, walking backwards (all in the Walk blend tree; `AvatarWindowHandler.Gait`, picked
+  by distance in `PickGait`) and the gestures (the Gesture state, mirrored to point at the mouse pointer; while she
+  sits, a wave plays on the "Gesture Layer", masked to her right arm by `RightArmMask.mask`, faded in and out by
+  `AvatarWindowHandler.Gestures.cs`) are converted from the Bandai Namco Research Motion Dataset 1 (CC BY-NC 4.0:
+  non-commercial, credited in `NOTICE.txt`, keep it that way) by `Assets/Editor/BvhWalks.cs`. The BVH files are not in
+  the repository: clone the dataset, then `-executeMethod BvhWalks.Run -bvhDir <dataset-1>/data [-contents walk,run,...]
+  [-styles feminine,happy,...]` and `AddMoveStates.Run` if the set of clips changed. Clips keep their GUIDs when
+  converted again. A loop with a high loop cost (in the log; above ~1) jerks at its seam: leave it out.
+- `AddMoveStates` also adds the upstream sit poses and idles the controller didn't use to its blend trees (`SitExtras`,
+  `IdleExtras`); the pose and idle counts come from the catalog, not the scene's `totalWindowSitAnimations` and
+  `totalIdleAnimations`. Every sit pose needs a seat rule in `AvatarWindowHandler.BuildSeatRules` (what rests on the
+  edge), or it keeps the seat of the pose before it; `MATEENGINE_SIT_POSE=<index>` with `MATEENGINE_LAYER_DEBUG=1`
+  logs how far each body part is below the edge.
+- The jump clips are KayKit Character Animations' jump (Jump_Start, Jump_Idle, Jump_Land) and its two whole jumps cut
+  at take-off and touch-down (JumpShort_*, JumpLong_*) (CC0, Kay Lousberg), imported by `Assets/Editor/KayKitJumps.cs`
+  (`-executeMethod KayKitJumps.Run -fbx <pack>/Animations/fbx/Rig_Medium/Rig_Medium_MovementBasic.fbx`; the pack is not
+  in the repository), arms lowered. Their height is in the pose (root height baked) except in the whole jumps' air
+  part, so the window carries her along the arc only between take-off and landing (phases 40-43 in
+  `AvatarWindowHandler.Moves.cs`); the whole jumps' air plays faster or slower (`JumpAirSpeed`) to last the flight.
 - `IKFix` pins the feet to the animation's IK goals in practically every state (the Eat Layer's IK pass rests in a
   state named "Idle", which it checks). Clips without IK goal curves (the converted walks, anything made by script)
-  have their goals at the body's center: the legs fold up. It skips the Walk state; do the same for new such states.
+  have their goals at the body's center: the legs fold up. It skips the Walk and Gesture states; do the same for new
+  such states.
 - `AvatarGravityController` pushes the hair against window movement (meant for dragging); it ignores the window
   while she walks (`AvatarWindowHandler.Walking`).
 - Unity's own Wayland backend (SDL inside `UnityPlayer.so`) frees a monitor's record when its `wl_output` goes away
