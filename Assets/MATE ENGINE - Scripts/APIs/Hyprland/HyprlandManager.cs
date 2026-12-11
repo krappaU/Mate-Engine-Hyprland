@@ -1189,6 +1189,14 @@ namespace APIs.Hyprland
 
         public string GetWindowTitle(IntPtr window) => FindClientByWindowId(window)?.title ?? string.Empty;
 
+        /// <summary>The window with the keyboard focus, as of the last client list (zero: none).</summary>
+        public IntPtr GetActiveWindow()
+        {
+            foreach (var client in _Clients)
+                if (client.Value.focusHistoryID == 0) return client.Key;
+            return IntPtr.Zero;
+        }
+
         public string GetClassName(IntPtr window)
         {
             var className = FindClientByWindowId(window)?.initialClass ?? string.Empty;

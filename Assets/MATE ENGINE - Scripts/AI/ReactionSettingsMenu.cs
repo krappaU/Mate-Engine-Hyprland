@@ -119,6 +119,11 @@ public static class ReactionSettingsMenu
         Slider("TIME BETWEEN LINES", "The shortest time between two lines for cursor gestures.", 5f, 300f, true,
             () => Data.reactionTouchCooldown, v => Data.reactionTouchCooldown = v, Seconds);
 
+        Subtitle("WHAT YOU DO");
+        Toggle("YOUR WINDOW", "Ollama learns which app you work in and its window's title (the focused window), so her lines " +
+            "can be about what you do. Titles can show what you read or write: turn it off to keep them to yourself.",
+            () => Data.reactionFocusedWindow, v => Data.reactionFocusedWindow = v);
+
         Subtitle("BUBBLE AND OLLAMA");
         Slider("BUBBLE SHOWS FOR", "How long a line stays on screen once written.", 3f, 30f, true,
             () => Data.reactionBubbleSeconds, v => Data.reactionBubbleSeconds = v, Seconds);
@@ -152,6 +157,7 @@ public static class ReactionSettingsMenu
         data.reactionOllamaInterval = d.reactionOllamaInterval;
         data.reactionOllamaTimeout = d.reactionOllamaTimeout;
         data.reactionRecentLines = d.reactionRecentLines;
+        data.reactionFocusedWindow = d.reactionFocusedWindow;
         Save();
         foreach (var r in refreshers) r();
     }

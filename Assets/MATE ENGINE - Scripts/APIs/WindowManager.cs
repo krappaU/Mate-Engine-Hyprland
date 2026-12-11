@@ -1477,6 +1477,23 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return "";
     }
 
+    /// <summary>The window the user works in: the one with the keyboard focus (zero when unknown or none).</summary>
+    public IntPtr GetActiveWindow()
+    {
+        if (_windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland)
+            return hyprland.GetActiveWindow();
+        if (_windowManagerImplementation != null || _display == IntPtr.Zero || _netActiveWindow == IntPtr.Zero)
+            return IntPtr.Zero;
+        if (XGetWindowProperty(_display, _rootWindow, _netActiveWindow, 0, 1, false, (IntPtr)XaWindow,
+                out var type, out int format, out ulong nItems, out _, out IntPtr prop) == 0 && prop != IntPtr.Zero)
+        {
+            var window = type == (IntPtr)XaWindow && format == 32 && nItems > 0 ? Marshal.ReadIntPtr(prop) : IntPtr.Zero;
+            XFree(prop);
+            return window;
+        }
+        return IntPtr.Zero;
+    }
+
     public string GetClassName(IntPtr window)
     {
         if(_windowManagerImplementation != null)

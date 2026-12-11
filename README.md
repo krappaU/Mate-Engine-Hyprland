@@ -70,6 +70,8 @@ Everywhere:
   - for cursor gestures in any pose, once the cursor has stayed on her for a moment: head pats, the cursor resting
     in front of her face, tickling her feet, holding hands, and pokes (a quick click on her head or body);
   - an idle line now and then (50% every 30 s, in any pose), with the time of day, pose and window;
+  - with those, the app and title of the window you work in (the focused one), unless "Your window" is off in the
+    Reaction settings;
   - a welcome back after 5 minutes without input (no idle lines meanwhile).
 
   Requests are rate-limited (one at a time, 3 s apart, cooldowns per kind); the preset line is shown when Ollama is

@@ -218,6 +218,8 @@ public class SaveLoadHandler : MonoBehaviour
         // her last lines sent with each request (so she doesn't repeat herself); also how many lines the time is left
         // out of the prompt after she mentioned it
         public int reactionRecentLines = 6;
+        // tell Ollama the app and title of the window the user works in (the focused one)
+        public bool reactionFocusedWindow = true;
         public bool useKWinApi = false;
         public bool allowHyprlandMonitorSitting = false;
         // native Wayland on Hyprland: show the avatar on every workspace instead of the one it was dropped on

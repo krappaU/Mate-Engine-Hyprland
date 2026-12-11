@@ -175,7 +175,7 @@ public static class OllamaReactions
         }
     }
 
-    /// <summary>The time, the pose and the window the avatar sits on (main thread).</summary>
+    /// <summary>The time, the pose, the window the avatar sits on and the one the user works in (main thread).</summary>
     static IEnumerable<string> Context()
     {
         if (TimeMentionedRecently)
@@ -207,6 +207,35 @@ public static class OllamaReactions
             string state = CurrentStateDescription();
             if (state != null) yield return state;
         }
+
+        string doing = DescribeUserWindow(sit != null ? sit.SnappedWindow : IntPtr.Zero);
+        if (doing != null) yield return doing;
+    }
+
+    /// <summary>The window the user works in (the focused one), unless that is off (Reaction settings) or unknown.</summary>
+    static string DescribeUserWindow(IntPtr sitsOn)
+    {
+        if (SaveLoadHandler.Instance?.data?.reactionFocusedWindow != true) return null;
+        IntPtr focused;
+        try
+        {
+            focused = WindowManager.Instance != null ? WindowManager.Instance.GetActiveWindow() : IntPtr.Zero;
+        }
+        catch
+        {
+            return null;
+        }
+        if (focused == IntPtr.Zero) return null;
+        if (focused == sitsOn) return "The user is working in that window, the one you sit on.";
+        // (not her own window, nor the screen's edge or a bar)
+        int pid = 0;
+        try { pid = WindowManager.Instance.GetWindowPid(focused); } catch { }
+        if (pid == System.Diagnostics.Process.GetCurrentProcess().Id) return null;
+        string app = SafeWindowManager(w => w.GetClassName(focused));
+        if (app == "hyprland.imaginary" || SafeWindowManager(w => w.IsDock(focused) ? "dock" : null) != null) return null;
+        string title = SafeWindowManager(w => w.GetWindowTitle(focused));
+        if (string.IsNullOrEmpty(app) && string.IsNullOrEmpty(title)) return null;
+        return $"The user is working in {DescribeWindow(app, title)}. You may mention it if it fits.";
     }
 
     // what kind of app a window class is: the class alone ("kitty") makes the model talk about the name
@@ -242,7 +271,9 @@ public static class OllamaReactions
     {
         string kind = AppKind(app);
         title = title?.Trim();
-        bool pathOnly = !string.IsNullOrEmpty(title) && (title.StartsWith("~") || title.StartsWith("/")) && !title.Contains(" ");
+        // a shell's title: a path, or user@host:path
+        bool pathOnly = !string.IsNullOrEmpty(title) && !title.Contains(" ") &&
+                        (title.StartsWith("~") || title.StartsWith("/") || Regex.IsMatch(title, @"^[\w.-]+@[\w.-]+:[~/]"));
         bool informative = !string.IsNullOrEmpty(title) && title.Length >= 3 && !pathOnly &&
                            !string.Equals(title, app, StringComparison.OrdinalIgnoreCase);
         string what = kind != null ? $"the user's {kind}" : !string.IsNullOrEmpty(app) ? $"one of the user's windows ({app})" : "one of the user's windows";
