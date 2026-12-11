@@ -51,14 +51,19 @@ public partial class AvatarWindowHandler
     /// <summary>She is floating somewhere by herself.</summary>
     public static bool Traveling => _traveler != null && _traveler._trip != null;
 
+    /// <summary>She walks along the bottom of a monitor: the window moves under her, her body doesn't.</summary>
+    public static bool Walking => Traveling && _traveler._trip.Walk;
+
     /// <summary>When she last arrived somewhere by herself (unscaled time).</summary>
     public static float ArrivedAt { get; private set; } = -100f;
 
     const float LiftSeconds = 0.35f;
     const float TurnSeconds = 0.3f;
-    // the Walk state's clip (WalkRM): how far its root goes in a second, in the humanoid's units
-    const float WalkUnitsPerSecond = 1.5366f;
     static readonly int isWalkingParam = Animator.StringToHash("isWalking");
+    // the Walk state is a blend tree of the controller's Walk_* clips, one per WalkIndex (in the order of their names)
+    static readonly int walkIndexParam = Animator.StringToHash("WalkIndex");
+    List<string> _walkNames;
+    int _lastWalk = -1;
     const float SettleStandSeconds = 0.45f;
     const float SpeedPxPerSecond = 1800f;
     static readonly int isDraggingParam = Animator.StringToHash("isDragging");
@@ -209,6 +214,7 @@ public partial class AvatarWindowHandler
             _trip.WalkToX = win.x + (target.Spot.x - hx);
             _trip.BaseRotation = animator.transform.rotation;
             _trip.WalkRotation = WalkRotation(_trip.Dir);
+            PickWalk();
             animator.SetBool(isWalkingParam, true);
             SitDebug($"walks to {target.Spot.x:F0} ({Mathf.Abs(target.Spot.x - hx):F0} px)", false);
             return true;
@@ -268,8 +274,43 @@ public partial class AvatarWindowHandler
         trip.LastFootX = fx;
     }
 
-    /// <summary>How fast her walk goes, in desktop px per second (her stride: the clip's root speed at her scale).</summary>
-    float WalkSpeedPx() => WalkUnitsPerSecond * animator.humanScale * animator.transform.lossyScale.y * PxPerWorldUnit();
+    /// <summary>One of her walks, not the one she had last time (MATEENGINE_WALK=&lt;part of a name&gt;: that one).</summary>
+    void PickWalk()
+    {
+        if (!animator.parameters.Any(p => p.nameHash == walkIndexParam)) return;
+        _walkNames ??= animator.runtimeAnimatorController.animationClips.Select(c => c.name).Where(n => n.StartsWith("Walk_"))
+            .Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
+        if (_walkNames.Count == 0) return;
+        var wanted = Environment.GetEnvironmentVariable("MATEENGINE_WALK");
+        int pick = string.IsNullOrEmpty(wanted) ? -1 : _walkNames.FindIndex(n => n.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0);
+        if (pick < 0)
+        {
+            pick = UnityEngine.Random.Range(0, _walkNames.Count);
+            if (pick == _lastWalk && _walkNames.Count > 1) pick = (pick + 1) % _walkNames.Count;
+        }
+        _lastWalk = pick;
+        animator.SetFloat(walkIndexParam, pick);
+        SitDebug($"walk: {_walkNames[pick]}", false);
+    }
+
+    /// <summary>How fast her walk goes, in desktop px per second (her stride: the walk clip's root speed at her scale).</summary>
+    float WalkSpeedPx()
+    {
+        float units = 1.5f;
+        var clips = animator.IsInTransition(0) ? animator.GetNextAnimatorClipInfo(0) : animator.GetCurrentAnimatorClipInfo(0);
+        AnimationClip clip = null;
+        float weight = 0f;
+        foreach (var c in clips)
+            if (c.clip != null && c.weight > weight) { weight = c.weight; clip = c.clip; }
+        if (clip != null)
+        {
+            var v = clip.averageSpeed;
+            float speed = new Vector2(v.x, v.z).magnitude;
+            if (speed > 0.05f) units = speed;
+            SitDebug($"walk: {clip.name} goes {speed:F3} units/s", false);
+        }
+        return units * animator.humanScale * animator.transform.lossyScale.y * PxPerWorldUnit();
+    }
 
     /// <summary>Where her hips go now (the window may have moved), or null when the target is gone.</summary>
     Vector2? TripDestination(Trip trip)

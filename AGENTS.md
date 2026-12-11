@@ -72,7 +72,8 @@ Test in a nested Hyprland instead:
 
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
-`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr). Per-process VRAM is in
+`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<style>` (always
+that walk, e.g. `feminine`). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
 ## Things that bite
@@ -90,7 +91,17 @@ Test in a nested Hyprland instead:
 - Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
 - The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
   `AvatarAnimatorControllerV2.controller`. Its Walk state comes from `Assets/Editor/AddWalkState.cs`
-  (`-executeMethod AddWalkState.Run`; running it again changes nothing).
+  (`-executeMethod AddWalkState.Run`; running it again changes nothing): a blend tree of the `Walk_*` clips in
+  `Assets/MATE ENGINE - Animations/Walks`, one per `WalkIndex`, in the order of their names.
+- The walks are converted from the Bandai Namco Research Motion Dataset 1 (CC BY-NC 4.0: non-commercial, credited in
+  `NOTICE.txt`, keep it that way) by `Assets/Editor/BvhWalks.cs`. The BVH files are not in the repository: clone the
+  dataset, then `-executeMethod BvhWalks.Run -bvhDir <dataset-1>/data [-styles feminine,happy,...]` and
+  `AddWalkState.Run` if the set of clips changed. Clips keep their GUIDs when converted again.
+- `IKFix` pins the feet to the animation's IK goals in practically every state (the Eat Layer's IK pass rests in a
+  state named "Idle", which it checks). Clips without IK goal curves (the converted walks, anything made by script)
+  have their goals at the body's center: the legs fold up. It skips the Walk state; do the same for new such states.
+- `AvatarGravityController` pushes the hair against window movement (meant for dragging); it ignores the window
+  while she walks (`AvatarWindowHandler.Walking`).
 - Unity's own Wayland backend (SDL inside `UnityPlayer.so`) frees a monitor's record when its `wl_output` goes away
   but keeps it in its output list, and crashes when another `wl_output` appears (monitors that drop off in deep
   sleep and come back). `launch.sh` preloads `libMEPreload.so`, which hides `wl_output` removals from it; run the

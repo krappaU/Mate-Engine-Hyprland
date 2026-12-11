@@ -6,3 +6,13 @@ This software includes third-party components:
   Source: https://huggingface.co/Qwen/Qwen2.5-1.5B
 
 See Third Party Licenses/Qwen 2.5 1.5b/LICENSE.txt for full license text.
+
+- Walk animations (Assets/MATE ENGINE - Animations/Walks/Walk_*.anim): converted from the Bandai-Namco-Research-
+  Motiondataset-1 by Bandai Namco Research Inc. (CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/)
+  Source: https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset
+  Changes: retargeted from BVH to Unity humanoid clips, trimmed to two-step loops, fingers added from an idle pose
+  (Assets/Editor/BvhWalks.cs). Non-commercial use only.
+  Paper: Kobayashi et al., "Motion Capture Dataset for Practical Use of AI-based Motion Editing and Stylization",
+  arXiv:2306.08861 (2023).
+
+See Third Party Licenses/Bandai Namco Research Motion Dataset/LICENSE.txt for full license text.

@@ -82,8 +82,8 @@ Everywhere:
 - **Moving on her own** (Settings > Window Feature, and an item in the radial menu): every few minutes she changes
   pose where she sits, floats over (in the pose she has when carried) to another window's top edge, a bar or the
   screen's bottom edge and sits down there, or gets up and stands on the bottom of the screen; standing there, she
-  walks along it now and then (turned sideways, her feet keeping their place on the
-  ground) or goes to sit somewhere. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
+  walks along it now and then (turned sideways, in one of eight motion-captured walks, her feet keeping their place
+  on the ground) or goes to sit somewhere. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
   other window covers, never maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors"
   is on. Not while a menu is open or she is talking, dancing or sleeping; grabbing her ends a trip.
 - **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the
@@ -183,6 +183,10 @@ Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-forc
 - [MateEngine](https://github.com/shinyflvre/Mate-Engine) by shinyflvre (Johnson Jason) and contributors.
 - [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port) by Marksonthegamer: the Linux
   port this fork builds on. Its README (including 简体中文) covers the features shared with upstream.
+
+- Walk animations: adapted from the [Bandai Namco Research Motion Dataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)
+  by Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (non-commercial use
+  only).
 
 Licensed under the MateEngine Pro License v2.0 (see [LICENSE](LICENSE)): free of charge, source available, no
 selling. Third-party components are listed in [NOTICE.txt](NOTICE.txt) and `Third Party Licenses/`.
