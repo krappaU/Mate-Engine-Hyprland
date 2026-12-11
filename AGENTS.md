@@ -88,6 +88,9 @@ Test in a nested Hyprland instead:
   menu that doesn't fit on screen: don't size the window, the camera's ortho size or CanvasScaler references
   elsewhere without it in mind. The window size setting (Normal, Big, Small) is a zoom.
 - Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
+- The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
+  `AvatarAnimatorControllerV2.controller`. Its Walk state comes from `Assets/Editor/AddWalkState.cs`
+  (`-executeMethod AddWalkState.Run`; running it again changes nothing).
 
 ## Commits
 

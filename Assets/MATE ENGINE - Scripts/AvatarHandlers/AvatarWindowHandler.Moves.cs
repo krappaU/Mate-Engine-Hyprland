@@ -8,6 +8,8 @@ using UnityEngine;
 /// window's top edge, a bar or the screen's bottom edge and sits down there, or to the bottom of a monitor and stands.
 /// Targets are what can be seen: windows on the workspaces shown (the window list has only those), at a spot of their
 /// top edge no other window covers, never maximized or fullscreen ones, with room above the edge for her.
+/// Standing on a monitor's bottom, she walks to another spot of it (the Walk state, an in-place walk cycle: the window
+/// moves at her stride), turned sideways, and turns back to the user when she gets there.
 /// </summary>
 public partial class AvatarWindowHandler
 {
@@ -26,7 +28,15 @@ public partial class AvatarWindowHandler
     sealed class Trip
     {
         public MoveTarget Target;
-        public int Phase;       // 0 getting into the carried pose, 1 floating, 2 standing: feet onto the bottom
+        public int Phase;       // 0 getting into the carried pose, 1 floating, 2 standing: feet onto the bottom;
+                                // walking: 10 turning to where she goes, 11 walking, 12 turning back
+        public bool Walk;
+        public float Dir;       // walking: +1 right, -1 left
+        public Quaternion BaseRotation, WalkRotation;
+        public float WalkX, WalkToX, SpeedPx;
+        // how fast the foot on the ground goes back in the window (the window follows it: no sliding)
+        public float FootSum, FootTime, LastFootX, ClipSpeedPx;
+        public int LastFoot = -1;
         public float PhaseStart;
         public Vector2 From;
         public float Duration, Arc;
@@ -45,6 +55,10 @@ public partial class AvatarWindowHandler
     public static float ArrivedAt { get; private set; } = -100f;
 
     const float LiftSeconds = 0.35f;
+    const float TurnSeconds = 0.3f;
+    // the Walk state's clip (WalkRM): how far its root goes in a second, in the humanoid's units
+    const float WalkUnitsPerSecond = 1.5366f;
+    static readonly int isWalkingParam = Animator.StringToHash("isWalking");
     const float SettleStandSeconds = 0.45f;
     const float SpeedPxPerSecond = 1800f;
     static readonly int isDraggingParam = Animator.StringToHash("isDragging");
@@ -111,7 +125,10 @@ public partial class AvatarWindowHandler
         foreach (var m in monitors)
         {
             if (!Allowed(m)) continue;
+            // (on her monitor: somewhere else than where she is, if it has room)
             float x = m.x + m.width * UnityEngine.Random.Range(0.15f, 0.85f);
+            for (int i = 0; i < 6 && m.Equals(here) && Mathf.Abs(x - hx) < Mathf.Min(300f, m.width * 0.2f); i++)
+                x = m.x + m.width * UnityEngine.Random.Range(0.15f, 0.85f);
             targets.Add(new MoveTarget { Spot = new Vector2(x, m.yMax), Monitor = m, Name = "the bottom of a monitor" });
         }
         SitDebug($"places to go: {string.Join(", ", targets.Select(t => $"{t.Name} {t.Spot.x:F0},{t.Spot.y:F0}"))}", false);
@@ -147,23 +164,112 @@ public partial class AvatarWindowHandler
         return legs * 1.08f * PxPerWorldUnit();
     }
 
-    /// <summary>Starts floating to <paramref name="target"/> (getting up first if she sits). False when she can't now.</summary>
+    bool? _hasWalk;
+    bool HasWalk => _hasWalk ??= animator.parameters.Any(p => p.nameHash == isWalkingParam && p.type == AnimatorControllerParameterType.Bool);
+
+    /// <summary>She stands (Idle) with her soles on the bottom of the monitor she is on: she can walk along it.</summary>
+    public bool StandsOnBottom(out RectInt monitor)
+    {
+        monitor = default;
+        if (animator == null || snappedHWND != IntPtr.Zero || controller == null || controller.isDragging || !HasWalk) return false;
+        if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Idle") || animator.IsInTransition(0)) return false;
+        if (!ComputeZoneDesktop(out float hx, out float hy)) return false;
+        var m = MonitorAt(WindowManager.Instance.GetAllMonitors().Values.ToList(), hx, hy);
+        if (m == null || !LowestContactDesktopY(new[] { SeatContact.Feet }, out float soleY) || Mathf.Abs(soleY - m.Value.yMax) > 10f)
+            return false;
+        monitor = m.Value;
+        return true;
+    }
+
+    /// <summary>
+    /// Starts going to <paramref name="target"/>: walking along the bottom she stands on, or else floating (getting up
+    /// first if she sits). False when she can't now.
+    /// </summary>
     public bool StartTrip(MoveTarget target)
     {
         if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
+        bool walk = target.Stands && StandsOnBottom(out var on) && on.Equals(target.Monitor) &&
+                    ComputeZoneDesktop(out float hx, out _) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt win);
         if (snappedHWND != IntPtr.Zero) ClearSnapAndHide();
         _poseSwitch = null;
         _poseBlendStart = -1f;
         _trip = new Trip { Target = target, PhaseStart = Time.unscaledTime, HipHeight = hipHeight };
         _traveler = this;
+        WindowManager.Instance.SetMovedByCode(true);
+        if (walk)
+        {
+            ComputeZoneDesktop(out hx, out _);
+            WindowManager.Instance.GetWindowRect(unityHWND, out win);
+            _trip.Walk = true;
+            _trip.Phase = 10;
+            _trip.Dir = Mathf.Sign(target.Spot.x - hx);
+            _trip.WalkX = win.x;
+            _trip.WalkToX = win.x + (target.Spot.x - hx);
+            _trip.BaseRotation = animator.transform.rotation;
+            _trip.WalkRotation = WalkRotation(_trip.Dir);
+            animator.SetBool(isWalkingParam, true);
+            SitDebug($"walks to {target.Spot.x:F0} ({Mathf.Abs(target.Spot.x - hx):F0} px)", false);
+            return true;
+        }
         // the pose she has when carried
         animator.SetBool(isDraggingParam, true);
-        WindowManager.Instance.SetMovedByCode(true);
         SitDebug($"floats to {target.Name} at {target.Spot.x:F0},{target.Spot.y:F0}", false);
         return true;
     }
+
+    /// <summary>Her rotation turned sideways, to walk right (+1) or left (-1) on the screen.</summary>
+    Quaternion WalkRotation(float dir)
+    {
+        var cam = targetCamera != null ? targetCamera : Camera.main;
+        if (cam == null) return animator.transform.rotation;
+        // her front: where her toes point (the model's forward axis isn't the same for every model)
+        var toes = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+        var front = toes != null && boneLFoot != null ? toes.position - boneLFoot.position : animator.transform.forward;
+        front = Vector3.ProjectOnPlane(front, Vector3.up);
+        var to = Vector3.ProjectOnPlane(cam.transform.right * dir, Vector3.up);
+        if (front.sqrMagnitude < 1e-8f || to.sqrMagnitude < 1e-8f) return animator.transform.rotation;
+        return Quaternion.FromToRotation(front.normalized, to.normalized) * animator.transform.rotation;
+    }
+
+    /// <summary>
+    /// The point on the ground (of the lower foot: its heel end or its toes, whichever is lower) and how far it went
+    /// in the window since the last frame; after the first step the window's speed follows it, so her feet don't
+    /// slide whatever the model's proportions.
+    /// </summary>
+    void MeasureStride(Trip trip, int windowX)
+    {
+        bool Ground(Transform foot, HumanBodyBones toesBone, out float x, out float y)
+        {
+            x = y = 0f;
+            if (foot == null || !ComputeDesktopFromWorld(foot.position, out x, out y)) return false;
+            var toes = animator.GetBoneTransform(toesBone);
+            if (toes != null && ComputeDesktopFromWorld(toes.position, out float tx, out float ty) && ty > y) { x = tx; y = ty; }
+            return true;
+        }
+        if (!Ground(boneLFoot, HumanBodyBones.LeftToes, out float lx, out float ly) ||
+            !Ground(boneRFoot, HumanBodyBones.RightToes, out float rx, out float ry)) return;
+        int foot = ly >= ry ? 0 : 1;
+        float fx = (foot == 0 ? lx : rx) - windowX;
+        float dt = Time.deltaTime;
+        if (foot == trip.LastFoot && dt > 0f)
+        {
+            trip.FootSum += Mathf.Abs(fx - trip.LastFootX);
+            trip.FootTime += dt;
+            // (from the second step on; within a sensible range of the clip's speed)
+            if (trip.FootTime > 0.4f)
+            {
+                float measured = Mathf.Clamp(trip.FootSum / trip.FootTime, trip.ClipSpeedPx * 0.6f, trip.ClipSpeedPx * 1.4f);
+                trip.SpeedPx = Mathf.Lerp(trip.SpeedPx, measured, Mathf.Clamp01(dt * 3f));
+            }
+        }
+        trip.LastFoot = foot;
+        trip.LastFootX = fx;
+    }
+
+    /// <summary>How fast her walk goes, in desktop px per second (her stride: the clip's root speed at her scale).</summary>
+    float WalkSpeedPx() => WalkUnitsPerSecond * animator.humanScale * animator.transform.lossyScale.y * PxPerWorldUnit();
 
     /// <summary>Where her hips go now (the window may have moved), or null when the target is gone.</summary>
     Vector2? TripDestination(Trip trip)
@@ -196,6 +302,43 @@ public partial class AvatarWindowHandler
         float t = Time.unscaledTime - trip.PhaseStart;
         switch (trip.Phase)
         {
+            case 10: // turning to where she goes (the walk starts meanwhile)
+            {
+                float u = Mathf.Clamp01(t / TurnSeconds);
+                animator.transform.rotation = Quaternion.Slerp(trip.BaseRotation, trip.WalkRotation, u * u * (3f - 2f * u));
+                if (u < 1f) return;
+                trip.SpeedPx = trip.ClipSpeedPx = WalkSpeedPx();
+                trip.Phase = 11;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            }
+            case 11: // walking: the window goes along at her stride
+            {
+                if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
+                // (the animation's time: her stride)
+                trip.WalkX += trip.Dir * trip.SpeedPx * Time.deltaTime;
+                bool there = trip.Dir > 0f ? trip.WalkX >= trip.WalkToX : trip.WalkX <= trip.WalkToX;
+                if (there) trip.WalkX = trip.WalkToX;
+                int x = Mathf.RoundToInt(trip.WalkX);
+                if (x != r.x) WindowManager.Instance.SetWindowPosition(new Vector2Int(x, r.y));
+                MeasureStride(trip, r.x);
+                if (!there) return;
+                if (trip.FootTime > 0f)
+                    SitDebug($"walk: the clip's stride {trip.ClipSpeedPx:F0} px/s, the foot on the ground {trip.FootSum / trip.FootTime:F0} px/s back in the window, the window {trip.SpeedPx:F0} px/s", false);
+                animator.SetBool(isWalkingParam, false);
+                trip.Phase = 12;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            }
+            case 12: // turning back to the user
+            {
+                float u = Mathf.Clamp01(t / TurnSeconds);
+                animator.transform.rotation = Quaternion.Slerp(trip.WalkRotation, trip.BaseRotation, u * u * (3f - 2f * u));
+                if (u < 1f) return;
+                SitDebug($"walked to {trip.Target.Spot.x:F0}", false);
+                EndTrip(true);
+                return;
+            }
             case 0: // getting into the carried pose, where she is
             {
                 if (t < LiftSeconds) return;
@@ -284,8 +427,13 @@ public partial class AvatarWindowHandler
     void EndTrip(bool arrived)
     {
         if (_trip == null) return;
+        if (_trip.Walk && animator != null)
+        {
+            animator.SetBool(isWalkingParam, false);
+            animator.transform.rotation = _trip.BaseRotation;
+        }
         // (not grabbed: out of the carried pose)
-        if (animator != null && controller != null && !controller.isDragging) animator.SetBool(isDraggingParam, false);
+        else if (animator != null && controller != null && !controller.isDragging) animator.SetBool(isDraggingParam, false);
         _trip = null;
         if (_traveler == this) _traveler = null;
         WindowManager.Instance?.SetMovedByCode(false);

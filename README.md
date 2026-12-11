@@ -77,8 +77,9 @@ Everywhere:
   pose (she blends into it, then rests on the edge again).
 - **Moving on her own** (Settings > Window Feature, and an item in the radial menu): every few minutes she changes
   pose where she sits, floats over (in the pose she has when carried) to another window's top edge, a bar or the
-  screen's bottom edge and sits down there, or gets up and stands on the bottom of the screen; standing, she goes to
-  sit somewhere after a while. She only goes where she can be seen: windows on the workspaces shown, at a spot no
+  screen's bottom edge and sits down there, or gets up and stands on the bottom of the screen; standing there, she
+  walks along it now and then (turned sideways, her feet keeping their place on the
+  ground) or goes to sit somewhere. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
   other window covers, never maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors"
   is on. Not while a menu is open or she is talking, dancing or sleeping; grabbing her ends a trip.
 - **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the

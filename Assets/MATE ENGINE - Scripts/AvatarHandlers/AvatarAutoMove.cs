@@ -30,7 +30,13 @@ public class AvatarAutoMove : MonoBehaviour
         go.AddComponent<AvatarAutoMove>();
     }
 
-    static float Interval(bool sitting) => Fast ? Random.Range(8f, 12f) : sitting ? Random.Range(120f, 300f) : Random.Range(60f, 180f);
+    static float Interval(bool sitting)
+    {
+        if (Fast) return Random.Range(8f, 12f);
+        var data = SaveLoadHandler.Instance.data;
+        float minutes = Mathf.Max(0.5f, sitting ? data.autoMoveSittingMinutes : data.autoMoveStandingMinutes);
+        return minutes * 60f * Random.Range(0.6f, 1.4f);
+    }
 
     void Update()
     {
@@ -78,8 +84,11 @@ public class AvatarAutoMove : MonoBehaviour
             else Go(handler, seats);
             return;
         }
-        // standing (or left somewhere): mostly she goes to sit somewhere
-        if (seats.Count > 0 && (roll < 0.75f || stands.Count == 0)) Go(handler, seats);
+        // standing (or left somewhere): mostly she goes to sit somewhere; on the bottom, she may walk along it
+        float toSeat = handler.StandsOnBottom(out var bottom) ? 0.5f : 0.75f;
+        var walks = stands.FindAll(t => t.Monitor.Equals(bottom));
+        if (seats.Count > 0 && (roll < toSeat || stands.Count == 0)) Go(handler, seats);
+        else if (toSeat < 0.75f && walks.Count > 0) Go(handler, walks);
         else if (stands.Count > 0) Go(handler, stands);
     }
 
@@ -103,7 +112,7 @@ public class AvatarAutoMove : MonoBehaviour
             if (pick <= 0f) { chosen = i; break; }
         }
         var target = options[chosen];
-        if (handler.StartTrip(target)) Debug.Log($"[AutoMove] she floats over to {target.Name}");
+        if (handler.StartTrip(target)) Debug.Log($"[AutoMove] she goes to {target.Name}");
     }
 
     static bool Busy(Animator animator)

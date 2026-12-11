@@ -135,6 +135,21 @@ public static class SettingsMenuTidy
             "Now and then she changes pose where she sits, floats over to another window's top, a bar or the screen's " +
             "bottom edge, or gets up and stands on the bottom of the screen. Also in the radial menu.",
             data.enableAutoMove, v => data.enableAutoMove = v);
+        var sliderTemplate = SettingsMenuLayout.FindDeep(mainMenu, "FPSLimit")?.gameObject;
+        void Minutes(string label, string key, string tip, float value, Action<float> set)
+        {
+            if (sliderTemplate == null) return;
+            y -= 26f; // the label is above the bar
+            SettingsMenuLayout.AddSlider(sliderTemplate, window, new Vector2(toggleX + 170f, y), label, Text(key + "_TIP", tip),
+                0.5f, 30f, false, value, v => $"{Mathf.Round(v * 2f) / 2f:0.#} MIN", v => { set(Mathf.Round(v * 2f) / 2f); Apply(); }, tipStyle);
+            y -= 46f;
+        }
+        Minutes("MOVES WHILE SITTING EVERY", "LSS_AUTOMOVE_SIT",
+            "With Move on her own: about how often she changes pose or goes somewhere else while she sits (minutes).",
+            data.autoMoveSittingMinutes, v => data.autoMoveSittingMinutes = v);
+        Minutes("MOVES WHILE STANDING EVERY", "LSS_AUTOMOVE_STAND",
+            "With Move on her own: about how often she goes to sit somewhere while she stands (minutes).",
+            data.autoMoveStandingMinutes, v => data.autoMoveStandingMinutes = v);
         Toggle("MOVE TO OTHER MONITORS", "LSS_AUTOMOVE_MONITORS",
             "With Move on her own: she also goes to other monitors (what they show: nothing on hidden workspaces). " +
             "Otherwise she stays on the monitor she's on.",

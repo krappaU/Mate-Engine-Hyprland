@@ -228,6 +228,9 @@ public class SaveLoadHandler : MonoBehaviour
         public bool enableAutoMove = false;
         // ... also to what other monitors show (their workspaces); otherwise only on her monitor
         public bool autoMoveOtherMonitors = false;
+        // ... about every this many minutes (each time somewhat more or less): while she sits, and while she stands
+        public float autoMoveSittingMinutes = 3.5f;
+        public float autoMoveStandingMinutes = 2f;
         public bool overrideRedirect = false;
 
         //ALARM
