@@ -10,13 +10,15 @@ using UnityEngine;
 /// Hang_* clips the Animations page has on, per HangIndex), her hands kept on the edge. On her next move she lets go
 /// and drops (the jump's air and landing) onto a window or the bottom of the monitor; grabbed, she is carried.
 /// Carried up to a bar and let go there (her head an arm's length under its edge, or up in it), she grabs it too.
+/// Her knuckles are kept just under the edge, and what of her is over the bar is hidden (the sitting occluder's
+/// quad): her fingers go over the edge to the far side.
 /// </summary>
 public partial class AvatarWindowHandler
 {
     static readonly int hangState = Animator.StringToHash("Base Layer.Hang");
     static readonly int hangIndexParam = Animator.StringToHash("HangIndex");
-    // the palms' centers this far above the bar's bottom edge: her fingers over it, holding on
-    const float GripInsetPx = 4f;
+    // her knuckles this far under the bar's bottom edge: the fingers above them are over the edge, out of sight
+    const float KnucklesBelowPx = 3f;
     // grabbing: the Hang pose blends in this long, while her hands go onto the edge
     const float GrabSeconds = 0.45f;
 
@@ -53,7 +55,7 @@ public partial class AvatarWindowHandler
         animator.SetFloat(hangIndexParam, AnimationPrefs.Animations.hangs.IndexOf(on[UnityEngine.Random.Range(0, on.Count)]));
     }
 
-    /// <summary>The middle of her palms (desktop px): what holds the edge.</summary>
+    /// <summary>Her knuckles (desktop px; the higher hand's height): where her fingers go over the edge.</summary>
     bool GripDesktop(out Vector2 grip)
     {
         grip = default;
@@ -64,8 +66,7 @@ public partial class AvatarWindowHandler
             var h = animator.GetBoneTransform(hand);
             if (h == null) continue;
             var f = animator.GetBoneTransform(finger);
-            var palm = f != null ? Vector3.Lerp(h.position, f.position, 0.6f) : h.position;
-            if (!ComputeDesktopFromWorld(palm, out float px, out float py)) continue;
+            if (!ComputeDesktopFromWorld(f != null ? f.position : h.position, out float px, out float py)) continue;
             y = Mathf.Min(y, py);
             x += px;
             hands++;
@@ -171,7 +172,7 @@ public partial class AvatarWindowHandler
     /// <summary>Phase 50: while the Hang pose blends in, the window takes her hands to the bar's edge; then she hangs.</summary>
     void UpdateGrab(Trip trip, float t)
     {
-        var target = new Vector2(trip.Target.Spot.x, trip.Target.Bar.yMax - GripInsetPx);
+        var target = new Vector2(trip.Target.Spot.x, trip.Target.Bar.yMax + KnucklesBelowPx);
         if (GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
             // (gradually at first: the pose and the window move together)
@@ -210,9 +211,34 @@ public partial class AvatarWindowHandler
         if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Hang") || animator.IsInTransition(0)) return;
         if (GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
-            var d = Vector2Int.RoundToInt(new Vector2(_hanging.GripX, _hanging.Bar.yMax - GripInsetPx) - grip);
+            var d = Vector2Int.RoundToInt(new Vector2(_hanging.GripX, _hanging.Bar.yMax + KnucklesBelowPx) - grip);
             if (d.sqrMagnitude > 1) WindowManager.Instance.SetWindowPosition(r.position + d);
         }
+    }
+
+    /// <summary>
+    /// While she hangs or grabs a bar: the occluder quad covers the bar, so what of her is over it (her fingers) is
+    /// hidden at any depth. False when she doesn't (the sitting occluder is in charge).
+    /// </summary>
+    bool UpdateBarOccluder()
+    {
+        RectInt bar;
+        if (_hanging != null) bar = _hanging.Bar;
+        else if (_trip != null && _trip.Phase == 50 && _trip.Target.Hang) bar = _trip.Target.Bar;
+        else return false;
+        if (_occluderSharedMat == null || targetCamera == null || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt u)) return false;
+        var unityClient = new Rect(u.x, u.y, u.width, u.height);
+        var inter = Intersect(new Rect(bar.x, bar.y, bar.width, bar.height), unityClient);
+        SetOtherQuadsActive(0);
+        if (inter.width <= 0f || inter.height <= 0f)
+        {
+            SetTargetQuadActive(false);
+            return true;
+        }
+        EnsureTargetQuad();
+        UpdateQuadLocalFast(inter, unityClient, 0.001f, targetMesh, targetQuadGO, verts4);
+        SetTargetQuadActive(true);
+        return true;
     }
 
     /// <summary>Settings > Animations: hang clip <paramref name="clip"/> (switched to while she hangs; a moment in place while she stands).</summary>
