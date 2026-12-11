@@ -186,7 +186,7 @@ Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-forc
 - [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port) by Marksonthegamer: the Linux
   port this fork builds on. Its README (including 简体中文) covers the features shared with upstream.
 
-- Walk animations: adapted from the [Bandai Namco Research Motion Dataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)
+- Walk, run, step and gesture animations: adapted from the [Bandai Namco Research Motion Dataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)
   by Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (non-commercial use
   only).
 - Jump animations: from [KayKit Character Animations](https://kaylousberg.itch.io/kaykit-character-animations) by Kay

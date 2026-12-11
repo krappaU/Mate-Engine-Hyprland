@@ -8,11 +8,15 @@ using UnityEditor.Animations;
 using UnityEngine;
 
 /// <summary>
-/// Turns the walks of the Bandai Namco Research Motion Dataset 1 (BVH motion capture, CC BY-NC 4.0,
-/// github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) into looping in-place humanoid clips:
-/// "Assets/MATE ENGINE - Animations/Walks/Walk_&lt;Style&gt;.anim". The BVH files are not in the repository; download
-/// the dataset, then run in batch mode:
-///   -executeMethod BvhWalks.Run -bvhDir &lt;dataset-1/data&gt; [-styles feminine,happy,...]
+/// Turns motions of the Bandai Namco Research Motion Dataset 1 (BVH motion capture, CC BY-NC 4.0,
+/// github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) into in-place humanoid clips:
+/// - walking, running, stepping sideways and walking backwards: looping clips in "Assets/MATE ENGINE -
+///   Animations/Walks" (Walk_, Run_, StepLeft_, StepRight_, Back_ + the style), all in the Walk state's blend tree;
+/// - gestures (bowing, waving, guiding, calling, responding): one-shot clips facing the viewer in
+///   "Animations/Gestures" (Bow_, Bye_, ByeBye_, Guide_, Call_, Respond_ + the style), the Gesture state's.
+/// The BVH files are not in the repository; download the dataset, then run in batch mode:
+///   -executeMethod BvhWalks.Run -bvhDir &lt;dataset-1/data&gt; [-contents walk,run,...] [-styles feminine,happy,...]
+/// (without -styles, each content's own default styles: Contents), then AddMoveStates.Run.
 ///
 /// How: the dataset's skeleton has no usable rest pose (its bones point along their local X), so the motion is taken
 /// relative to the actor's standing pose at the start of each take. A T-pose skeleton is built from the take's bone
@@ -20,13 +24,36 @@ using UnityEngine;
 /// result back as humanoid muscles (HumanPoseHandler). From the steady part of the take, the stretch of two steps that
 /// loops best becomes the clip; what is left of the difference between its ends is spread over it. Fingers are not
 /// captured: they keep the hand pose of the controller's Idle clip. The clips have no IK goal curves: IKFix must not
-/// pin the feet in the states that play them (it skips Walk).
+/// pin the feet in the states that play them (it skips Walk and Gesture).
 /// </summary>
 public static class BvhWalks
 {
     const string OutDir = "Assets/MATE ENGINE - Animations/Walks";
+    const string GestureDir = "Assets/MATE ENGINE - Animations/Gestures";
     const string ControllerPath = "Assets/MATE ENGINE - Animations/AvatarAnimatorControllerV2 1.controller";
-    static readonly string[] DefaultStyles = { "feminine", "happy", "childish", "active", "proud", "normal", "not-confident", "musical" };
+
+    /// <summary>How a content moves: forward, to her left or right, backwards (all looping), or in place once.</summary>
+    enum Kind { Forward, Left, Right, Back, Gesture }
+
+    static readonly string[] AllStyles = { "normal", "happy", "sad", "angry", "proud", "not-confident", "masculinity", "feminine",
+        "childish", "old", "tired", "active", "musical", "giant", "chimpira" };
+    static readonly string[] FewStyles = { "normal", "happy", "feminine", "masculinity" };
+
+    /// <summary>The dataset's contents taken: the clip name's prefix, how it moves, and the styles taken by default.</summary>
+    static readonly (string content, string prefix, Kind kind, string[] styles)[] Contents =
+    {
+        ("walk", "Walk_", Kind.Forward, AllStyles),
+        ("run", "Run_", Kind.Forward, new[] { "normal", "happy", "feminine", "childish", "active", "proud", "musical", "masculinity" }),
+        ("walk-left", "StepLeft_", Kind.Left, FewStyles),
+        ("walk-right", "StepRight_", Kind.Right, FewStyles),
+        ("walk-back", "Back_", Kind.Back, FewStyles),
+        ("bow", "Bow_", Kind.Gesture, FewStyles),
+        ("bye", "Bye_", Kind.Gesture, FewStyles),
+        ("byebye", "ByeBye_", Kind.Gesture, FewStyles),
+        ("guide", "Guide_", Kind.Gesture, FewStyles),
+        ("call", "Call_", Kind.Gesture, new[] { "normal" }),
+        ("respond", "Respond_", Kind.Gesture, new[] { "normal" }),
+    };
 
     // two steps take 0.7 to 1.7 seconds
     const float MinCycleSeconds = 0.7f, MaxCycleSeconds = 1.7f;
@@ -35,7 +62,7 @@ public static class BvhWalks
     public static void RunFromMenu()
     {
         var dir = EditorUtility.OpenFolderPanel("Bandai Namco Research Motion Dataset 1 (data folder)", "", "");
-        if (!string.IsNullOrEmpty(dir)) Convert(dir, DefaultStyles);
+        if (!string.IsNullOrEmpty(dir)) Convert(dir, Contents.Select(c => c.content), null);
     }
 
     public static void Run()
@@ -52,38 +79,50 @@ public static class BvhWalks
             Debug.LogError("[BvhWalks] pass -bvhDir <the dataset's data folder>");
             return;
         }
-        var styles = Arg("-styles")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? DefaultStyles;
-        Convert(dir, styles);
+        var contents = Arg("-contents")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? new[] { "walk" };
+        var styles = Arg("-styles")?.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        Convert(dir, contents, styles);
     }
 
-    static void Convert(string dir, IEnumerable<string> styles)
+    static void Convert(string dir, IEnumerable<string> contents, string[] styles)
     {
         Directory.CreateDirectory(OutDir);
+        Directory.CreateDirectory(GestureDir);
         var fingers = IdleFingerPose();
-        foreach (var style in styles)
+        foreach (var content in contents)
         {
-            Take best = null;
-            foreach (var file in Directory.GetFiles(dir, $"dataset-1_walk_{style}_*.bvh").OrderBy(f => f))
+            var spec = Contents.FirstOrDefault(c => c.content == content);
+            if (spec.prefix == null)
             {
-                try
-                {
-                    var take = Take.Load(file);
-                    if (take != null && (best == null || take.LoopCost < best.LoopCost)) best = take;
-                }
-                catch (Exception e)
-                {
-                    Debug.LogError($"[BvhWalks] {Path.GetFileName(file)}: {e.Message}");
-                }
-            }
-            if (best == null)
-            {
-                Debug.LogError($"[BvhWalks] no usable walk for \"{style}\"");
+                Debug.LogError($"[BvhWalks] unknown content \"{content}\" ({string.Join(", ", Contents.Select(c => c.content))})");
                 continue;
             }
-            var path = $"{OutDir}/Walk_{Title(style)}.anim";
-            Save(best.MakeClip(Path.GetFileNameWithoutExtension(path), fingers), path);
-            Debug.Log($"[BvhWalks] {path}: {Path.GetFileName(best.File)} (rest frame {best.RestFrame}) frames {best.LoopStart}-{best.LoopStart + best.LoopFrames} " +
-                      $"({best.LoopFrames * best.FrameTime:0.00} s, loop cost {best.LoopCost:0.000}, {best.Speed:0.00} units/s)");
+            foreach (var style in styles ?? spec.styles)
+            {
+                Take best = null;
+                foreach (var file in Directory.GetFiles(dir, $"dataset-1_{content}_{style}_*.bvh").OrderBy(f => f))
+                {
+                    try
+                    {
+                        var take = Take.Load(file, spec.kind);
+                        if (take != null && (best == null || take.LoopCost < best.LoopCost)) best = take;
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogError($"[BvhWalks] {Path.GetFileName(file)}: {e.Message}");
+                    }
+                }
+                if (best == null)
+                {
+                    Debug.LogError($"[BvhWalks] no usable {content} for \"{style}\"");
+                    continue;
+                }
+                bool gesture = spec.kind == Kind.Gesture;
+                var path = $"{(gesture ? GestureDir : OutDir)}/{spec.prefix}{Title(style)}.anim";
+                Save(best.MakeClip(Path.GetFileNameWithoutExtension(path), fingers, !gesture), path);
+                Debug.Log($"[BvhWalks] {path}: {Path.GetFileName(best.File)} (rest frame {best.RestFrame}) frames {best.LoopStart}-{best.LoopStart + best.LoopFrames} " +
+                          $"({best.LoopFrames * best.FrameTime:0.00} s, loop cost {best.LoopCost:0.000}, {best.Speed:0.00} units/s)");
+            }
         }
         AssetDatabase.SaveAssets();
     }
@@ -288,16 +327,17 @@ public static class BvhWalks
         public float LoopCost = float.MaxValue;
         public float Speed; // humanoid units per second along the walk
         public int RestFrame;
+        public Kind Kind;
         Vector3[] bodyPositions;
         Quaternion[] bodyRotations;
         float[][] muscles;
 
-        public static Take Load(string file)
+        public static Take Load(string file, Kind kind)
         {
             var bvh = Bvh.Parse(file);
             int n = bvh.Joints.Count, frames = bvh.Frames.Length;
             if (Map.Any(m => bvh.Index(m.Joint) < 0)) throw new FormatException("not the dataset's skeleton");
-            var take = new Take { File = file, FrameTime = bvh.FrameTime };
+            var take = new Take { File = file, FrameTime = bvh.FrameTime, Kind = kind };
 
             // every frame, in the file's space
             var rot = new Quaternion[frames][];
@@ -333,7 +373,14 @@ public static class BvhWalks
                 if (f - s > runLength) { runStart = s; runLength = f - s; }
             }
             int minP = Mathf.RoundToInt(MinCycleSeconds / bvh.FrameTime), maxP = Mathf.RoundToInt(MaxCycleSeconds / bvh.FrameTime);
-            if (runLength < minP + 3) throw new FormatException($"no steady walking ({runLength} frames)");
+            bool gesture = kind == Kind.Gesture;
+            if (gesture)
+            {
+                // a gesture: all of it (trimmed below), done where she stands
+                runStart = 0;
+                runLength = frames;
+            }
+            else if (runLength < minP + 3) throw new FormatException($"no steady walking ({runLength} frames)");
 
             // The takes are walking throughout: no frame is a rest pose. The torso and the limbs' twist come from the
             // frame her feet pass each other (twist is measured against her facing, so a swinging limb doesn't matter);
@@ -383,10 +430,17 @@ public static class BvhWalks
             var facing = Vector3.Cross(left, Vector3.up);
             facing.y = 0f;
             var face0 = Quaternion.Inverse(Quaternion.LookRotation(facing.normalized, Vector3.up));
-            // the whole motion turned so the walk goes along +Z
-            var walk = pos[runStart + runLength - 1][hips] - pos[runStart][hips];
-            walk.y = 0f;
-            var heading = Quaternion.Inverse(Quaternion.LookRotation(walk.normalized, Vector3.up));
+            // the whole motion turned so she faces +Z: a walk goes along +Z, a step to her left along +X (her left, in the
+            // file's space), to her right along -X, backwards along -Z; a gesture by how she stands at its start
+            Quaternion heading;
+            if (gesture) heading = Facing(0);
+            else
+            {
+                var walk = pos[runStart + runLength - 1][hips] - pos[runStart][hips];
+                walk.y = 0f;
+                float turn = kind == Kind.Left ? 90f : kind == Kind.Right ? -90f : kind == Kind.Back ? 180f : 0f;
+                heading = Quaternion.AngleAxis(turn, Vector3.up) * Quaternion.Inverse(Quaternion.LookRotation(walk.normalized, Vector3.up));
+            }
 
             // the T-pose skeleton: the standing pose's torso, arms out sideways, legs straight down
             var rest = new Dictionary<string, Vector3>();
@@ -501,6 +555,19 @@ public static class BvhWalks
 
             // the two steps in the steady part whose ends match best (pose and its change, body muscles only)
             var body = Enumerable.Range(0, HumanTrait.MuscleCount).Where(i => !IsFinger(HumanTrait.MuscleName[i])).ToArray();
+            if (gesture)
+            {
+                // from a little before she starts moving to a little after she is done (the takes stand still a while)
+                float Moved(int f, int from) => body.Max(i => Mathf.Abs(take.muscles[f][i] - take.muscles[from][i]));
+                int first = 0, last = frames - 1;
+                while (first < frames - 1 && Moved(first, 0) < 0.04f) first++;
+                while (last > first && Moved(last, frames - 1) < 0.04f) last--;
+                int margin = Mathf.RoundToInt(0.3f / bvh.FrameTime);
+                take.LoopStart = Mathf.Max(0, first - margin);
+                take.LoopFrames = Mathf.Min(frames - 1, last + margin) - take.LoopStart;
+                take.LoopCost = 0f;
+                return take;
+            }
             for (int p = minP; p <= Mathf.Min(maxP, runLength - 3); p++)
             {
                 for (int s = runStart; s + p + 2 < runStart + runLength; s++)
@@ -536,7 +603,7 @@ public static class BvhWalks
             return $"{parts[0]}Hand.{parts[1]}.{string.Join(" ", parts.Skip(2))}";
         }
 
-        public AnimationClip MakeClip(string name, Dictionary<string, float> fingers)
+        public AnimationClip MakeClip(string name, Dictionary<string, float> fingers, bool loop)
         {
             int s = LoopStart, p = LoopFrames;
             var clip = new AnimationClip { name = name, frameRate = 1f / FrameTime };
@@ -551,8 +618,9 @@ public static class BvhWalks
                 for (int k = 0; k < keys.Length; k++) AnimationUtility.SetKeyRightTangentMode(curve, k, AnimationUtility.TangentMode.ClampedAuto);
                 AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), property), curve);
             }
-            // what is left of the difference between the loop's ends, spread over it: it loops without a jump
-            float Spread(Func<int, float> value, int k) => value(s + k) - (value(s + p) - value(s)) * k / p;
+            // what is left of the difference between the loop's ends, spread over it: it loops without a jump (a
+            // gesture plays once: as it is)
+            float Spread(Func<int, float> value, int k) => loop ? value(s + k) - (value(s + p) - value(s)) * k / p : value(s + k);
 
             for (int i = 0; i < HumanTrait.MuscleCount; i++)
             {
@@ -565,11 +633,13 @@ public static class BvhWalks
                 int index = i;
                 Curve(muscle, k => Spread(f => muscles[f][index], k));
             }
-            // the body: sideways drift and height spread like the muscles, the walk along Z left as it is (root motion)
-            Curve("RootT.x", k => Spread(f => bodyPositions[f].x, k));
+            // the body: drift and height spread like the muscles, the way she goes left as it is (root motion, which
+            // gives the clip its speed): along Z, or along X for steps to the side
+            bool sideways = Kind == Kind.Left || Kind == Kind.Right;
+            Curve("RootT.x", k => sideways ? bodyPositions[s + k].x - bodyPositions[s].x : Spread(f => bodyPositions[f].x, k));
             Curve("RootT.y", k => Spread(f => bodyPositions[f].y, k));
-            Curve("RootT.z", k => bodyPositions[s + k].z - bodyPositions[s].z);
-            var correction = Quaternion.Inverse(bodyRotations[s + p]) * bodyRotations[s];
+            Curve("RootT.z", k => sideways ? Spread(f => bodyPositions[f].z, k) : bodyPositions[s + k].z - bodyPositions[s].z);
+            var correction = loop ? Quaternion.Inverse(bodyRotations[s + p]) * bodyRotations[s] : Quaternion.identity;
             var q = new Quaternion[p + 1];
             for (int k = 0; k <= p; k++)
             {
@@ -583,7 +653,7 @@ public static class BvhWalks
 
             // like the walk that came before: loops; the walk and turns are root motion, which the avatars don't apply
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
-            settings.loopTime = true;
+            settings.loopTime = loop;
             settings.loopBlend = false;
             settings.loopBlendOrientation = false;
             settings.loopBlendPositionY = false;
