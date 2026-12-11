@@ -12,8 +12,9 @@ using UnityEngine;
 /// which is also where its screen edge is; the window she stands on, AvatarWindowHandler.Stand.cs) she walks instead: she gets up onto it, turns sideways, walks (the Walk
 /// state, an in-place walk cycle: the window moves at her stride), turns back to the user, and sits down there.
 /// To anywhere else from a surface she jumps (the Jump states): she gets up, turns that way, takes off, the window
-/// carries her along an arc, she lands standing on the edge, turns back and sits down. Floating is left for models
-/// without the jump, and for when she isn't on anything.
+/// carries her along an arc, she lands standing on the edge, turns back and sits down; standing in mid-air, she jumps
+/// from where she is the same way. Floating is left for models without the jump, and for when she is neither on
+/// anything nor standing (a pose she was left in somewhere).
 /// </summary>
 public partial class AvatarWindowHandler
 {
@@ -46,6 +47,7 @@ public partial class AvatarWindowHandler
         // high the window is above it (both follow the window if it moves meanwhile)
         public IntPtr Surface;
         public RectInt SurfaceMonitor;
+        public float AirTop = float.NaN; // jumping from where she stands in mid-air: her soles' height (desktop y)
         public float SoleOffset;
         public float SitFromY;  // sitting down: where the window was (desktop y)
         public SeatContact[] SitContact; // sitting down: what the sit pose rests on
@@ -275,6 +277,11 @@ public partial class AvatarWindowHandler
     {
         left = trip.SurfaceMonitor.x;
         top = trip.SurfaceMonitor.yMax;
+        if (!float.IsNaN(trip.AirTop))
+        {
+            top = trip.AirTop;
+            return true;
+        }
         if (trip.Surface == IntPtr.Zero) return true;
         if (!WindowManager.Instance.GetWindowRect(trip.Surface, out RectInt r)) return false;
         left = r.x;
@@ -346,6 +353,18 @@ public partial class AvatarWindowHandler
         return true;
     }
 
+    /// <summary>
+    /// She stands (Idle), but on nothing: left in mid-air. She jumps from there as if from a floor at her soles
+    /// (<paramref name="soleY"/>, desktop y), instead of floating off in the pose she has when carried.
+    /// </summary>
+    bool StandsInMidAir(out float soleY)
+    {
+        soleY = float.NaN;
+        if (animator == null || controller == null || controller.isDragging || snappedHWND != IntPtr.Zero) return false;
+        if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Idle") || animator.IsInTransition(0)) return false;
+        return LowestContactDesktopY(new[] { SeatContact.Feet }, out soleY);
+    }
+
     /// <summary>Where her soles land (desktop px): the target's spot on its edge, or on the monitor's bottom.</summary>
     Vector2? JumpLanding(Trip trip)
     {
@@ -360,6 +379,7 @@ public partial class AvatarWindowHandler
     {
         var t = trip.Target;
         trip.Surface = IntPtr.Zero;
+        trip.AirTop = float.NaN;
         if (t.Stands) trip.SurfaceMonitor = t.Monitor;
         else if (BottomEdgeMonitor(t.Window) is { } edge) trip.SurfaceMonitor = edge;
         else trip.Surface = t.Window;
@@ -374,8 +394,10 @@ public partial class AvatarWindowHandler
         if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
+        float airTop = float.NaN;
         bool walk = OnMySurface(target, out IntPtr surface, out RectInt surfaceMonitor) && ComputeZoneDesktop(out _, out _);
-        bool jump = !walk && HasJump && CurrentSurface(out surface, out surfaceMonitor) && ComputeZoneDesktop(out _, out _);
+        bool jump = !walk && HasJump && ComputeZoneDesktop(out _, out _) &&
+                    (CurrentSurface(out surface, out surfaceMonitor) || StandsInMidAir(out airTop));
         bool sat = snappedHWND != IntPtr.Zero;
         if (sat) ClearSnapAndHide();
         _poseSwitch = null;
@@ -402,6 +424,7 @@ public partial class AvatarWindowHandler
             _trip.Jump = true;
             _trip.Surface = surface;
             _trip.SurfaceMonitor = surfaceMonitor;
+            _trip.AirTop = airTop;
             if (sat)
             {
                 _trip.Phase = 20;
@@ -439,7 +462,7 @@ public partial class AvatarWindowHandler
         }
         trip.Phase = 40;
         trip.PhaseStart = Time.unscaledTime;
-        SitDebug($"jumps ({trip.JumpKind.name}, {distance:F0} px) to {trip.Target.Name} at {TargetX(trip.Target):F0}", false);
+        SitDebug($"jumps{(float.IsNaN(trip.AirTop) ? "" : " from mid-air")} ({trip.JumpKind.name}, {distance:F0} px) to {trip.Target.Name} at {TargetX(trip.Target):F0}", false);
     }
 
     /// <summary>She stands on the trip's surface: she turns to where she goes and starts walking.</summary>

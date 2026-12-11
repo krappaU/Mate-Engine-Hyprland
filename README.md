@@ -90,7 +90,8 @@ Everywhere:
   pose where she sits, walks along what she sits on (a window's top edge, a bar or the screen's bottom edge: she gets
   up onto it, walks turned sideways in one of eight motion-captured walks, her feet keeping their place, and sits
   down again), jumps over to another window, bar or screen edge and sits down there (or floats over, in the pose she
-  has when carried, with the jump turned off), or stands on the bottom of the screen and walks along it. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
+  has when carried, with the jump turned off), or stands on the bottom of the screen and walks along it. Standing in
+  mid-air, she jumps from where she is. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
   other window covers, never maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors"
   is on. Not while a menu is open or she is talking, dancing or sleeping; grabbing her ends a trip.
 - **Animations** (Settings > Window Feature > Animations): her walks (15 motion-captured styles), runs (for going far
