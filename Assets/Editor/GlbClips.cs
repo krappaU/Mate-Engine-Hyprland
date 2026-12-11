@@ -433,6 +433,10 @@ public static class GlbClips
             if (!avatar.isValid || !avatar.isHuman) throw new FormatException("Unity did not accept the skeleton as a humanoid");
             var handler = new HumanPoseHandler(avatar, root.transform);
             var pose = new HumanPose();
+            // the toes' ends: how far below the floor (y 0) they reach (hanging, her toes point down)
+            var toeEnds = new[] { "ball_leaf_l", "ball_leaf_r", "ball_l", "ball_r", "foot_l", "foot_r" }
+                .Where(byName.ContainsKey).Select(n => byName[n]).ToArray();
+            float lowest = float.MaxValue;
 
             int frames = Mathf.Max(2, Mathf.RoundToInt(glb.Length * FrameRate) + 1);
             var positions = new Vector3[frames];
@@ -447,6 +451,7 @@ public static class GlbClips
                     if (c.Path == "rotation") transforms[c.Node].localRotation = ToUnity(new Quaternion(v.x, v.y, v.z, v.w));
                     else transforms[c.Node].localPosition = ToUnity(new Vector3(v.x, v.y, v.z));
                 }
+                foreach (var toe in toeEnds) lowest = Mathf.Min(lowest, toe.position.y);
                 handler.GetHumanPose(ref pose);
                 positions[f] = pose.bodyPosition;
                 rotations[f] = pose.bodyRotation;
@@ -455,6 +460,19 @@ public static class GlbClips
                     rotations[f] = new Quaternion(-rotations[f].x, -rotations[f].y, -rotations[f].z, -rotations[f].w);
             }
             handler.Dispose();
+            // feet lower than the floor would be cut off by the window's bottom, which is just under her soles when she
+            // stands: the body goes up until her lowest toe is on the floor (body positions are in units of her height
+            // scale, which an animator with the avatar knows)
+            if (lowest < 0f)
+            {
+                var animator = root.AddComponent<Animator>();
+                animator.avatar = avatar;
+                animator.Rebind();
+                float scale = animator.humanScale > 0f ? animator.humanScale : byName["pelvis"].position.y;
+                for (int f = 0; f < frames; f++) positions[f].y += -lowest / scale;
+                Debug.Log($"[GlbClips] {name}: toes {-lowest:0.000} m under the floor: body raised by {-lowest / scale:0.000} (human scale {scale:0.000})");
+                UnityEngine.Object.DestroyImmediate(animator);
+            }
             UnityEngine.Object.DestroyImmediate(avatar);
 
             var clip = new AnimationClip { name = name, frameRate = FrameRate };

@@ -10,15 +10,15 @@ using UnityEngine;
 /// Hang_* clips the Animations page has on, per HangIndex), her hands kept on the edge. On her next move she lets go
 /// and drops (the jump's air and landing) onto a window or the bottom of the monitor; grabbed, she is carried.
 /// Carried up to a bar and let go there (her head an arm's length under its edge, or up in it), she grabs it too.
-/// Her knuckles are kept just under the edge, and what of her is over the bar is hidden (the sitting occluder's
-/// quad): her fingers go over the edge to the far side.
+/// Her thumbs (across, under her curled fingers in the clip) are kept along the edge, under it, and what of her is
+/// over the bar is hidden (the sitting occluder's quad): her fingers go over the edge to the far side, as in a grip.
 /// </summary>
 public partial class AvatarWindowHandler
 {
     static readonly int hangState = Animator.StringToHash("Base Layer.Hang");
     static readonly int hangIndexParam = Animator.StringToHash("HangIndex");
-    // her knuckles this far under the bar's bottom edge: the fingers above them are over the edge, out of sight
-    const float KnucklesBelowPx = 3f;
+    // the top of her thumbs this far under the bar's bottom edge: the fingers above them are over the edge, out of sight
+    const float GripBelowPx = 1f;
     // grabbing: the Hang pose blends in this long, while her hands go onto the edge
     const float GrabSeconds = 0.45f;
 
@@ -55,18 +55,30 @@ public partial class AvatarWindowHandler
         animator.SetFloat(hangIndexParam, AnimationPrefs.Animations.hangs.IndexOf(on[UnityEngine.Random.Range(0, on.Count)]));
     }
 
-    /// <summary>Her knuckles (desktop px; the higher hand's height): where her fingers go over the edge.</summary>
+    /// <summary>
+    /// The top of her thumbs (desktop px; the higher hand's height), which goes along the edge, under it: half a
+    /// thumb's thickness above its last joint. The knuckles for a model without thumb bones.
+    /// </summary>
     bool GripDesktop(out Vector2 grip)
     {
         grip = default;
         float y = float.MaxValue, x = 0f;
         int hands = 0;
-        foreach (var (hand, finger) in new[] { (HumanBodyBones.LeftHand, HumanBodyBones.LeftMiddleProximal), (HumanBodyBones.RightHand, HumanBodyBones.RightMiddleProximal) })
+        foreach (var (hand, knuckle, thumb, thumbEnd) in new[]
+        {
+            (HumanBodyBones.LeftHand, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal),
+            (HumanBodyBones.RightHand, HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightThumbIntermediate, HumanBodyBones.RightThumbDistal),
+        })
         {
             var h = animator.GetBoneTransform(hand);
             if (h == null) continue;
-            var f = animator.GetBoneTransform(finger);
-            if (!ComputeDesktopFromWorld(f != null ? f.position : h.position, out float px, out float py)) continue;
+            var t1 = animator.GetBoneTransform(thumb);
+            var t2 = animator.GetBoneTransform(thumbEnd);
+            var k = animator.GetBoneTransform(knuckle);
+            // (a thumb is about a quarter of its middle bone's length thick, each side of its bones)
+            var point = t1 != null && t2 != null ? t2.position + Vector3.up * 0.25f * Vector3.Distance(t1.position, t2.position)
+                : k != null ? k.position : h.position;
+            if (!ComputeDesktopFromWorld(point, out float px, out float py)) continue;
             y = Mathf.Min(y, py);
             x += px;
             hands++;
@@ -172,7 +184,7 @@ public partial class AvatarWindowHandler
     /// <summary>Phase 50: while the Hang pose blends in, the window takes her hands to the bar's edge; then she hangs.</summary>
     void UpdateGrab(Trip trip, float t)
     {
-        var target = new Vector2(trip.Target.Spot.x, trip.Target.Bar.yMax + KnucklesBelowPx);
+        var target = new Vector2(trip.Target.Spot.x, trip.Target.Bar.yMax + GripBelowPx);
         if (GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
             // (gradually at first: the pose and the window move together)
@@ -211,7 +223,7 @@ public partial class AvatarWindowHandler
         if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Hang") || animator.IsInTransition(0)) return;
         if (GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
-            var d = Vector2Int.RoundToInt(new Vector2(_hanging.GripX, _hanging.Bar.yMax + KnucklesBelowPx) - grip);
+            var d = Vector2Int.RoundToInt(new Vector2(_hanging.GripX, _hanging.Bar.yMax + GripBelowPx) - grip);
             if (d.sqrMagnitude > 1) WindowManager.Instance.SetWindowPosition(r.position + d);
         }
     }
