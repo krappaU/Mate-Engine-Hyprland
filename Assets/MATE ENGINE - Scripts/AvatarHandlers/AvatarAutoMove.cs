@@ -4,9 +4,10 @@ using UnityEngine;
 using Random = UnityEngine.Random;
 
 /// <summary>
-/// "Move on her own" (Window Feature, and the radial menu): now and then she changes pose where she sits, floats over
-/// to another window's top edge, a bar or the screen's bottom edge, or gets up and stands on the bottom of the
-/// screen; standing, she goes to sit somewhere after a while. On her monitor, or on all of them with "Move to other
+/// "Move on her own" (Window Feature, and the radial menu): now and then she changes pose where she sits, walks to
+/// another spot of what she sits or stands on (the window, bar or screen edge; the bottom of the screen) and sits down
+/// there, floats over to another window's top edge, a bar or the screen's bottom edge, or gets up and stands on the
+/// bottom of the screen; standing, she goes to sit somewhere after a while. On her monitor, or on all of them with "Move to other
 /// monitors" (only what they show). Not while something else is going on (a menu or the chat open, talking, dancing,
 /// sleeping, being dragged), and the time counts again from when she was put down or arrived.
 /// </summary>
@@ -70,25 +71,29 @@ public class AvatarAutoMove : MonoBehaviour
         var targets = handler.FindMoveTargets(data.autoMoveOtherMonitors);
         var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands) : new List<AvatarWindowHandler.MoveTarget>();
         var stands = targets.FindAll(t => t.Stands);
+        // along what she sits or stands on: she walks there (seats on it only if she may sit)
+        var along = targets.FindAll(t => t.Along && (t.Stands || data.enableWindowSitting));
+        var elsewhere = seats.FindAll(t => !t.Along);
         float roll = Random.value;
         if (sitting)
         {
-            // mostly a new pose or another seat; now and then she gets up
-            if (roll < 0.45f || seats.Count + stands.Count == 0)
+            // a new pose, a walk along her seat, another seat; now and then she gets up
+            if (roll < 0.35f || seats.Count + stands.Count == 0)
             {
                 if (handler.SwitchSitPose(random: true)) Debug.Log("[AutoMove] she changes her pose");
                 return;
             }
-            if (roll < 0.85f && seats.Count > 0) Go(handler, seats);
+            if (roll < 0.65f && along.Count > 0) Go(handler, along);
+            else if (roll < 0.9f && elsewhere.Count > 0) Go(handler, elsewhere);
             else if (stands.Count > 0) Go(handler, stands);
             else Go(handler, seats);
             return;
         }
-        // standing (or left somewhere): mostly she goes to sit somewhere; on the bottom, she may walk along it
-        float toSeat = handler.StandsOnBottom(out var bottom) ? 0.5f : 0.75f;
-        var walks = stands.FindAll(t => t.Monitor.Equals(bottom));
-        if (seats.Count > 0 && (roll < toSeat || stands.Count == 0)) Go(handler, seats);
-        else if (toSeat < 0.75f && walks.Count > 0) Go(handler, walks);
+        // standing (or left somewhere): mostly she goes to sit somewhere; on the bottom, half the time she walks along it
+        // (to stand somewhere else, or to sit on its screen edge)
+        bool onBottom = handler.StandsOnBottom(out _);
+        if (onBottom && along.Count > 0 && roll < 0.5f) Go(handler, along);
+        else if (elsewhere.Count > 0 && (roll < 0.85f || stands.Count == 0)) Go(handler, elsewhere);
         else if (stands.Count > 0) Go(handler, stands);
     }
 
@@ -112,7 +117,7 @@ public class AvatarAutoMove : MonoBehaviour
             if (pick <= 0f) { chosen = i; break; }
         }
         var target = options[chosen];
-        if (handler.StartTrip(target)) Debug.Log($"[AutoMove] she goes to {target.Name}");
+        if (handler.StartTrip(target)) Debug.Log($"[AutoMove] she {(target.Along ? "walks" : "goes")} to {target.Name}");
     }
 
     static bool Busy(Animator animator)

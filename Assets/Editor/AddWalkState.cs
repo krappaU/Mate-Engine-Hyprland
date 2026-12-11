@@ -9,8 +9,9 @@ using UnityEngine;
 /// cycles, entered from Idle while "isWalking" is on, left for Idle when it goes off or for Drag when she is grabbed.
 /// Walking moves the window (AvatarWindowHandler.Moves.cs), not the avatar. The state plays the clips in
 /// "Assets/MATE ENGINE - Animations/Walks" (made by BvhWalks), one per value of "WalkIndex", in the order of their
-/// names. Run from the menu or in batch mode after the clips change: -executeMethod AddWalkState.Run. Running it again
-/// changes nothing.
+/// names. Also Idle -> WindowSit while "isWindowSit" is on: she sits down where she walked to (WindowSit was only
+/// reached from Drag, when put on a window). Run from the menu or in batch mode after the clips change:
+/// -executeMethod AddWalkState.Run. Running it again changes nothing.
 /// </summary>
 public static class AddWalkState
 {
@@ -40,9 +41,10 @@ public static class AddWalkState
         AnimatorState Find(string name) => machine.states.Select(s => s.state).FirstOrDefault(s => s.name == name);
         var idle = Find("Idle");
         var drag = Find("Drag");
-        if (idle == null || drag == null)
+        var windowSit = Find("WindowSit");
+        if (idle == null || drag == null || windowSit == null)
         {
-            Debug.LogError("[AddWalkState] no Idle or Drag state in the base layer");
+            Debug.LogError("[AddWalkState] no Idle, Drag or WindowSit state in the base layer");
             return;
         }
         var walk = Find("Walk");
@@ -65,18 +67,20 @@ public static class AddWalkState
         walk.motion = tree;
         walk.writeDefaultValues = idle.writeDefaultValues;
 
-        AnimatorStateTransition Transition(AnimatorState from, AnimatorState to)
+        AnimatorStateTransition Transition(AnimatorState from, AnimatorState to, float duration = 0.2f)
         {
             var t = from.transitions.FirstOrDefault(x => x.destinationState == to) ?? from.AddTransition(to);
             t.hasExitTime = false;
             t.hasFixedDuration = true;
-            t.duration = 0.2f;
+            t.duration = duration;
             t.conditions = new AnimatorCondition[0];
             return t;
         }
         Transition(idle, walk).AddCondition(AnimatorConditionMode.If, 0f, Parameter);
         Transition(walk, idle).AddCondition(AnimatorConditionMode.IfNot, 0f, Parameter);
         Transition(walk, drag).AddCondition(AnimatorConditionMode.If, 0f, "isDragging");
+        // sitting down where she stands (after a walk along what she sits on): a slower blend, she lowers herself
+        Transition(idle, windowSit, 0.4f).AddCondition(AnimatorConditionMode.If, 0f, "isWindowSit");
 
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();

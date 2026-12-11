@@ -92,7 +92,8 @@ that walk, e.g. `feminine`). Per-process VRAM is in
 - The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
   `AvatarAnimatorControllerV2.controller`. Its Walk state comes from `Assets/Editor/AddWalkState.cs`
   (`-executeMethod AddWalkState.Run`; running it again changes nothing): a blend tree of the `Walk_*` clips in
-  `Assets/MATE ENGINE - Animations/Walks`, one per `WalkIndex`, in the order of their names.
+  `Assets/MATE ENGINE - Animations/Walks`, one per `WalkIndex`, in the order of their names. It also adds Idle ->
+  WindowSit on `isWindowSit` (WindowSit was only reached from Drag): she sits down where she walked to.
 - The walks are converted from the Bandai Namco Research Motion Dataset 1 (CC BY-NC 4.0: non-commercial, credited in
   `NOTICE.txt`, keep it that way) by `Assets/Editor/BvhWalks.cs`. The BVH files are not in the repository: clone the
   dataset, then `-executeMethod BvhWalks.Run -bvhDir <dataset-1>/data [-styles feminine,happy,...]` and

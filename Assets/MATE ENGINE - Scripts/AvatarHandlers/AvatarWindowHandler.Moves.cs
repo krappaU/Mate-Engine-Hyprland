@@ -8,8 +8,9 @@ using UnityEngine;
 /// window's top edge, a bar or the screen's bottom edge and sits down there, or to the bottom of a monitor and stands.
 /// Targets are what can be seen: windows on the workspaces shown (the window list has only those), at a spot of their
 /// top edge no other window covers, never maximized or fullscreen ones, with room above the edge for her.
-/// Standing on a monitor's bottom, she walks to another spot of it (the Walk state, an in-place walk cycle: the window
-/// moves at her stride), turned sideways, and turns back to the user when she gets there.
+/// Along the surface she is on (the window, bar or screen edge she sits on; the bottom of the monitor she stands on,
+/// which is also where its screen edge is) she walks instead: she gets up onto it, turns sideways, walks (the Walk
+/// state, an in-place walk cycle: the window moves at her stride), turns back to the user, and sits down there.
 /// </summary>
 public partial class AvatarWindowHandler
 {
@@ -21,6 +22,7 @@ public partial class AvatarWindowHandler
         public Vector2 Spot;    // the spot when found: on the edge, or on the monitor's bottom
         public RectInt Monitor;
         public string Name;     // for logs
+        public bool Along;      // on the surface she is on: she walks there
 
         public bool Stands => Window == IntPtr.Zero;
     }
@@ -29,8 +31,16 @@ public partial class AvatarWindowHandler
     {
         public MoveTarget Target;
         public int Phase;       // 0 getting into the carried pose, 1 floating, 2 standing: feet onto the bottom;
-                                // walking: 10 turning to where she goes, 11 walking, 12 turning back
+                                // walking: 20 getting up onto the surface (from sitting), 10 turning to where she goes,
+                                // 11 walking, 12 turning back, 13 sitting down (for a seat)
         public bool Walk;
+        // walking: the surface, a window's top edge (Surface) or a monitor's bottom; where along it she goes and how
+        // high the window is above it (both follow the window if it moves meanwhile)
+        public IntPtr Surface;
+        public RectInt SurfaceMonitor;
+        public float SoleOffset;
+        public float SitFromY;  // sitting down: where the pose's contact was (desktop y)
+        public SeatContact[] SitContact; // sitting down: what the sit pose rests on
         public float Dir;       // walking: +1 right, -1 left
         public Quaternion BaseRotation, WalkRotation;
         public float WalkX, WalkToX, SpeedPx;
@@ -51,14 +61,19 @@ public partial class AvatarWindowHandler
     /// <summary>She is floating somewhere by herself.</summary>
     public static bool Traveling => _traveler != null && _traveler._trip != null;
 
-    /// <summary>She walks along the bottom of a monitor: the window moves under her, her body doesn't.</summary>
+    /// <summary>She walks along a surface (or gets up onto it): the window moves under her, her body doesn't.</summary>
     public static bool Walking => Traveling && _traveler._trip.Walk;
 
     /// <summary>When she last arrived somewhere by herself (unscaled time).</summary>
     public static float ArrivedAt { get; private set; } = -100f;
 
+    /// <summary>She walked there (along what she sat or stood on), rather than floating.</summary>
+    public static bool ArrivedWalking { get; private set; }
+
     const float LiftSeconds = 0.35f;
     const float TurnSeconds = 0.3f;
+    // sitting down after a walk: as long as the Idle -> WindowSit blend (AddWalkState), a little more
+    const float SitDownSeconds = 0.45f;
     static readonly int isWalkingParam = Animator.StringToHash("isWalking");
     // the Walk state is a blend tree of the controller's Walk_* clips, one per WalkIndex (in the order of their names)
     static readonly int walkIndexParam = Animator.StringToHash("WalkIndex");
@@ -96,9 +111,13 @@ public partial class AvatarWindowHandler
             windows = new List<WindowEntry>();
             FillWindows(windows, stacking);
         }
+        // along the surface she is on: somewhere else than where she is
+        float away = Mathf.Max(200f, width * 1.5f);
+        RectInt? standingOn = StandsOnBottom(out var bottom) ? bottom : null;
         foreach (var w in windows)
         {
-            if (w.hwnd == snappedHWND || w.hwnd == unityHWND || IsSameProcessWindow(w.hwnd)) continue;
+            if (w.hwnd == unityHWND || IsSameProcessWindow(w.hwnd)) continue;
+            bool mine = w.hwnd == snappedHWND || IsBottomEdgeOf(w.hwnd, standingOn);
             if (wm.IsWindowMaximized(w.hwnd) || wm.IsWindowFullscreen(w.hwnd)) continue;
             int left = w.rect.Left, right = w.rect.Right, top = w.rect.Top;
             if (right - left < width * 1.5f) continue;
@@ -112,6 +131,7 @@ public partial class AvatarWindowHandler
                 if (top - mon.Value.y < headroom) continue;
                 if (IsOccludedByHigherWindowsAtPoint(w.hwnd, x, top, stacking) ||
                     IsOccludedByHigherWindowsAtPoint(w.hwnd, x, top - 4, stacking)) continue;
+                if (mine && Mathf.Abs(x - hx) < away) continue;
                 spots.Add(x);
             }
             if (spots.Count == 0) continue;
@@ -136,7 +156,13 @@ public partial class AvatarWindowHandler
                 x = m.x + m.width * UnityEngine.Random.Range(0.15f, 0.85f);
             targets.Add(new MoveTarget { Spot = new Vector2(x, m.yMax), Monitor = m, Name = "the bottom of a monitor" });
         }
-        SitDebug($"places to go: {string.Join(", ", targets.Select(t => $"{t.Name} {t.Spot.x:F0},{t.Spot.y:F0}"))}", false);
+        for (int i = 0; i < targets.Count; i++)
+        {
+            var t = targets[i];
+            t.Along = OnMySurface(t, out _, out _);
+            targets[i] = t;
+        }
+        SitDebug($"places to go: {string.Join(", ", targets.Select(t => $"{(t.Along ? "along to " : "")}{t.Name} {t.Spot.x:F0},{t.Spot.y:F0}"))}", false);
         return targets;
     }
 
@@ -186,18 +212,75 @@ public partial class AvatarWindowHandler
         return true;
     }
 
+    /// <summary>The screen's bottom edge of <paramref name="monitor"/> (on Hyprland a window of its own, to sit on).</summary>
+    static bool IsBottomEdgeOf(IntPtr hwnd, RectInt? monitor)
+    {
+        if (monitor is not { } m || hwnd == IntPtr.Zero || WindowManager.Instance.GetClassName(hwnd) != "hyprland.imaginary") return false;
+        return WindowManager.Instance.GetWindowRect(hwnd, out RectInt r) && r.x == m.x && Mathf.Abs(r.y - m.yMax) <= 4;
+    }
+
+    /// <summary>The monitor whose screen edge <paramref name="hwnd"/> is (null: it is a window).</summary>
+    static RectInt? BottomEdgeMonitor(IntPtr hwnd)
+    {
+        foreach (var m in WindowManager.Instance.GetAllMonitors().Values)
+            if (IsBottomEdgeOf(hwnd, m)) return m;
+        return null;
+    }
+
     /// <summary>
-    /// Starts going to <paramref name="target"/>: walking along the bottom she stands on, or else floating (getting up
-    /// first if she sits). False when she can't now.
+    /// <paramref name="target"/> is on the surface she is on now, so she can walk there: the window (or bar, or screen
+    /// edge) she sits on, or the bottom of the monitor she stands on; a monitor's bottom and its screen edge are the
+    /// same surface. <paramref name="surface"/>: the window to walk on, or zero for the bottom of <paramref name="monitor"/>.
+    /// </summary>
+    bool OnMySurface(MoveTarget target, out IntPtr surface, out RectInt monitor)
+    {
+        surface = IntPtr.Zero;
+        monitor = default;
+        if (animator == null || controller == null || controller.isDragging || !HasWalk) return false;
+        if (snappedHWND != IntPtr.Zero)
+        {
+            if (!IsSitting) return false;
+            if (BottomEdgeMonitor(snappedHWND) is { } edge)
+            {
+                monitor = edge;
+                return target.Window == snappedHWND || target.Stands && target.Monitor.Equals(edge);
+            }
+            surface = snappedHWND;
+            return target.Window == snappedHWND;
+        }
+        if (!StandsOnBottom(out var on)) return false;
+        monitor = on;
+        return target.Stands ? target.Monitor.Equals(on) : IsBottomEdgeOf(target.Window, on);
+    }
+
+    /// <summary>Where the walking surface is now: its left end and its top (desktop px). False when it is gone.</summary>
+    bool SurfaceNow(Trip trip, out float left, out float top)
+    {
+        left = trip.SurfaceMonitor.x;
+        top = trip.SurfaceMonitor.yMax;
+        if (trip.Surface == IntPtr.Zero) return true;
+        if (!WindowManager.Instance.GetWindowRect(trip.Surface, out RectInt r)) return false;
+        left = r.x;
+        top = r.y;
+        return true;
+    }
+
+    /// <summary>Where on the desktop she walks to (a window's spot follows the window).</summary>
+    float TargetX(MoveTarget t) =>
+        !t.Stands && WindowManager.Instance.GetWindowRect(t.Window, out RectInt r) ? r.x + t.Fraction * r.width : t.Spot.x;
+
+    /// <summary>
+    /// Starts going to <paramref name="target"/>: walking along the surface she is on (getting up onto it first if she
+    /// sits), or else floating (getting up first if she sits). False when she can't now.
     /// </summary>
     public bool StartTrip(MoveTarget target)
     {
         if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
-        bool walk = target.Stands && StandsOnBottom(out var on) && on.Equals(target.Monitor) &&
-                    ComputeZoneDesktop(out float hx, out _) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt win);
-        if (snappedHWND != IntPtr.Zero) ClearSnapAndHide();
+        bool walk = OnMySurface(target, out IntPtr surface, out RectInt surfaceMonitor) && ComputeZoneDesktop(out _, out _);
+        bool sat = snappedHWND != IntPtr.Zero;
+        if (sat) ClearSnapAndHide();
         _poseSwitch = null;
         _poseBlendStart = -1f;
         _trip = new Trip { Target = target, PhaseStart = Time.unscaledTime, HipHeight = hipHeight };
@@ -205,24 +288,46 @@ public partial class AvatarWindowHandler
         WindowManager.Instance.SetMovedByCode(true);
         if (walk)
         {
-            ComputeZoneDesktop(out hx, out _);
-            WindowManager.Instance.GetWindowRect(unityHWND, out win);
             _trip.Walk = true;
-            _trip.Phase = 10;
-            _trip.Dir = Mathf.Sign(target.Spot.x - hx);
-            _trip.WalkX = win.x;
-            _trip.WalkToX = win.x + (target.Spot.x - hx);
-            _trip.BaseRotation = animator.transform.rotation;
-            _trip.WalkRotation = WalkRotation(_trip.Dir);
-            PickWalk();
-            animator.SetBool(isWalkingParam, true);
-            SitDebug($"walks to {target.Spot.x:F0} ({Mathf.Abs(target.Spot.x - hx):F0} px)", false);
+            _trip.Surface = surface;
+            _trip.SurfaceMonitor = surfaceMonitor;
+            if (sat)
+            {
+                // up onto the surface first (the sit pose gives way to standing)
+                _trip.Phase = 20;
+                SitDebug($"gets up to walk to {target.Name} at {TargetX(target):F0}", false);
+            }
+            else BeginWalk(_trip);
             return true;
         }
         // the pose she has when carried
         animator.SetBool(isDraggingParam, true);
         SitDebug($"floats to {target.Name} at {target.Spot.x:F0},{target.Spot.y:F0}", false);
         return true;
+    }
+
+    /// <summary>She stands on the trip's surface: she turns to where she goes and starts walking.</summary>
+    void BeginWalk(Trip trip)
+    {
+        if (!SurfaceNow(trip, out float left, out float top) || !ComputeZoneDesktop(out float hx, out _) ||
+            !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt win))
+        {
+            EndTrip(false);
+            return;
+        }
+        float to = TargetX(trip.Target);
+        trip.Phase = 10;
+        trip.PhaseStart = Time.unscaledTime;
+        trip.Dir = Mathf.Sign(to - hx);
+        // (the window's x along the surface: it follows the surface if it moves)
+        trip.WalkX = win.x - left;
+        trip.WalkToX = win.x + (to - hx) - left;
+        trip.SoleOffset = win.y - top;
+        trip.BaseRotation = animator.transform.rotation;
+        trip.WalkRotation = WalkRotation(trip.Dir);
+        PickWalk();
+        animator.SetBool(isWalkingParam, true);
+        SitDebug($"walks to {to:F0} ({Mathf.Abs(to - hx):F0} px){(trip.Target.Stands ? "" : " to sit on " + trip.Target.Name)}", false);
     }
 
     /// <summary>Her rotation turned sideways, to walk right (+1) or left (-1) on the screen.</summary>
@@ -343,6 +448,24 @@ public partial class AvatarWindowHandler
         float t = Time.unscaledTime - trip.PhaseStart;
         switch (trip.Phase)
         {
+            case 20: // getting up onto the surface: her soles stay on it while the sit pose gives way to standing
+            {
+                if (!SurfaceNow(trip, out _, out float top)) { EndTrip(false); return; }
+                bool onIt = false;
+                if (LowestContactDesktopY(new[] { SeatContact.Feet }, out float soleY) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+                {
+                    float error = top - soleY;
+                    float step = t >= SettleStandSeconds ? error
+                        : Mathf.SmoothDamp(0f, error, ref trip.LandVel, 0.08f, 4000f, Time.unscaledDeltaTime);
+                    int dy = Mathf.RoundToInt(step);
+                    if (dy != 0) WindowManager.Instance.SetWindowPosition(new Vector2Int(r.x, r.y + dy));
+                    onIt = Mathf.Abs(error - dy) <= 2f;
+                }
+                // (standing, out of the transition, on it; or long enough)
+                if (t < SettleStandSeconds || (animator.IsInTransition(0) || !onIt) && t < 1.5f) return;
+                BeginWalk(trip);
+                return;
+            }
             case 10: // turning to where she goes (the walk starts meanwhile)
             {
                 float u = Mathf.Clamp01(t / TurnSeconds);
@@ -355,13 +478,17 @@ public partial class AvatarWindowHandler
             }
             case 11: // walking: the window goes along at her stride
             {
-                if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
+                if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r) || !SurfaceNow(trip, out float left, out float top))
+                {
+                    EndTrip(false);
+                    return;
+                }
                 // (the animation's time: her stride)
                 trip.WalkX += trip.Dir * trip.SpeedPx * Time.deltaTime;
                 bool there = trip.Dir > 0f ? trip.WalkX >= trip.WalkToX : trip.WalkX <= trip.WalkToX;
                 if (there) trip.WalkX = trip.WalkToX;
-                int x = Mathf.RoundToInt(trip.WalkX);
-                if (x != r.x) WindowManager.Instance.SetWindowPosition(new Vector2Int(x, r.y));
+                int x = Mathf.RoundToInt(left + trip.WalkX), y = Mathf.RoundToInt(top + trip.SoleOffset);
+                if (x != r.x || y != r.y) WindowManager.Instance.SetWindowPosition(new Vector2Int(x, y));
                 MeasureStride(trip, r.x);
                 if (!there) return;
                 if (trip.FootTime > 0f)
@@ -376,8 +503,47 @@ public partial class AvatarWindowHandler
                 float u = Mathf.Clamp01(t / TurnSeconds);
                 animator.transform.rotation = Quaternion.Slerp(trip.WalkRotation, trip.BaseRotation, u * u * (3f - 2f * u));
                 if (u < 1f) return;
-                SitDebug($"walked to {trip.Target.Spot.x:F0}", false);
-                EndTrip(true);
+                SitDebug($"walked to {TargetX(trip.Target):F0}", false);
+                if (trip.Target.Stands)
+                {
+                    EndTrip(true);
+                    return;
+                }
+                // a seat: she sits down where she stands (the sit pose blends in from Idle)
+                trip.SitFromY = float.NaN;
+                trip.SitContact = null;
+                animator.SetBool("isWindowSit", true);
+                trip.Phase = 13;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            }
+            case 13: // sitting down: while the sit pose blends in, what it rests on goes down onto the edge (no drop after)
+            {
+                if (!SurfaceNow(trip, out _, out float top) || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+                {
+                    EndTrip(false);
+                    return;
+                }
+                // what the sit pose rests on (its seat rule), once its clip plays
+                if (trip.SitContact == null)
+                {
+                    string clip = IncomingSitClip();
+                    trip.SitContact = clip != null && _seatRuleByClip.TryGetValue(clip, out var rule) ? rule.Contact : null;
+                    if (trip.SitContact == null && t < 0.2f) return;
+                    trip.SitContact ??= new[] { SeatContact.Pelvis };
+                    trip.PhaseStart = Time.unscaledTime;
+                }
+                float u = Mathf.Clamp01((Time.unscaledTime - trip.PhaseStart) / SitDownSeconds);
+                if (LowestContactDesktopY(trip.SitContact, out float contactY))
+                {
+                    if (float.IsNaN(trip.SitFromY)) trip.SitFromY = contactY;
+                    float want = Mathf.Lerp(trip.SitFromY, top + seatOffsetPx, u * u * (3f - 2f * u));
+                    int dy = Mathf.RoundToInt(want - contactY);
+                    if (dy != 0) WindowManager.Instance.SetWindowPosition(new Vector2Int(r.x, r.y + dy));
+                }
+                if (u < 1f) return;
+                // (what rests on the edge now becomes the seat)
+                SitAtTarget(trip);
                 return;
             }
             case 0: // getting into the carried pose, where she is
@@ -442,6 +608,27 @@ public partial class AvatarWindowHandler
             trip.PhaseStart = Time.unscaledTime;
             return;
         }
+        SitAtTarget(trip);
+    }
+
+    /// <summary>The sit clip she is blending into, or plays (null: none).</summary>
+    string IncomingSitClip()
+    {
+        if (!animator.IsInTransition(0)) return CurrentSitClip();
+        string best = null;
+        float weight = 0f;
+        foreach (var info in animator.GetNextAnimatorClipInfo(0))
+            if (info.clip != null && (info.clip.name.Contains("SIT") || info.clip.name.Contains("LAY")) && info.weight > weight)
+            {
+                weight = info.weight;
+                best = info.clip.name;
+            }
+        return best;
+    }
+
+    /// <summary>She is at the trip's seat (floated or walked there): she sits down on it, and the trip ends.</summary>
+    void SitAtTarget(Trip trip)
+    {
         // put down where she is now, like at the end of a drag (on Hyprland she then belongs to the workspace shown
         // there), so the windows to sit on are that workspace's
         WindowManager.Instance.SetMovedByCode(false);
@@ -468,6 +655,9 @@ public partial class AvatarWindowHandler
     void EndTrip(bool arrived)
     {
         if (_trip == null) return;
+        bool walked = _trip.Walk;
+        // (stopped while sitting down, and not sat on anything: out of the sit pose)
+        if (_trip.Phase == 13 && snappedHWND == IntPtr.Zero && animator != null) animator.SetBool("isWindowSit", false);
         if (_trip.Walk && animator != null)
         {
             animator.SetBool(isWalkingParam, false);
@@ -478,6 +668,10 @@ public partial class AvatarWindowHandler
         _trip = null;
         if (_traveler == this) _traveler = null;
         WindowManager.Instance?.SetMovedByCode(false);
-        if (arrived) ArrivedAt = Time.unscaledTime;
+        if (arrived)
+        {
+            ArrivedAt = Time.unscaledTime;
+            ArrivedWalking = walked;
+        }
     }
 }
