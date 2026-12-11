@@ -252,6 +252,8 @@ namespace APIs.Hyprland
                     case HyprlandEventNames.LayerAdded:
                     case HyprlandEventNames.LayerRemoved:
                         {
+                            // (a bar coming or going changes the monitors' reserved space: where the top bars end)
+                            _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
                             await UpdateLayersAsync();
                             // ShowError(hyprlandEventArgs.EventName);
                             break;
@@ -586,7 +588,14 @@ namespace APIs.Hyprland
                             // a bar along the top of the monitor: to hang from (not in the window list)
                             if (onMonitor != null && layer.pid != _OwnPid &&
                                 WindowManager.IsTopBar(new RectInt(layer.posVector, layer.sizeVector), new RectInt(onMonitor.position, onMonitor.size)))
-                                topBars.Add(new RectInt(layer.posVector, layer.sizeVector));
+                            {
+                                // a layer taller than the space it reserves is see-through below it (a margin, a
+                                // shadow, room for popups): the bar ends where its space does
+                                var bar = new RectInt(layer.posVector, layer.sizeVector);
+                                int reservedTop = onMonitor.reserved is { Length: >= 2 } reserved ? reserved[1] : 0;
+                                if (reservedTop > 0 && reservedTop < bar.height) bar.height = reservedTop;
+                                topBars.Add(bar);
+                            }
                             if(layer.posVector.y == 0)
                                 continue;
                             // the avatar's own layer surface
