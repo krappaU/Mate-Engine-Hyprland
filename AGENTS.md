@@ -73,7 +73,7 @@ Test in a nested Hyprland instead:
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
 `MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<part of a clip name>` (always
-that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`), `MATEENGINE_HANG=1` (she goes to hang under a top bar whenever there is one). Per-process VRAM is in
+that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`), `MATEENGINE_HANG=1` (she goes to hang under a top bar whenever there is one), `MATEENGINE_PEEK=1` (she goes to peek from a screen's side edge whenever she can). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
 ## Things that bite

@@ -14,7 +14,8 @@ using UnityEngine;
 /// To anywhere else from a surface she jumps (the Jump states): she gets up, turns that way, takes off, the window
 /// carries her along an arc, she lands standing on the edge, turns back and sits down; standing in mid-air, she jumps
 /// from where she is the same way. Under a bar along the top of a monitor she hangs by her hands, and drops from it
-/// (AvatarWindowHandler.Hang.cs). Floating is left for models without the jump, and for when she is neither on
+/// (AvatarWindowHandler.Hang.cs). By a screen's outer side edge she hides behind it, peeking out (AvatarHideHandler),
+/// until her next move. Floating is left for models without the jump, and for when she is neither on
 /// anything nor standing (a pose she was left in somewhere).
 /// </summary>
 public partial class AvatarWindowHandler
@@ -30,6 +31,8 @@ public partial class AvatarWindowHandler
         public bool Along;      // on the surface she is on: she walks there
         public bool Hang;       // hanging under Bar (a bar along the top of Monitor), at Spot (on its bottom edge)
         public RectInt Bar;
+        public bool Peek;       // standing on the bottom of Monitor by its side edge, then hiding behind that edge
+        public bool PeekLeft;
 
         public bool Stands => Window == IntPtr.Zero && !Hang;
     }
@@ -71,6 +74,10 @@ public partial class AvatarWindowHandler
 
     Trip _trip;
     static AvatarWindowHandler _traveler;
+
+    AvatarHideHandler _hide;
+    /// <summary>Her hiding at screen side edges (null: none).</summary>
+    public AvatarHideHandler Hide => _hide != null ? _hide : _hide = GetComponent<AvatarHideHandler>() ?? FindFirstObjectByType<AvatarHideHandler>();
 
     /// <summary>She is floating somewhere by herself.</summary>
     public static bool Traveling => _traveler != null && _traveler._trip != null;
@@ -173,6 +180,16 @@ public partial class AvatarWindowHandler
             for (int i = 0; i < 6 && m.Equals(here) && Mathf.Abs(x - hx) < Mathf.Min(300f, m.width * 0.2f); i++)
                 x = m.x + m.width * UnityEngine.Random.Range(0.15f, 0.85f);
             targets.Add(new MoveTarget { Spot = new Vector2(x, m.yMax), Monitor = m, Name = "the bottom of a monitor" });
+            // by an outer side edge (no monitor beyond it), to hide behind it and peek out
+            if (Hide != null && SaveLoadHandler.Instance.data.autoMovePeek)
+                foreach (bool left in new[] { true, false })
+                    // (an outer edge, and not the one she just came out from)
+                    if (AvatarHideHandler.IsOuterSide(m, left) && Mathf.Abs((left ? m.x + width : m.xMax - width) - hx) >= away)
+                        targets.Add(new MoveTarget
+                        {
+                            Spot = new Vector2(left ? m.x + width : m.xMax - width, m.yMax), Monitor = m, Peek = true, PeekLeft = left,
+                            Name = left ? "the left side of the screen" : "the right side of the screen",
+                        });
         }
         AddHangTargets(targets, monitors, m => Allowed(m), hx);
         for (int i = 0; i < targets.Count; i++)
@@ -1018,6 +1035,7 @@ public partial class AvatarWindowHandler
         // (stopped while grabbing a bar, not grabbed: back to standing)
         if (_trip.Phase == 50 && !arrived && animator != null && controller != null && !controller.isDragging)
             animator.CrossFadeInFixedTime(idleState, 0.3f);
+        var target = _trip.Target;
         _trip = null;
         if (_traveler == this) _traveler = null;
         WindowManager.Instance?.SetMovedByCode(false);
@@ -1025,6 +1043,8 @@ public partial class AvatarWindowHandler
         {
             ArrivedAt = Time.unscaledTime;
             ArrivedBy = by;
+            // by a side edge: she hides behind it, peeking out
+            if (target.Peek && Hide != null && Hide.PeekFrom(target.PeekLeft)) SitDebug($"peeks out from {target.Name}", false);
         }
     }
 }

@@ -55,6 +55,19 @@ public class AvatarAutoMove : MonoBehaviour
         bool sitting = handler.IsSitting;
         if (nextMoveAt < 0f) nextMoveAt = Time.unscaledTime + Interval(sitting);
         if (Time.unscaledTime < nextMoveAt) return;
+        // peeking from a side edge by herself: she comes out first, and goes on a moment later
+        if (handler.Hide is { ComingOut: true })
+        {
+            nextMoveAt = Time.unscaledTime + 0.5f;
+            return;
+        }
+        if (handler.Hide is { PeekingByHerself: true } hide && !MenuActions.IsAnyMenuOpen())
+        {
+            hide.StopPeeking();
+            Debug.Log("[AutoMove] she comes out from the side");
+            nextMoveAt = Time.unscaledTime + 1.2f;
+            return;
+        }
         // busy: a little later
         if (MenuActions.IsAnyMenuOpen() || Busy(handler.GetComponent<Animator>()))
         {
@@ -70,10 +83,11 @@ public class AvatarAutoMove : MonoBehaviour
         var data = SaveLoadHandler.Instance.data;
         var targets = handler.FindMoveTargets(data.autoMoveOtherMonitors);
         var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands && !t.Hang) : new List<AvatarWindowHandler.MoveTarget>();
-        var stands = targets.FindAll(t => t.Stands);
+        var stands = targets.FindAll(t => t.Stands && !t.Peek);
         var hangs = targets.FindAll(t => t.Hang);
+        var peeks = targets.FindAll(t => t.Peek);
         // along what she sits or stands on: she walks there (seats on it only if she may sit)
-        var along = targets.FindAll(t => t.Along && (t.Stands || data.enableWindowSitting));
+        var along = targets.FindAll(t => t.Along && !t.Peek && (t.Stands || data.enableWindowSitting));
         var elsewhere = seats.FindAll(t => !t.Along);
         float roll = Random.value;
         // hanging: she lets go, onto a seat mostly, or down to the bottom of the monitor
@@ -87,6 +101,12 @@ public class AvatarAutoMove : MonoBehaviour
         if (hangs.Count > 0 && (ForceHang || Random.value < 0.15f))
         {
             Go(handler, hangs);
+            return;
+        }
+        // or to a side edge of the screen, to peek out from behind it (MATEENGINE_PEEK=1: whenever she can)
+        if (peeks.Count > 0 && (ForcePeek || Random.value < 0.12f))
+        {
+            Go(handler, peeks);
             return;
         }
         if (sitting)
@@ -134,6 +154,7 @@ public class AvatarAutoMove : MonoBehaviour
     }
 
     static readonly bool ForceHang = Environment.GetEnvironmentVariable("MATEENGINE_HANG") == "1";
+    static readonly bool ForcePeek = Environment.GetEnvironmentVariable("MATEENGINE_PEEK") == "1";
 
     static bool Busy(Animator animator)
     {

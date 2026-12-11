@@ -91,7 +91,8 @@ Everywhere:
   up onto it, walks turned sideways in one of eight motion-captured walks, her feet keeping their place, and sits
   down again), jumps over to another window, bar or screen edge and sits down there (or floats over, in the pose she
   has when carried, with the jump turned off), stands on the bottom of the screen and walks along it, or jumps up to
-  a bar along the top of the screen and hangs from it by her hands, then lets go and drops. Standing in mid-air, she
+  a bar along the top of the screen and hangs from it by her hands, then lets go and drops, or goes to a side edge of
+  the screen and hides behind it, peeking out, until her next move ("Peek from screen sides"). Standing in mid-air, she
   jumps from where she is. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
   other window covers, never maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors"
   is on. Not while a menu is open or she is talking, dancing or sleeping; grabbing her ends a trip.

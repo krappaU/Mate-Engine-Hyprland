@@ -179,6 +179,10 @@ public static class SettingsMenuTidy
             "With Move on her own: she also goes to other monitors (what they show: nothing on hidden workspaces). " +
             "Otherwise she stays on the monitor she's on.",
             data.autoMoveOtherMonitors, v => data.autoMoveOtherMonitors = v);
+        Toggle("PEEK FROM SCREEN SIDES", "LSS_AUTOMOVE_PEEK",
+            "With Move on her own: now and then she goes to a side edge of the screen and hides behind it, peeking out, " +
+            "then comes out again. Otherwise she only does that when you drag her against the edge.",
+            data.autoMovePeek, v => data.autoMovePeek = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
         if (NativeWayland.IsHyprland)
         {

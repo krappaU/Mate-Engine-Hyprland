@@ -1,6 +1,10 @@
 using UnityEngine;
 using System;
 
+/// <summary>
+/// Hiding at a screen's outer side edge, peeking out (the Hide Left / Hide Right states): dragged against the edge,
+/// she stays there until dragged away. Moving on her own she goes there too (PeekFrom) and comes out by herself.
+/// </summary>
 public class AvatarHideHandler : MonoBehaviour
 {
     public int snapThresholdPx = 12;
@@ -30,6 +34,66 @@ public class AvatarHideHandler : MonoBehaviour
     bool wasDragging;
     float snappedAt;
 
+    /// <summary>She peeks out from a side edge.</summary>
+    public bool Peeking => snappedSide != Side.None;
+
+    /// <summary>She went to peek by herself (AvatarAutoMove), not dragged there: she comes out by herself too.</summary>
+    public bool PeekingByHerself { get; private set; }
+
+    // peeking by herself: where the window was before (she steps back out there), and while she does
+    Vector2Int peekedFrom;
+    bool comingOut;
+    float comingOutSince;
+
+    /// <summary>
+    /// She hides at the side edge of the monitor she is on, peeking out, as if dragged there; the window slides her
+    /// hand onto the edge. False when she can't now (held, or hiding already).
+    /// </summary>
+    public bool PeekFrom(bool left)
+    {
+        if (snappedSide != Side.None || animator == null || controller == null || controller.isDragging) return false;
+        if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wr)) return false;
+        peekedFrom = wr.position;
+        comingOut = false;
+        snappedSide = left ? Side.Left : Side.Right;
+        SetHide(left, !left);
+        // (the controller enters the hiding states only from Drag: dragged against the edge)
+        animator.CrossFadeInFixedTime(left ? HideLeftState : HideRightState, 0.3f);
+        smoothingActive = enableSmoothing;
+        velX = velY = 0;
+        snappedAt = Time.unscaledTime;
+        PeekingByHerself = true;
+        if (keepTopmostWhileSnapped) SetTopMost(true);
+        return true;
+    }
+
+    /// <summary>She comes out from the edge (and stays where she is).</summary>
+    public void StopPeeking()
+    {
+        if (snappedSide == Side.None) return;
+        bool byHerself = PeekingByHerself;
+        Unsnap();
+        // (the hiding states go back to Drag: not carried, she just stands up straight, and steps back out to where
+        // she was)
+        if (!byHerself) return;
+        animator.CrossFadeInFixedTime(IdleState, 0.3f);
+        comingOut = true;
+        comingOutSince = Time.unscaledTime;
+        smoothingActive = enableSmoothing;
+        velX = velY = 0;
+    }
+
+    /// <summary>She is stepping back out from a side edge (peeked by herself).</summary>
+    public bool ComingOut => comingOut;
+
+    static readonly int HideLeftState = Animator.StringToHash("Base Layer.Hide Left");
+    static readonly int HideRightState = Animator.StringToHash("Base Layer.Hide Right");
+    static readonly int IdleState = Animator.StringToHash("Base Layer.Idle");
+
+    /// <summary>The monitor's left (or right) edge is an outer one: no monitor beyond it, so she can hide there.</summary>
+    public static bool IsOuterSide(RectInt monitor, bool left) =>
+        !HasNeighbour(monitor, left ? Side.Left : Side.Right, monitor.y + monitor.height / 2);
+
     void Start()
     {
         unityHWND = WindowManager.Instance.UnityWindow;
@@ -56,6 +120,8 @@ public class AvatarHideHandler : MonoBehaviour
 
         if (controller.isDragging && !wasDragging)
         {
+            PeekingByHerself = false;
+            comingOut = false;
             if (WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wr) && WindowManager.Instance.GetMousePosition(out Vector2Int cp))
             {
                 windowW = Math.Max(1, wr.width);
@@ -116,6 +182,12 @@ public class AvatarHideHandler : MonoBehaviour
         }
         else
         {
+            if (comingOut && snappedSide == Side.None && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt now))
+            {
+                MoveSmooth(now.x, now.y, peekedFrom.x, now.y, now.width, now.height);
+                // (there, or as near as the window gets)
+                if (Mathf.Abs(now.x - peekedFrom.x) <= 3 || Time.unscaledTime - comingOutSince > 1.5f) comingOut = false;
+            }
             if (snappedSide != Side.None)
             {
                 if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wr)) return;
@@ -184,6 +256,7 @@ public class AvatarHideHandler : MonoBehaviour
     void Unsnap()
     {
         snappedSide = Side.None;
+        PeekingByHerself = false;
         SetHide(false, false);
         smoothingActive = false;
         velX = velY = 0;
@@ -230,7 +303,7 @@ public class AvatarHideHandler : MonoBehaviour
     }
 
     /// <summary>Is there another monitor directly beyond this monitor's left/right edge at height y?</summary>
-    bool HasNeighbour(RectInt mon, Side side, int y)
+    static bool HasNeighbour(RectInt mon, Side side, int y)
     {
         foreach (var other in WindowManager.Instance.GetAllMonitors().Values)
         {
