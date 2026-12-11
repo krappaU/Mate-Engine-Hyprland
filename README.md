@@ -189,6 +189,8 @@ Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-forc
 - Walk animations: adapted from the [Bandai Namco Research Motion Dataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)
   by Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (non-commercial use
   only).
+- Jump animations: from [KayKit Character Animations](https://kaylousberg.itch.io/kaykit-character-animations) by Kay
+  Lousberg ([www.kaylousberg.com](https://www.kaylousberg.com)), [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 Licensed under the MateEngine Pro License v2.0 (see [LICENSE](LICENSE)): free of charge, source available, no
 selling. Third-party components are listed in [NOTICE.txt](NOTICE.txt) and `Third Party Licenses/`.

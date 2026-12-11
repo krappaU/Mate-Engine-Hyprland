@@ -16,3 +16,9 @@ See Third Party Licenses/Qwen 2.5 1.5b/LICENSE.txt for full license text.
   arXiv:2306.08861 (2023).
 
 See Third Party Licenses/Bandai Namco Research Motion Dataset/LICENSE.txt for full license text.
+
+- Jump animations (Assets/MATE ENGINE - Animations/Jumps/*.anim): Jump_Start, Jump_Idle, Jump_Land, Jump_Full_Short
+  and Jump_Full_Long from KayKit : Character Animations 1.1 by Kay Lousberg, www.kaylousberg.com (CC0,
+  http://creativecommons.org/publicdomain/zero/1.0/). Source: https://kaylousberg.itch.io/kaykit-character-animations
+  Changes: imported as Unity humanoid clips, the whole jumps cut at take-off and landing, arms lowered
+  (Assets/Editor/KayKitJumps.cs).
