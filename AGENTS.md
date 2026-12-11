@@ -70,7 +70,7 @@ Test in a nested Hyprland instead:
 
 ## Useful environment variables
 
-`MATEENGINE_LAYER_DEBUG=1` (input, presenter and sitting logs), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
+`MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
 `MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).

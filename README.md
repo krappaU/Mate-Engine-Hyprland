@@ -136,7 +136,7 @@ Unity's own (hidden) window out of sight.
 |---|---|---|
 | `MATEENGINE_BACKEND` | `auto` | `wayland` (native, Hyprland), `x11` (XWayland), or `auto`: native on Hyprland |
 | `MATEENGINE_LAYER_FPS` | Unity's frame rate | cap the rate frames are sent to the compositor |
-| `MATEENGINE_LAYER_DEBUG` | off | `1`: log input, presenter and window-sitting decisions |
+| `MATEENGINE_LAYER_DEBUG` | off | `1`: log input, presenter, window-sitting and reaction bubble decisions |
 | `MATEENGINE_LAYER_FULL_READBACK` | off | `1`: read back whole frames (if part of a menu ever goes missing) |
 | `MATEENGINE_SIT_POSE` | random | `0`-`12`: always use that window-sit animation |
 | `MATEENGINE_WORKSHOP_DIR` | found through Steam | more Workshop folders (`<library>/steamapps/workshop/content/3625270`), `:`-separated |

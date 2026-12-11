@@ -387,6 +387,16 @@ namespace APIs.Wayland
                 ApplyPending();
         }
 
+        /// <summary>
+        /// Main thread: read whole frames back for a moment. For UI that appears or jumps away from the last frame's
+        /// content without input (input already does this), which a partial readback would cut off for a frame.
+        /// </summary>
+        public static void RequestFullReadback(float seconds = 0.25f)
+        {
+            if (_active && Instance)
+                Instance._fullReadUntil = Mathf.Max(Instance._fullReadUntil, Time.unscaledTime + seconds);
+        }
+
         /// <summary>Main thread: starts averaging a screen region with wlr-screencopy. Returns an id, or 0.</summary>
         public int RequestRegionAverage(RectInt region)
         {
@@ -649,9 +659,14 @@ namespace APIs.Wayland
                 return;
             }
             bool full = region.width == w && region.height == h;
-            // the content reaches the edge of a partial area: it may go on outside of it
-            if (!full && (content.x <= region.x || content.y <= region.y || content.xMax >= region.xMax || content.yMax >= region.yMax))
+            // the content reaches an edge of a partial area (not the window's own): it may go on outside of it
+            if (!full && ((content.x <= region.x && region.x > 0) || (content.y <= region.y && region.y > 0) ||
+                          (content.xMax >= region.xMax && region.xMax < w) || (content.yMax >= region.yMax && region.yMax < h)))
+            {
                 _framesSinceFullRead = FullReadEveryFrames;
+                // this frame showed only part of it (what flickers when UI jumps away from the avatar)
+                if (DebugLog) Log($"partial readback cut the content: read {region}, content {content}");
+            }
             int x0 = Math.Max(0, content.x - ReadMargin), y0 = Math.Max(0, content.y - ReadMargin);
             int x1 = Math.Min(w, content.xMax + ReadMargin), y1 = Math.Min(h, content.yMax + ReadMargin);
             _readRect = new RectInt(x0, y0, x1 - x0, y1 - y0);

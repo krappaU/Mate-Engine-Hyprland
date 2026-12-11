@@ -13,6 +13,9 @@ public sealed class ReactionBubblePlacer
     enum Spot { Right, Left, AboveRight, AboveLeft }
 
     const float Margin = 14f;
+    // how far a placed bubble may stick out of the screen before it changes sides; less is made up by moving it
+    // back on screen (her outline grows and shrinks with her gestures while she talks)
+    const float Tolerance = 48f;
 
     readonly RectTransform anchor;
     readonly Canvas canvas;
@@ -24,7 +27,11 @@ public sealed class ReactionBubblePlacer
     bool hasShownCorner;
     float spotFailingSince = -1f;
     RectTransform placedBubble;
+    bool placedBubbleSized;
     CanvasGroup hiddenUntilSized;
+    // the size of the whole line (bubble units), known before it is typed out: the spot is picked for it
+    Vector2 reservedText;
+    bool checkSpotNow;
     float nextMonitorQuery;
     List<RectInt> monitors = new();
     Animator renderersOf;
@@ -55,6 +62,19 @@ public sealed class ReactionBubblePlacer
         hasHeldBody = hasShownCorner = false;
         spotFailingSince = -1f;
         placedBubble = null;
+        placedBubbleSized = false;
+        reservedText = Vector2.zero;
+        checkSpotNow = false;
+    }
+
+    /// <summary>
+    /// The size the bubble's text will have when it is all typed out (its rect, bubble units). The spot is picked
+    /// for that size, so the bubble doesn't move to another side halfway through the line.
+    /// </summary>
+    public void Reserve(Vector2 textSize)
+    {
+        reservedText = textSize;
+        checkSpotNow = true;
     }
 
     /// <summary>
@@ -74,16 +94,23 @@ public sealed class ReactionBubblePlacer
 
         // in the root canvas: her bounds, the bubble's size (with its background) and the visible area
         Rect body = HoldBody(BodyRect(cam, avatar, root, eventCam, headScreen, headRadius));
-        GetVisual(bubble, root, out Vector2 size, out Vector2 padMin, out Vector2 padMax);
+        GetVisual(bubble, root, reservedText, out Vector2 size, out Vector2 padMin, out Vector2 padMax);
         Rect area = VisibleArea(root);
 
         // a new bubble has no size until its layout ran: hidden until then, so it doesn't show at a wrong spot first
         if (bubble != placedBubble)
         {
             placedBubble = bubble;
+            placedBubbleSized = false;
             hiddenUntilSized = bubble.GetComponent<CanvasGroup>() ?? bubble.gameObject.AddComponent<CanvasGroup>();
         }
-        bool sized = size.x > 1f && size.y > 1f && bubble.rect.height > 1f;
+        // (once laid out it stays placed: its text is empty for a moment when the "..." gives way to the line)
+        if (!placedBubbleSized && size.x > 1f && size.y > 1f && bubble.rect.height > 1f)
+        {
+            placedBubbleSized = true;
+            ShowWholeFrames();
+        }
+        bool sized = placedBubbleSized;
         if (hiddenUntilSized != null)
         {
             hiddenUntilSized.alpha = sized ? 1f : 0f;
@@ -96,19 +123,31 @@ public sealed class ReactionBubblePlacer
         var order = rightFirst
             ? new[] { Spot.Right, Spot.Left, Spot.AboveRight, Spot.AboveLeft }
             : new[] { Spot.Left, Spot.Right, Spot.AboveLeft, Spot.AboveRight };
-        // the spot changes only when it has not fitted for a moment (not for a frame of hair sway)
-        bool failing = spot != null && !Fits(RectAt(spot.Value, body, headPos, size), area);
+        // the spot changes only when it has not fitted for a moment (not for a frame of hair sway), and not for a few
+        // pixels (a line about to be typed out must fit all of it)
+        float overflow = spot != null ? Overflow(RectAt(spot.Value, body, headPos, size), area) : 0f;
+        bool failing = spot != null && overflow > (checkSpotNow ? 0f : Tolerance);
         if (failing && spotFailingSince < 0f) spotFailingSince = Time.unscaledTime;
         if (!failing) spotFailingSince = -1f;
-        if (spot == null || (failing && Time.unscaledTime - spotFailingSince > 0.3f))
+        // (a line about to be typed out: at once, before the bubble grows)
+        if (spot == null || (failing && (checkSpotNow || Time.unscaledTime - spotFailingSince > 0.3f)))
         {
             spotFailingSince = -1f;
             hasShownCorner = false;
             Spot? pick = null;
             foreach (var s in order)
                 if (Fits(RectAt(s, body, headPos, size), area)) { pick = s; break; }
+            var before = spot;
             spot = pick ?? spot ?? order[0];
+            if (sized && spot != before)
+            {
+                ShowWholeFrames();
+                if (APIs.Wayland.WaylandLayerHost.DebugLog)
+                    Debug.Log($"[Bubble] {(before == null ? "placed" : $"moved from {before} ({overflow:0} off screen)")} {spot} " +
+                              $"({size.x:0}x{size.y:0}, \"{bubble.GetComponent<UnityEngine.UI.Text>()?.text}\")");
+            }
         }
+        if (sized) checkSpotNow = false;
 
         // keep it on screen when nothing fits
         Rect r = RectAt(spot.Value, body, headPos, size);
@@ -167,10 +206,23 @@ public sealed class ReactionBubblePlacer
     static bool Fits(Rect r, Rect area) =>
         r.xMin >= area.xMin && r.xMax <= area.xMax && r.yMin >= area.yMin && r.yMax <= area.yMax;
 
-    /// <summary>The bubble's size with its background, and how far the background reaches past its rect (root units).</summary>
-    static void GetVisual(RectTransform bubble, RectTransform root, out Vector2 size, out Vector2 padMin, out Vector2 padMax)
+    /// <summary>How far <paramref name="r"/> sticks out of <paramref name="area"/> (0: it fits).</summary>
+    static float Overflow(Rect r, Rect area) =>
+        Mathf.Max(0f, Mathf.Max(Mathf.Max(area.xMin - r.xMin, r.xMax - area.xMax), Mathf.Max(area.yMin - r.yMin, r.yMax - area.yMax)));
+
+    /// <summary>
+    /// The presenter reads back only the area around the last frame's content; the bubble jumping to a new spot
+    /// would show cut off for a frame (a flicker). Whole frames for a moment instead.
+    /// </summary>
+    static void ShowWholeFrames() => APIs.Wayland.WaylandLayerHost.RequestFullReadback();
+
+    /// <summary>
+    /// The bubble's size with its background (its text at least <paramref name="minText"/>), and how far the
+    /// background reaches past its rect (root units).
+    /// </summary>
+    static void GetVisual(RectTransform bubble, RectTransform root, Vector2 minText, out Vector2 size, out Vector2 padMin, out Vector2 padMax)
     {
-        Vector2 text = bubble.rect.size;
+        Vector2 text = Vector2.Max(bubble.rect.size, minText);
         padMin = padMax = Vector2.zero;
         if (bubble.childCount > 0 && bubble.GetChild(0) is RectTransform image)
         {

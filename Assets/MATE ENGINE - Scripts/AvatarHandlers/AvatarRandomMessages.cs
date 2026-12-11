@@ -597,7 +597,8 @@ public class AvatarRandomMessages : MonoBehaviour
     IEnumerator FakeStreamText(string fullText)
     {
         if (activeBubble == null) yield break;
-        activeBubble.SetText("");
+        ReserveBubbleSize(fullText);
+        // (no empty bubble first: the "..." or the last line gives way to the first letter)
         int length = 0;
         float delay = 1f / Mathf.Max(streamSpeed, 1);
         while (length < fullText.Length)
@@ -614,6 +615,21 @@ public class AvatarRandomMessages : MonoBehaviour
         if (avatarAnimator != null) avatarAnimator.SetBool("isTalking", false);
 
         streamCoroutine = null;
+    }
+
+    /// <summary>Tells the placer how big the bubble gets with the whole line, so it stays put while it is typed.</summary>
+    void ReserveBubbleSize(string fullText)
+    {
+        var rt = activeBubble?.GetRectTransform();
+        var text = rt != null ? rt.GetComponent<Text>() : null;
+        if (placer == null || text == null) return;
+        var fitter = rt.GetComponent<ContentSizeFitter>();
+        bool fitsWidth = fitter != null && fitter.horizontalFit == ContentSizeFitter.FitMode.PreferredSize;
+        string shown = text.text;
+        text.text = fullText;
+        var size = new Vector2(fitsWidth ? text.preferredWidth : rt.rect.width, text.preferredHeight);
+        text.text = shown;
+        placer.Reserve(size);
     }
 
     IEnumerator DespawnAfterDelay()
