@@ -69,7 +69,7 @@ public class AvatarRandomMessages : MonoBehaviour
     public float awayAfterMinutes = 5f;
 
     // states that get a line from Ollama only (they have no preset lines)
-    static readonly string[] ollamaOnlyStates = { "Sleeping", "Eat", "Drink" };
+    static readonly string[] ollamaOnlyStates = { "Sleeping", "Eat", "Drink", "Hang" };
     static readonly string[] idleThemes =
     {
         "Nothing special is happening. Make a small remark to the user.",

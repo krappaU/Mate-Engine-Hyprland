@@ -17,6 +17,8 @@ using UnityEngine;
 /// - JumpStart -> JumpAir and JumpLand -> Idle, and the same for JumpShort and JumpLong: the jumps (KayKitJumps). The
 ///   trip code starts &lt;name&gt;Start and &lt;name&gt;Land itself (CrossFade); the rest follows by exit time. Grabbed in a
 ///   jump: Drag.
+/// - Hang: hanging by the hands under a bar, one clip of "Animations/Hang" (GlbClips) per "HangIndex"; the code starts
+///   it and leaves it (CrossFade). Grabbed: Drag.
 /// - Idle -> WindowSit while "isWindowSit" is on: she sits down where she walked or jumped to (WindowSit was only
 ///   reached from Drag, when put on a window).
 /// - The upstream sit poses and idles the controller didn't use (SitExtras, IdleExtras) at the end of the WindowSit and
@@ -35,7 +37,8 @@ public static class AddMoveStates
             .Select(c => new AnimationPrefs.Entry { index = Mathf.RoundToInt(c.threshold), clip = c.motion.name }).ToList();
 
     static void WriteCatalog(AnimationClip[] walks, AnimatorState idle, AnimatorState windowSit,
-        System.Collections.Generic.List<AnimationPrefs.JumpEntry> jumps, System.Collections.Generic.List<AnimationPrefs.GestureEntry> gestures)
+        System.Collections.Generic.List<AnimationPrefs.JumpEntry> jumps, System.Collections.Generic.List<AnimationPrefs.GestureEntry> gestures,
+        AnimationClip[] hangs)
     {
         // the idle tree holds a female and a male tree (husbando mode)
         var idleTree = idle.motion as BlendTree;
@@ -48,12 +51,13 @@ public static class AddMoveStates
             idlesMale = Entries(Sub("Male")),
             jumps = jumps,
             gestures = gestures,
+            hangs = hangs.Select(c => c.name).ToList(),
         };
         System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(CatalogPath));
         System.IO.File.WriteAllText(CatalogPath, Newtonsoft.Json.JsonConvert.SerializeObject(catalog, Newtonsoft.Json.Formatting.Indented) + "\n");
         AssetDatabase.ImportAsset(CatalogPath);
         Debug.Log($"[AddMoveStates] {CatalogPath}: {catalog.walks.Count} walks, {catalog.sitPoses.Count} sit pose entries, " +
-                  $"{catalog.idlesFemale.Count}+{catalog.idlesMale.Count} idle entries, jumps: {string.Join(", ", jumps.Select(j => j.name))}, {gestures.Count} gestures");
+                  $"{catalog.idlesFemale.Count}+{catalog.idlesMale.Count} idle entries, jumps: {string.Join(", ", jumps.Select(j => j.name))}, {gestures.Count} gestures, {catalog.hangs.Count} hangs");
     }
     const string ControllerPath = "Assets/MATE ENGINE - Animations/AvatarAnimatorControllerV2 1.controller";
     const string WalksDir = "Assets/MATE ENGINE - Animations/Walks";
@@ -61,6 +65,8 @@ public static class AddMoveStates
     const string CatalogPath = "Assets/Resources/AnimationCatalog.json";
     const string AirSpeedParameter = "JumpAirSpeed";
     const string GesturesDir = "Assets/MATE ENGINE - Animations/Gestures";
+    const string HangDir = "Assets/MATE ENGINE - Animations/Hang";
+    const string HangIndexParameter = "HangIndex";
     static readonly string[] LocomotionPrefixes = { "Walk_", "Run_", "StepLeft_", "StepRight_", "Back_" };
 
     // upstream clips the controller didn't use: more sit and lying poses, more idles (female)
@@ -335,7 +341,33 @@ public static class AddMoveStates
         Append(windowSit.motion as BlendTree, SitExtras);
         Append((idle.motion as BlendTree)?.children.Select(c => c.motion).OfType<BlendTree>().FirstOrDefault(t => t.name == "Female"), IdleExtras);
 
-        WriteCatalog(clips, idle, windowSit, jumps, gestures);
+        // hanging by the hands from the bottom edge of a bar (GlbClips): started and left by the code, one clip per
+        // HangIndex (whole numbers, like the walks)
+        var hangClips = AssetDatabase.FindAssets("t:AnimationClip", new[] { HangDir })
+            .Select(guid => AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(guid)))
+            .Where(c => c != null && c.name.StartsWith("Hang_")).OrderBy(c => c.name, StringComparer.Ordinal).ToArray();
+        if (hangClips.Length > 0)
+        {
+            if (controller.parameters.All(p => p.name != HangIndexParameter))
+                controller.AddParameter(HangIndexParameter, AnimatorControllerParameterType.Float);
+            var hang = Find("Hang") ?? machine.AddState("Hang", walkPos + new Vector3(-240f, 0f, 0f));
+            var hangTree = hang.motion as BlendTree;
+            if (hangTree == null || AssetDatabase.GetAssetPath(hangTree) != ControllerPath)
+            {
+                hangTree = new BlendTree { name = "Hangs", hideFlags = HideFlags.HideInHierarchy };
+                AssetDatabase.AddObjectToAsset(hangTree, controller);
+            }
+            hangTree.blendType = BlendTreeType.Simple1D;
+            hangTree.blendParameter = HangIndexParameter;
+            hangTree.useAutomaticThresholds = false;
+            hangTree.children = hangClips.Select((c, i) => new ChildMotion { motion = c, threshold = i, timeScale = 1f }).ToArray();
+            hang.motion = hangTree;
+            hang.writeDefaultValues = idle.writeDefaultValues;
+            Transition(hang, drag).AddCondition(AnimatorConditionMode.If, 0f, "isDragging");
+        }
+        else Debug.LogWarning($"[AddMoveStates] no Hang_* clips in {HangDir}: no Hang state");
+
+        WriteCatalog(clips, idle, windowSit, jumps, gestures, hangClips);
 
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();

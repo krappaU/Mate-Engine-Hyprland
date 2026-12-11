@@ -90,13 +90,14 @@ Everywhere:
   pose where she sits, walks along what she sits on (a window's top edge, a bar or the screen's bottom edge: she gets
   up onto it, walks turned sideways in one of eight motion-captured walks, her feet keeping their place, and sits
   down again), jumps over to another window, bar or screen edge and sits down there (or floats over, in the pose she
-  has when carried, with the jump turned off), or stands on the bottom of the screen and walks along it. Standing in
-  mid-air, she jumps from where she is. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
+  has when carried, with the jump turned off), stands on the bottom of the screen and walks along it, or jumps up to
+  a bar along the top of the screen and hangs from it by her hands, then lets go and drops. Standing in mid-air, she
+  jumps from where she is. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
   other window covers, never maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors"
   is on. Not while a menu is open or she is talking, dancing or sleeping; grabbing her ends a trip.
 - **Animations** (Settings > Window Feature > Animations): her walks (15 motion-captured styles), runs (for going far
   along an edge), steps to the side and walking backwards (for a very short way), jumps (a short and a long one besides
-  her usual jump; each trip picks one that suits the distance), gestures (she waves when you come back, sitting too,
+  her usual jump; each trip picks one that suits the distance), hanging, gestures (she waves when you come back, sitting too,
   with her right arm; now and then she bows, calls out, responds, or shows the way to the mouse pointer), sit poses (17) and idles, each with a button that
   plays it on her, and turned on or off for the model she is (for a model some don't suit).
 - **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the

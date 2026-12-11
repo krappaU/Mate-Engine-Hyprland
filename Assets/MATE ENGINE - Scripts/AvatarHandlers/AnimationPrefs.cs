@@ -28,6 +28,7 @@ public static class AnimationPrefs
         public List<Entry> idlesMale = new List<Entry>();      // the same, in husbando mode
         public List<JumpEntry> jumps = new List<JumpEntry>();
         public List<GestureEntry> gestures = new List<GestureEntry>(); // GestureIndex -> clip
+        public List<string> hangs = new List<string>();        // HangIndex order
     }
 
     /// <summary>A gesture of the Gesture state: what it is ("Bow", "Bye", "ByeBye", "Guide", "Call", "Respond").</summary>

@@ -69,12 +69,26 @@ public class AvatarAutoMove : MonoBehaviour
     {
         var data = SaveLoadHandler.Instance.data;
         var targets = handler.FindMoveTargets(data.autoMoveOtherMonitors);
-        var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands) : new List<AvatarWindowHandler.MoveTarget>();
+        var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands && !t.Hang) : new List<AvatarWindowHandler.MoveTarget>();
         var stands = targets.FindAll(t => t.Stands);
+        var hangs = targets.FindAll(t => t.Hang);
         // along what she sits or stands on: she walks there (seats on it only if she may sit)
         var along = targets.FindAll(t => t.Along && (t.Stands || data.enableWindowSitting));
         var elsewhere = seats.FindAll(t => !t.Along);
         float roll = Random.value;
+        // hanging: she lets go, onto a seat mostly, or down to the bottom of the monitor
+        if (handler.IsHanging)
+        {
+            if (seats.Count > 0 && (roll < 0.7f || stands.Count == 0)) Go(handler, seats);
+            else if (stands.Count > 0) Go(handler, stands);
+            return;
+        }
+        // now and then she goes to hang under a bar (MATEENGINE_HANG=1: whenever there is one)
+        if (hangs.Count > 0 && (ForceHang || Random.value < 0.15f))
+        {
+            Go(handler, hangs);
+            return;
+        }
         if (sitting)
         {
             // a new pose, a walk along her seat, another seat; now and then she gets up
@@ -118,6 +132,8 @@ public class AvatarAutoMove : MonoBehaviour
         var target = options[chosen];
         if (handler.StartTrip(target)) Debug.Log($"[AutoMove] she {(target.Along ? "walks" : "goes")} to {target.Name}");
     }
+
+    static readonly bool ForceHang = Environment.GetEnvironmentVariable("MATEENGINE_HANG") == "1";
 
     static bool Busy(Animator animator)
     {

@@ -24,3 +24,6 @@ See Third Party Licenses/Bandai Namco Research Motion Dataset/LICENSE.txt for fu
   http://creativecommons.org/publicdomain/zero/1.0/). Source: https://kaylousberg.itch.io/kaykit-character-animations
   Changes: imported as Unity humanoid clips, the whole jumps cut at take-off and landing, arms lowered
   (Assets/Editor/KayKitJumps.cs).
+- Hang animations (Assets/MATE ENGINE - Animations/Hang/*.anim): Ledge Hang from Mesh2Motion
+  (CC0, http://creativecommons.org/publicdomain/zero/1.0/). Source: https://github.com/Mesh2Motion/mesh2motion-app
+  (static/assets/human/animations). Changes: converted to Unity humanoid clips (Assets/Editor/GlbClips.cs).

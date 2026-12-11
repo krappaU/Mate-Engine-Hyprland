@@ -36,12 +36,12 @@ public class IKFix : MonoBehaviour
 
         float targetWeight = 0f;
 
-        // Walking or gesturing (or blending into it): no foot IK. Those clips (converted from motion capture) have no IK
+        // Walking, gesturing or hanging (or blending into it): no foot IK. Those clips (converted from motion capture) have no IK
         // goal curves, so their goals sit at the body's center and the feet would fold up to it. (This runs for the Eat
         // Layer's IK pass too, whose resting state is named "Idle": that alone would pin the feet in every base-layer
         // state.)
         var baseState = animator.GetCurrentAnimatorStateInfo(0);
-        bool Unpinned(AnimatorStateInfo s) => s.IsName("Walk") || s.IsName("Gesture");
+        bool Unpinned(AnimatorStateInfo s) => s.IsName("Walk") || s.IsName("Gesture") || s.IsName("Hang");
         if (Unpinned(baseState) || (animator.IsInTransition(0) && Unpinned(animator.GetNextAnimatorStateInfo(0))))
         {
             currentIKWeight = 0f;

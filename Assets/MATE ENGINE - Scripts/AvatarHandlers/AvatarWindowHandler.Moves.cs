@@ -13,7 +13,8 @@ using UnityEngine;
 /// state, an in-place walk cycle: the window moves at her stride), turns back to the user, and sits down there.
 /// To anywhere else from a surface she jumps (the Jump states): she gets up, turns that way, takes off, the window
 /// carries her along an arc, she lands standing on the edge, turns back and sits down; standing in mid-air, she jumps
-/// from where she is the same way. Floating is left for models without the jump, and for when she is neither on
+/// from where she is the same way. Under a bar along the top of a monitor she hangs by her hands, and drops from it
+/// (AvatarWindowHandler.Hang.cs). Floating is left for models without the jump, and for when she is neither on
 /// anything nor standing (a pose she was left in somewhere).
 /// </summary>
 public partial class AvatarWindowHandler
@@ -27,8 +28,10 @@ public partial class AvatarWindowHandler
         public RectInt Monitor;
         public string Name;     // for logs
         public bool Along;      // on the surface she is on: she walks there
+        public bool Hang;       // hanging under Bar (a bar along the top of Monitor), at Spot (on its bottom edge)
+        public RectInt Bar;
 
-        public bool Stands => Window == IntPtr.Zero;
+        public bool Stands => Window == IntPtr.Zero && !Hang;
     }
 
     sealed class Trip
@@ -48,6 +51,7 @@ public partial class AvatarWindowHandler
         public IntPtr Surface;
         public RectInt SurfaceMonitor;
         public float AirTop = float.NaN; // jumping from where she stands in mid-air: her soles' height (desktop y)
+        public bool FromHang;   // jumping: she lets go of a bar and drops (no turning, no take-off)
         public float SoleOffset;
         public float SitFromY;  // sitting down: where the window was (desktop y)
         public SeatContact[] SitContact; // sitting down: what the sit pose rests on
@@ -170,6 +174,7 @@ public partial class AvatarWindowHandler
                 x = m.x + m.width * UnityEngine.Random.Range(0.15f, 0.85f);
             targets.Add(new MoveTarget { Spot = new Vector2(x, m.yMax), Monitor = m, Name = "the bottom of a monitor" });
         }
+        AddHangTargets(targets, monitors, m => Allowed(m), hx);
         for (int i = 0; i < targets.Count; i++)
         {
             var t = targets[i];
@@ -369,6 +374,7 @@ public partial class AvatarWindowHandler
     Vector2? JumpLanding(Trip trip)
     {
         var t = trip.Target;
+        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx());
         if (t.Stands) return new Vector2(t.Spot.x, t.Monitor.yMax);
         if (!WindowManager.Instance.GetWindowRect(t.Window, out RectInt r)) return null;
         return new Vector2(r.x + t.Fraction * r.width, r.y);
@@ -397,7 +403,8 @@ public partial class AvatarWindowHandler
         float airTop = float.NaN;
         bool walk = OnMySurface(target, out IntPtr surface, out RectInt surfaceMonitor) && ComputeZoneDesktop(out _, out _);
         bool jump = !walk && HasJump && ComputeZoneDesktop(out _, out _) &&
-                    (CurrentSurface(out surface, out surfaceMonitor) || StandsInMidAir(out airTop));
+                    (CurrentSurface(out surface, out surfaceMonitor) || StandsInMidAir(out airTop) || HangsNow(out airTop));
+        bool fromHang = IsHanging;
         bool sat = snappedHWND != IntPtr.Zero;
         if (sat) ClearSnapAndHide();
         _poseSwitch = null;
@@ -425,6 +432,7 @@ public partial class AvatarWindowHandler
             _trip.Surface = surface;
             _trip.SurfaceMonitor = surfaceMonitor;
             _trip.AirTop = airTop;
+            _trip.FromHang = fromHang;
             if (sat)
             {
                 _trip.Phase = 20;
@@ -462,7 +470,16 @@ public partial class AvatarWindowHandler
         }
         trip.Phase = 40;
         trip.PhaseStart = Time.unscaledTime;
-        SitDebug($"jumps{(float.IsNaN(trip.AirTop) ? "" : " from mid-air")} ({trip.JumpKind.name}, {distance:F0} px) to {trip.Target.Name} at {TargetX(trip.Target):F0}", false);
+        // letting go of a bar: she drops straight into the air (facing the user), no take-off
+        if (trip.FromHang)
+        {
+            trip.Dir = 0f;
+            trip.WalkRotation = trip.BaseRotation;
+            animator.SetFloat(jumpAirSpeedParam, 1f);
+            animator.CrossFadeInFixedTime(JumpState(trip.JumpKind, "Air"), 0.15f);
+            trip.Phase = 41;
+        }
+        SitDebug($"{(trip.FromHang ? "lets go of the bar and drops" : float.IsNaN(trip.AirTop) ? "jumps" : "jumps from mid-air")} ({trip.JumpKind.name}, {distance:F0} px) to {trip.Target.Name} at {TargetX(trip.Target):F0}", false);
     }
 
     /// <summary>She stands on the trip's surface: she turns to where she goes and starts walking.</summary>
@@ -652,6 +669,7 @@ public partial class AvatarWindowHandler
     Vector2? TripDestination(Trip trip)
     {
         var t = trip.Target;
+        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx() - trip.HipHeight);
         if (t.Stands) return new Vector2(t.Spot.x, t.Monitor.yMax - trip.HipHeight);
         if (!WindowManager.Instance.GetWindowRect(t.Window, out RectInt r)) return null;
         return new Vector2(r.x + t.Fraction * r.width, r.y + seatOffsetPx);
@@ -671,7 +689,7 @@ public partial class AvatarWindowHandler
         var trip = _trip;
         if (trip == null) return;
         // grabbed by the user (or something else took over): the trip ends where she is
-        if (controller.isDragging || !SaveLoadHandler.Instance.data.enableWindowSitting && !trip.Target.Stands)
+        if (controller.isDragging || !SaveLoadHandler.Instance.data.enableWindowSitting && !trip.Target.Stands && !trip.Target.Hang)
         {
             EndTrip(false);
             return;
@@ -698,6 +716,9 @@ public partial class AvatarWindowHandler
                 else BeginWalk(trip);
                 return;
             }
+            case 50: // grabbing a bar (AvatarWindowHandler.Hang.cs)
+                UpdateGrab(trip, t);
+                return;
             case 40: // turning to where she jumps
             {
                 float u = trip.Dir == 0f ? 1f : Mathf.Clamp01(t / TurnSeconds);
@@ -711,7 +732,7 @@ public partial class AvatarWindowHandler
             case 41: // taking off: the window stays put until her feet leave the ground
             {
                 var kind = trip.JumpKind;
-                if (t < kind.takeOff) return;
+                if (t < (trip.FromHang ? 0f : kind.takeOff)) return;
                 var to = JumpLanding(trip);
                 if (to == null || !SurfaceNow(trip, out _, out float top) || !ComputeZoneDesktop(out float hx, out _) ||
                     !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt w))
@@ -737,6 +758,9 @@ public partial class AvatarWindowHandler
                 var mon = MonitorAt(WindowManager.Instance.GetAllMonitors().Values.ToList(), (trip.Root0.x + to.Value.x) / 2f, higher - 1f);
                 if (mon != null && trip.HipHeight > 0f)
                     trip.Arc = Mathf.Max(Mathf.Min(trip.Arc, higher - trip.HipHeight * 1.9f - mon.Value.y - 20f), least);
+                // up to a bar: just enough to come up under it; dropping from one: hardly any
+                if (trip.Target.Hang) trip.Arc = 30f;
+                if (trip.FromHang) trip.Arc = 15f;
                 trip.Phase = 42;
                 trip.PhaseStart = Time.unscaledTime;
                 return;
@@ -751,6 +775,12 @@ public partial class AvatarWindowHandler
                 var at = trip.Window0 + Vector2Int.RoundToInt(p - trip.Root0);
                 if (at != r.position) WindowManager.Instance.SetWindowPosition(at);
                 if (u < 1f) return;
+                // (up to a bar: she grabs it instead of landing)
+                if (trip.Target.Hang)
+                {
+                    BeginHang(trip);
+                    return;
+                }
                 animator.CrossFadeInFixedTime(JumpState(trip.JumpKind, "Land"), 0.08f);
                 SetLandingSurface(trip);
                 if (SurfaceNow(trip, out float left, out float top))
@@ -912,6 +942,11 @@ public partial class AvatarWindowHandler
 
     void Land(Trip trip)
     {
+        if (trip.Target.Hang)
+        {
+            BeginHang(trip);
+            return;
+        }
         animator.SetBool(isDraggingParam, false);
         if (trip.Target.Stands)
         {
@@ -980,6 +1015,9 @@ public partial class AvatarWindowHandler
         }
         // (not grabbed: out of the carried pose)
         else if (animator != null && controller != null && !controller.isDragging) animator.SetBool(isDraggingParam, false);
+        // (stopped while grabbing a bar, not grabbed: back to standing)
+        if (_trip.Phase == 50 && !arrived && animator != null && controller != null && !controller.isDragging)
+            animator.CrossFadeInFixedTime(idleState, 0.3f);
         _trip = null;
         if (_traveler == this) _traveler = null;
         WindowManager.Instance?.SetMovedByCode(false);

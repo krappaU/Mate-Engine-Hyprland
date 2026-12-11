@@ -47,7 +47,7 @@ public static class AnimationSettingsMenu
     {
         // a style's name ("Masculinity", "Chimpira" are the dataset's words)
         clip = clip.Replace("Masculinity", "Masculine").Replace("Chimpira", "Swagger");
-        foreach (var prefix in new[] { "Walk_", "Run_", "Back_", "BETA_", "PET_", "HUS_" })
+        foreach (var prefix in new[] { "Walk_", "Run_", "Back_", "Hang_", "BETA_", "PET_", "HUS_" })
             if (clip.StartsWith(prefix)) clip = clip.Substring(prefix.Length);
         if (clip.StartsWith("StepLeft_")) clip = "Left, " + clip.Substring(9);
         if (clip.StartsWith("StepRight_")) clip = "Right, " + clip.Substring(10);
@@ -144,6 +144,15 @@ public static class AnimationSettingsMenu
                     "With every jump off she floats there.", standingTip,
                     () => AvatarWindowHandler.Active is { } h && h.PreviewJump(name) ? null : WhyNot(true));
             }
+        }
+        if (catalog.hangs.Count > 0)
+        {
+            Subtitle("HANGING");
+            foreach (var clip in catalog.hangs)
+                Row(clip, Label(clip), "Hanging by her hands under a bar at the top of the screen, when she goes there by herself. " +
+                    onTip + " With every one off she doesn't hang.",
+                    "Plays it on her now: while she hangs she changes to it; while she stands she shows it for a moment.",
+                    () => AvatarWindowHandler.Active is { } h && h.PreviewHang(clip) ? null : WhyNot(true));
         }
         if (catalog.sitPoses.Count > 0)
         {

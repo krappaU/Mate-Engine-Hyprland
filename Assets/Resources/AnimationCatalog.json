@@ -470,5 +470,8 @@
       "leftHand": true,
       "length": 3.49999666
     }
+  ],
+  "hangs": [
+    "Hang_Ledge"
   ]
 }

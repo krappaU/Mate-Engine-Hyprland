@@ -73,7 +73,7 @@ Test in a nested Hyprland instead:
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
 `MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<part of a clip name>` (always
-that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`). Per-process VRAM is in
+that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`), `MATEENGINE_HANG=1` (she goes to hang under a top bar whenever there is one). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
 ## Things that bite
@@ -118,6 +118,12 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   in the repository), arms lowered. Their height is in the pose (root height baked) except in the whole jumps' air
   part, so the window carries her along the arc only between take-off and landing (phases 40-43 in
   `AvatarWindowHandler.Moves.cs`); the whole jumps' air plays faster or slower (`JumpAirSpeed`) to last the flight.
+- Hanging (`AvatarWindowHandler.Hang.cs`): under a bar along the top of a monitor (`WindowManager.GetTopBars`; on
+  Hyprland the layers there, which the window list leaves out), by herself or when put down just under one. The clip
+  is Mesh2Motion's ledge hang (CC0), converted by `Assets/Editor/GlbClips.cs` (it reads meshopt-compressed GLB): get
+  `ledge-hang.glb` from github.com/Mesh2Motion/mesh2motion-app (static/assets/human/animations), then
+  `-executeMethod GlbClips.Run -glbDir <its folder>` and `AddMoveStates.Run`. The window keeps her palms on the bar's
+  edge while the clip plays.
 - `IKFix` pins the feet to the animation's IK goals in practically every state (the Eat Layer's IK pass rests in a
   state named "Idle", which it checks). Clips without IK goal curves (the converted walks, anything made by script)
   have their goals at the body's center: the legs fold up. It skips the Walk and Gesture states; do the same for new
