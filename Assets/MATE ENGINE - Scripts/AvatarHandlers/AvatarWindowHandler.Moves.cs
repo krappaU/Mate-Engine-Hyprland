@@ -11,6 +11,9 @@ using UnityEngine;
 /// Along the surface she is on (the window, bar or screen edge she sits on; the bottom of the monitor she stands on,
 /// which is also where its screen edge is) she walks instead: she gets up onto it, turns sideways, walks (the Walk
 /// state, an in-place walk cycle: the window moves at her stride), turns back to the user, and sits down there.
+/// To anywhere else from a surface she jumps (the Jump states): she gets up, turns that way, takes off, the window
+/// carries her along an arc, she lands standing on the edge, turns back and sits down. Floating is left for models
+/// without the jump, and for when she isn't on anything.
 /// </summary>
 public partial class AvatarWindowHandler
 {
@@ -34,12 +37,17 @@ public partial class AvatarWindowHandler
                                 // walking: 20 getting up onto the surface (from sitting), 10 turning to where she goes,
                                 // 11 walking, 12 turning back, 13 sitting down (for a seat)
         public bool Walk;
+        public bool Jump;       // jumping: 40 turning to where she jumps, 41 taking off, 42 in the air, 43 landing (then
+                                // 12 and 13 like a walk); getting up first like a walk (20)
+        public AnimationPrefs.JumpEntry JumpKind; // jumping: which of her jumps
+        public Vector2 Root0;   // jumping: where her soles were at the take-off (desktop px)
+        public Vector2Int Window0;
         // walking: the surface, a window's top edge (Surface) or a monitor's bottom; where along it she goes and how
         // high the window is above it (both follow the window if it moves meanwhile)
         public IntPtr Surface;
         public RectInt SurfaceMonitor;
         public float SoleOffset;
-        public float SitFromY;  // sitting down: where the pose's contact was (desktop y)
+        public float SitFromY;  // sitting down: where the window was (desktop y)
         public SeatContact[] SitContact; // sitting down: what the sit pose rests on
         public float Dir;       // walking: +1 right, -1 left
         public Quaternion BaseRotation, WalkRotation;
@@ -67,13 +75,16 @@ public partial class AvatarWindowHandler
     /// <summary>When she last arrived somewhere by herself (unscaled time).</summary>
     public static float ArrivedAt { get; private set; } = -100f;
 
-    /// <summary>She walked there (along what she sat or stood on), rather than floating.</summary>
-    public static bool ArrivedWalking { get; private set; }
+    /// <summary>How she got where she last arrived: "walked", "jumped" or "floated".</summary>
+    public static string ArrivedBy { get; private set; } = "floated";
 
     const float LiftSeconds = 0.35f;
     const float TurnSeconds = 0.3f;
-    // sitting down after a walk: as long as the Idle -> WindowSit blend (AddWalkState), a little more
+    // sitting down after a walk: as long as the Idle -> WindowSit blend (AddMoveStates), a little more
     const float SitDownSeconds = 0.45f;
+    // the jump (AddMoveStates, KayKitJumps): her feet leave the ground this far into JumpStart; JumpLand is back up by
+    static readonly int idleState = Animator.StringToHash("Base Layer.Idle");
+    static readonly int jumpAirSpeedParam = Animator.StringToHash("JumpAirSpeed");
     static readonly int isWalkingParam = Animator.StringToHash("isWalking");
     // the Walk state is a blend tree of the controller's Walk_* clips, one per WalkIndex (in the order of their names)
     static readonly int walkIndexParam = Animator.StringToHash("WalkIndex");
@@ -236,7 +247,7 @@ public partial class AvatarWindowHandler
     {
         surface = IntPtr.Zero;
         monitor = default;
-        if (animator == null || controller == null || controller.isDragging || !HasWalk) return false;
+        if (animator == null || controller == null || controller.isDragging || !HasWalk || !AnyWalkOn()) return false;
         if (snappedHWND != IntPtr.Zero)
         {
             if (!IsSitting) return false;
@@ -269,16 +280,91 @@ public partial class AvatarWindowHandler
     float TargetX(MoveTarget t) =>
         !t.Stands && WindowManager.Instance.GetWindowRect(t.Window, out RectInt r) ? r.x + t.Fraction * r.width : t.Spot.x;
 
+    /// <summary>A jump's state: part "Start", "Air" or "Land".</summary>
+    static int JumpState(AnimationPrefs.JumpEntry kind, string part) => Animator.StringToHash($"Base Layer.{kind.name}{part}");
+
+    readonly Dictionary<string, bool> _jumpStates = new Dictionary<string, bool>();
+
+    /// <summary>The controller has the jump's states.</summary>
+    bool HasJumpStates(AnimationPrefs.JumpEntry kind)
+    {
+        if (!_jumpStates.TryGetValue(kind.name, out bool has))
+            _jumpStates[kind.name] = has = animator.HasState(0, JumpState(kind, "Start")) && animator.HasState(0, JumpState(kind, "Air")) &&
+                                           animator.HasState(0, JumpState(kind, "Land"));
+        return has;
+    }
+
+    /// <summary>The jumps she has that are on for this model (Settings > Animations); with none she floats.</summary>
+    List<AnimationPrefs.JumpEntry> JumpsOn() => AnimationPrefs.Animations.jumps.Where(j => HasJumpStates(j) && AnimationPrefs.IsOn(j.name)).ToList();
+
+    bool HasJump => JumpsOn().Count > 0;
+
     /// <summary>
-    /// Starts going to <paramref name="target"/>: walking along the surface she is on (getting up onto it first if she
-    /// sits), or else floating (getting up first if she sits). False when she can't now.
+    /// One of her jumps for <paramref name="distance"/> px: one that suits it if there is one
+    /// (MATEENGINE_JUMP=&lt;part of a name&gt;: that one).
+    /// </summary>
+    AnimationPrefs.JumpEntry PickJump(float distance)
+    {
+        var on = JumpsOn();
+        if (on.Count == 0) return null;
+        var wanted = Environment.GetEnvironmentVariable("MATEENGINE_JUMP");
+        if (!string.IsNullOrEmpty(wanted) && on.Find(j => j.name.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0) is { } forced)
+            return forced;
+        var fit = on.Where(j => (j.minPx <= 0f || distance >= j.minPx) && (j.maxPx <= 0f || distance <= j.maxPx)).ToList();
+        if (fit.Count == 0) fit = on;
+        return fit[UnityEngine.Random.Range(0, fit.Count)];
+    }
+
+    /// <summary>
+    /// The surface she is on now, to jump from: the window or bar she sits on (a screen edge is the bottom of its
+    /// monitor), or the bottom of the monitor she stands on. <paramref name="surface"/> zero: the monitor's bottom.
+    /// </summary>
+    bool CurrentSurface(out IntPtr surface, out RectInt monitor)
+    {
+        surface = IntPtr.Zero;
+        monitor = default;
+        if (snappedHWND != IntPtr.Zero)
+        {
+            if (!IsSitting) return false;
+            if (BottomEdgeMonitor(snappedHWND) is { } edge) monitor = edge;
+            else surface = snappedHWND;
+            return true;
+        }
+        if (!StandsOnBottom(out var on)) return false;
+        monitor = on;
+        return true;
+    }
+
+    /// <summary>Where her soles land (desktop px): the target's spot on its edge, or on the monitor's bottom.</summary>
+    Vector2? JumpLanding(Trip trip)
+    {
+        var t = trip.Target;
+        if (t.Stands) return new Vector2(t.Spot.x, t.Monitor.yMax);
+        if (!WindowManager.Instance.GetWindowRect(t.Window, out RectInt r)) return null;
+        return new Vector2(r.x + t.Fraction * r.width, r.y);
+    }
+
+    /// <summary>Landed: the target's surface is the one she is on now (for turning back and sitting down).</summary>
+    void SetLandingSurface(Trip trip)
+    {
+        var t = trip.Target;
+        trip.Surface = IntPtr.Zero;
+        if (t.Stands) trip.SurfaceMonitor = t.Monitor;
+        else if (BottomEdgeMonitor(t.Window) is { } edge) trip.SurfaceMonitor = edge;
+        else trip.Surface = t.Window;
+    }
+
+    /// <summary>
+    /// Starts going to <paramref name="target"/>: walking along the surface she is on, jumping from it to anywhere else
+    /// (getting up onto it first if she sits), or else floating. False when she can't now.
     /// </summary>
     public bool StartTrip(MoveTarget target)
     {
-        if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging) return false;
+        if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
         bool walk = OnMySurface(target, out IntPtr surface, out RectInt surfaceMonitor) && ComputeZoneDesktop(out _, out _);
+        bool jump = !walk && HasJump && CurrentSurface(out surface, out surfaceMonitor) && ComputeZoneDesktop(out _, out _);
         bool sat = snappedHWND != IntPtr.Zero;
         if (sat) ClearSnapAndHide();
         _poseSwitch = null;
@@ -300,10 +386,49 @@ public partial class AvatarWindowHandler
             else BeginWalk(_trip);
             return true;
         }
+        if (jump)
+        {
+            _trip.Jump = true;
+            _trip.Surface = surface;
+            _trip.SurfaceMonitor = surfaceMonitor;
+            if (sat)
+            {
+                _trip.Phase = 20;
+                SitDebug($"gets up to jump to {target.Name} at {TargetX(target):F0}", false);
+            }
+            else BeginJump(_trip);
+            return true;
+        }
         // the pose she has when carried
         animator.SetBool(isDraggingParam, true);
         SitDebug($"floats to {target.Name} at {target.Spot.x:F0},{target.Spot.y:F0}", false);
         return true;
+    }
+
+    /// <summary>She stands on the trip's surface: she turns to where she jumps (unless it is about straight up or down).</summary>
+    void BeginJump(Trip trip)
+    {
+        if (!ComputeZoneDesktop(out float hx, out _))
+        {
+            EndTrip(false);
+            return;
+        }
+        float dx = TargetX(trip.Target) - hx;
+        trip.Dir = Mathf.Abs(dx) > 60f ? Mathf.Sign(dx) : 0f;
+        trip.BaseRotation = animator.transform.rotation;
+        trip.WalkRotation = trip.Dir != 0f ? WalkRotation(trip.Dir) : trip.BaseRotation;
+        // which jump: one that suits how far it is
+        var to = JumpLanding(trip);
+        float distance = to != null && SurfaceNow(trip, out _, out float top) ? Vector2.Distance(new Vector2(hx, top), to.Value) : Mathf.Abs(dx);
+        trip.JumpKind = PickJump(distance);
+        if (trip.JumpKind == null)
+        {
+            EndTrip(false);
+            return;
+        }
+        trip.Phase = 40;
+        trip.PhaseStart = Time.unscaledTime;
+        SitDebug($"jumps ({trip.JumpKind.name}, {distance:F0} px) to {trip.Target.Name} at {TargetX(trip.Target):F0}", false);
     }
 
     /// <summary>She stands on the trip's surface: she turns to where she goes and starts walking.</summary>
@@ -324,10 +449,13 @@ public partial class AvatarWindowHandler
         trip.WalkToX = win.x + (to - hx) - left;
         trip.SoleOffset = win.y - top;
         trip.BaseRotation = animator.transform.rotation;
-        trip.WalkRotation = WalkRotation(trip.Dir);
-        PickWalk();
+        // (very near: a few steps sideways or backwards; far: running)
+        var gait = PickGait(Mathf.Abs(to - hx), trip.Dir);
+        trip.WalkRotation = GaitRotation(gait, trip.Dir, trip.BaseRotation);
+        PickWalk(gait);
         animator.SetBool(isWalkingParam, true);
-        SitDebug($"walks to {to:F0} ({Mathf.Abs(to - hx):F0} px){(trip.Target.Stands ? "" : " to sit on " + trip.Target.Name)}", false);
+        string how = gait == Gait.Run ? "runs" : gait == Gait.Back ? "walks backwards" : gait == Gait.Walk ? "walks" : "steps sideways";
+        SitDebug($"{how} to {to:F0} ({Mathf.Abs(to - hx):F0} px){(trip.Target.Stands ? "" : " to sit on " + trip.Target.Name)}", false);
     }
 
     /// <summary>Her rotation turned sideways, to walk right (+1) or left (-1) on the screen.</summary>
@@ -379,24 +507,93 @@ public partial class AvatarWindowHandler
         trip.LastFootX = fx;
     }
 
-    /// <summary>One of her walks, not the one she had last time (MATEENGINE_WALK=&lt;part of a name&gt;: that one).</summary>
-    void PickWalk()
+    /// <summary>The Walk blend tree's clips, in its order (walks, runs, steps to the side, walking backwards).</summary>
+    List<string> WalkNames() => _walkNames ??= AnimationPrefs.Animations.walks.Count > 0
+        ? AnimationPrefs.Animations.walks
+        : animator.runtimeAnimatorController.animationClips.Select(c => c.name).Where(n => n.StartsWith("Walk_")).Distinct()
+            .OrderBy(n => n, StringComparer.Ordinal).ToList();
+
+    /// <summary>How she goes along a surface: the clips' name prefix in the Walk blend tree.</summary>
+    public enum Gait { Walk, Run, StepLeft, StepRight, Back }
+
+    public static string GaitPrefix(Gait gait) => gait + "_";
+
+    /// <summary>The gait of a Walk blend tree clip.</summary>
+    public static Gait GaitOf(string clip)
+    {
+        foreach (Gait g in Enum.GetValues(typeof(Gait)))
+            if (clip.StartsWith(GaitPrefix(g))) return g;
+        return Gait.Walk;
+    }
+
+    /// <summary>The clips of <paramref name="gait"/> that are on for this model (Settings > Animations).</summary>
+    List<int> GaitClipsOn(Gait gait)
+    {
+        var names = WalkNames();
+        return Enumerable.Range(0, names.Count).Where(i => GaitOf(names[i]) == gait && AnimationPrefs.IsOn(names[i])).ToList();
+    }
+
+    /// <summary>Some walk is turned on for this model (Settings > Animations); without one she jumps instead.</summary>
+    bool AnyWalkOn() => !animator.parameters.Any(p => p.nameHash == walkIndexParam) || WalkNames().Count == 0 ||
+                        GaitClipsOn(Gait.Walk).Count > 0;
+
+    /// <summary>
+    /// How she goes <paramref name="distance"/> px along a surface: a few steps sideways or backwards when it is very
+    /// near, running when it is far, else walking (as far as those are on).
+    /// </summary>
+    Gait PickGait(float distance, float dir)
+    {
+        // MATEENGINE_WALK=<part of a clip's name>: its gait (a step sideways: to the side she goes)
+        var wanted = Environment.GetEnvironmentVariable("MATEENGINE_WALK");
+        if (!string.IsNullOrEmpty(wanted) && WalkNames().Find(n => n.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0) is { } forced)
+        {
+            var g = GaitOf(forced);
+            return g == Gait.StepLeft || g == Gait.StepRight ? (dir > 0f ? Gait.StepLeft : Gait.StepRight) : g;
+        }
+        if (distance < ShortTripPx)
+        {
+            var near = new List<Gait>();
+            if (GaitClipsOn(dir > 0f ? Gait.StepLeft : Gait.StepRight).Count > 0) near.Add(dir > 0f ? Gait.StepLeft : Gait.StepRight);
+            if (GaitClipsOn(Gait.Back).Count > 0) near.Add(Gait.Back);
+            if (near.Count > 0) return near[UnityEngine.Random.Range(0, near.Count)];
+        }
+        if (distance > LongTripPx && GaitClipsOn(Gait.Run).Count > 0) return Gait.Run;
+        return Gait.Walk;
+    }
+
+    const float ShortTripPx = 160f, LongTripPx = 700f;
+
+    /// <summary>
+    /// One of her clips of <paramref name="gait"/> that are on, not the one she had last time (MATEENGINE_WALK=&lt;part of
+    /// a name&gt;: that one).
+    /// </summary>
+    void PickWalk(Gait gait)
     {
         if (!animator.parameters.Any(p => p.nameHash == walkIndexParam)) return;
-        _walkNames ??= animator.runtimeAnimatorController.animationClips.Select(c => c.name).Where(n => n.StartsWith("Walk_"))
-            .Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
-        if (_walkNames.Count == 0) return;
+        var names = WalkNames();
+        if (names.Count == 0) return;
         var wanted = Environment.GetEnvironmentVariable("MATEENGINE_WALK");
-        int pick = string.IsNullOrEmpty(wanted) ? -1 : _walkNames.FindIndex(n => n.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0);
+        // (a side step's name names its side: the other side's clip of the same style)
+        if (!string.IsNullOrEmpty(wanted) && (gait == Gait.StepLeft || gait == Gait.StepRight))
+            wanted = wanted.Replace("StepLeft_", "").Replace("StepRight_", "").Replace("Step", "");
+        int pick = string.IsNullOrEmpty(wanted) ? -1
+            : names.FindIndex(n => GaitOf(n) == gait && n.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0);
         if (pick < 0)
         {
-            pick = UnityEngine.Random.Range(0, _walkNames.Count);
-            if (pick == _lastWalk && _walkNames.Count > 1) pick = (pick + 1) % _walkNames.Count;
+            var on = GaitClipsOn(gait);
+            if (on.Count == 0) on = Enumerable.Range(0, names.Count).Where(i => GaitOf(names[i]) == gait).ToList();
+            if (on.Count == 0) on = Enumerable.Range(0, names.Count).ToList();
+            if (on.Count > 1) on.Remove(_lastWalk);
+            pick = on[UnityEngine.Random.Range(0, on.Count)];
         }
         _lastWalk = pick;
         animator.SetFloat(walkIndexParam, pick);
-        SitDebug($"walk: {_walkNames[pick]}", false);
+        SitDebug($"walk: {names[pick]}", false);
     }
+
+    /// <summary>Her rotation for <paramref name="gait"/> going right (+1) or left (-1) on the screen.</summary>
+    Quaternion GaitRotation(Gait gait, float dir, Quaternion front) =>
+        gait == Gait.StepLeft || gait == Gait.StepRight ? front : WalkRotation(gait == Gait.Back ? -dir : dir);
 
     /// <summary>How fast her walk goes, in desktop px per second (her stride: the walk clip's root speed at her scale).</summary>
     float WalkSpeedPx()
@@ -463,7 +660,85 @@ public partial class AvatarWindowHandler
                 }
                 // (standing, out of the transition, on it; or long enough)
                 if (t < SettleStandSeconds || (animator.IsInTransition(0) || !onIt) && t < 1.5f) return;
-                BeginWalk(trip);
+                if (trip.Jump) BeginJump(trip);
+                else BeginWalk(trip);
+                return;
+            }
+            case 40: // turning to where she jumps
+            {
+                float u = trip.Dir == 0f ? 1f : Mathf.Clamp01(t / TurnSeconds);
+                animator.transform.rotation = Quaternion.Slerp(trip.BaseRotation, trip.WalkRotation, u * u * (3f - 2f * u));
+                if (u < 1f) return;
+                animator.CrossFadeInFixedTime(JumpState(trip.JumpKind, "Start"), 0.12f);
+                trip.Phase = 41;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            }
+            case 41: // taking off: the window stays put until her feet leave the ground
+            {
+                var kind = trip.JumpKind;
+                if (t < kind.takeOff) return;
+                var to = JumpLanding(trip);
+                if (to == null || !SurfaceNow(trip, out _, out float top) || !ComputeZoneDesktop(out float hx, out _) ||
+                    !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt w))
+                {
+                    EndTrip(false);
+                    return;
+                }
+                trip.Root0 = new Vector2(hx, top);
+                trip.Window0 = w.position;
+                float dist = Vector2.Distance(trip.Root0, to.Value);
+                trip.Duration = Mathf.Clamp(0.35f + dist / 2200f, 0.45f, 1.2f);
+                // a whole jump's air: not much faster or slower than it was made, and played to last as long
+                if (!kind.airLoops && kind.air > 0f)
+                {
+                    trip.Duration = Mathf.Clamp(trip.Duration, kind.air * 0.5f, kind.air * 1.6f);
+                    animator.SetFloat(jumpAirSpeedParam, kind.air / trip.Duration);
+                }
+                // high enough to come down onto a higher edge, not just reach it
+                float least = Mathf.Max(40f, (trip.Root0.y - to.Value.y) * 0.35f + 50f);
+                trip.Arc = Mathf.Max(Mathf.Clamp(50f + dist * 0.15f, 60f, 240f), least);
+                // and if it can be, not so high that her head goes off the top of the screen
+                float higher = Mathf.Min(trip.Root0.y, to.Value.y);
+                var mon = MonitorAt(WindowManager.Instance.GetAllMonitors().Values.ToList(), (trip.Root0.x + to.Value.x) / 2f, higher - 1f);
+                if (mon != null && trip.HipHeight > 0f)
+                    trip.Arc = Mathf.Max(Mathf.Min(trip.Arc, higher - trip.HipHeight * 1.9f - mon.Value.y - 20f), least);
+                trip.Phase = 42;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            }
+            case 42: // in the air: the window carries her along an arc to where she lands (it follows a moving window)
+            {
+                var to = JumpLanding(trip);
+                if (to == null || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
+                float u = Mathf.Clamp01(t / trip.Duration);
+                var p = new Vector2(Mathf.Lerp(trip.Root0.x, to.Value.x, u),
+                    Mathf.Lerp(trip.Root0.y, to.Value.y, u) - trip.Arc * 4f * u * (1f - u));
+                var at = trip.Window0 + Vector2Int.RoundToInt(p - trip.Root0);
+                if (at != r.position) WindowManager.Instance.SetWindowPosition(at);
+                if (u < 1f) return;
+                animator.CrossFadeInFixedTime(JumpState(trip.JumpKind, "Land"), 0.08f);
+                SetLandingSurface(trip);
+                if (SurfaceNow(trip, out float left, out float top))
+                {
+                    trip.WalkX = at.x - left;
+                    trip.SoleOffset = at.y - top;
+                }
+                trip.Phase = 43;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            }
+            case 43: // landing (down into a crouch and up again; the window stays on the surface if it moves)
+            {
+                if (SurfaceNow(trip, out float left, out float top) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+                {
+                    var at = new Vector2Int(Mathf.RoundToInt(left + trip.WalkX), Mathf.RoundToInt(top + trip.SoleOffset));
+                    if (at != r.position) WindowManager.Instance.SetWindowPosition(at);
+                }
+                if (t < trip.JumpKind.landing) return;
+                // then like at the end of a walk: turning back, and sitting down for a seat
+                trip.Phase = 12;
+                trip.PhaseStart = Time.unscaledTime;
                 return;
             }
             case 10: // turning to where she goes (the walk starts meanwhile)
@@ -503,7 +778,7 @@ public partial class AvatarWindowHandler
                 float u = Mathf.Clamp01(t / TurnSeconds);
                 animator.transform.rotation = Quaternion.Slerp(trip.WalkRotation, trip.BaseRotation, u * u * (3f - 2f * u));
                 if (u < 1f) return;
-                SitDebug($"walked to {TargetX(trip.Target):F0}", false);
+                SitDebug($"{(trip.Jump ? "jumped" : "walked")} to {TargetX(trip.Target):F0}", false);
                 if (trip.Target.Stands)
                 {
                     EndTrip(true);
@@ -536,10 +811,12 @@ public partial class AvatarWindowHandler
                 float u = Mathf.Clamp01((Time.unscaledTime - trip.PhaseStart) / SitDownSeconds);
                 if (LowestContactDesktopY(trip.SitContact, out float contactY))
                 {
-                    if (float.IsNaN(trip.SitFromY)) trip.SitFromY = contactY;
-                    float want = Mathf.Lerp(trip.SitFromY, top + seatOffsetPx, u * u * (3f - 2f * u));
-                    int dy = Mathf.RoundToInt(want - contactY);
-                    if (dy != 0) WindowManager.Instance.SetWindowPosition(new Vector2Int(r.x, r.y + dy));
+                    // the window goes (gradually, as far as the pose has blended in) to where the contact is on the edge;
+                    // the pose moves the contact too, so this is measured again every frame
+                    if (float.IsNaN(trip.SitFromY)) trip.SitFromY = r.y;
+                    float needed = r.y - trip.SitFromY + (top + seatOffsetPx - contactY);
+                    int y = Mathf.RoundToInt(trip.SitFromY + needed * (u * u * (3f - 2f * u)));
+                    if (y != r.y) WindowManager.Instance.SetWindowPosition(new Vector2Int(r.x, y));
                 }
                 if (u < 1f) return;
                 // (what rests on the edge now becomes the seat)
@@ -618,7 +895,7 @@ public partial class AvatarWindowHandler
         string best = null;
         float weight = 0f;
         foreach (var info in animator.GetNextAnimatorClipInfo(0))
-            if (info.clip != null && (info.clip.name.Contains("SIT") || info.clip.name.Contains("LAY")) && info.weight > weight)
+            if (info.clip != null && IsSitClip(info.clip.name) && info.weight > weight)
             {
                 weight = info.weight;
                 best = info.clip.name;
@@ -655,13 +932,17 @@ public partial class AvatarWindowHandler
     void EndTrip(bool arrived)
     {
         if (_trip == null) return;
-        bool walked = _trip.Walk;
+        string by = _trip.Walk ? "walked" : _trip.Jump ? "jumped" : "floated";
         // (stopped while sitting down, and not sat on anything: out of the sit pose)
         if (_trip.Phase == 13 && snappedHWND == IntPtr.Zero && animator != null) animator.SetBool("isWindowSit", false);
-        if (_trip.Walk && animator != null)
+        if ((_trip.Walk || _trip.Jump) && animator != null)
         {
             animator.SetBool(isWalkingParam, false);
-            animator.transform.rotation = _trip.BaseRotation;
+            // (getting up: not turned yet)
+            if (_trip.Phase != 20) animator.transform.rotation = _trip.BaseRotation;
+            // (stopped in a jump, not grabbed: back to standing; the air state would loop)
+            if (_trip.Jump && !arrived && _trip.Phase >= 41 && _trip.Phase <= 43 && controller != null && !controller.isDragging)
+                animator.CrossFadeInFixedTime(idleState, 0.2f);
         }
         // (not grabbed: out of the carried pose)
         else if (animator != null && controller != null && !controller.isDragging) animator.SetBool(isDraggingParam, false);
@@ -671,7 +952,7 @@ public partial class AvatarWindowHandler
         if (arrived)
         {
             ArrivedAt = Time.unscaledTime;
-            ArrivedWalking = walked;
+            ArrivedBy = by;
         }
     }
 }

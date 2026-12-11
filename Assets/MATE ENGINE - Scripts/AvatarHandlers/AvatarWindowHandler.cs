@@ -33,6 +33,8 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     [Header("Window Sit BlendTree")]
     public int totalWindowSitAnimations = 4;
+    /// <summary>The sit poses' blend tree's size: the catalog's (AddMoveStates adds poses), at least the scene's count.</summary>
+    int SitPoseCount => AnimationPrefs.Count(AnimationPrefs.Animations.sitPoses, totalWindowSitAnimations);
     static readonly int windowSitIndexParam = Animator.StringToHash("WindowSitIndex");
     bool wasSitting;
 
@@ -215,6 +217,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
     {
         if (WindowManager.Instance == null || unityHWND == IntPtr.Zero || animator == null || controller == null) return;
         UpdateTrip();
+        UpdateIdleGestures();
         
         if (snappedHWND != IntPtr.Zero)
         {
@@ -381,7 +384,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
     /// </summary>
     public bool SwitchSitPose(bool random)
     {
-        if (!IsSitting || _poseSwitch != null || totalWindowSitAnimations < 2 || animator.IsInTransition(0)) return false;
+        if (!IsSitting || _poseSwitch != null || SitPoseCount < 2 || animator.IsInTransition(0)) return false;
         string from = CurrentSitClip();
         if (from == null) return false;
         _poseSwitch = new PoseSwitch { From = from, Random = random };
@@ -393,9 +396,21 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     void StepSitPose()
     {
-        int n = Mathf.Max(1, totalWindowSitAnimations);
+        int n = Mathf.Max(1, SitPoseCount);
         int current = Mathf.Clamp(Mathf.RoundToInt(animator.GetFloat(windowSitIndexParam)), 0, n - 1);
-        int next = _poseSwitch.Random ? (current + UnityEngine.Random.Range(1, n)) % n : (current + 1) % n;
+        // (only the poses that are on for this model)
+        var on = AnimationPrefs.OnIndices(AnimationPrefs.Animations.sitPoses, n);
+        int next;
+        if (_poseSwitch.Random)
+        {
+            var others = on.FindAll(i => i != current);
+            next = others.Count > 0 ? others[UnityEngine.Random.Range(0, others.Count)] : current;
+        }
+        else
+        {
+            next = on.Find(i => i > current);
+            if (next <= current) next = on[0];
+        }
         animator.SetFloat(windowSitIndexParam, next);
         _poseSwitch.Steps++;
         _poseSwitch.StepFrame = Time.frameCount;
@@ -413,7 +428,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         }
         // (the step isn't played yet: e.g. the radial menu's click came before this Update in the same frame)
         if (Time.frameCount <= _poseSwitch.StepFrame) return;
-        int n = Mathf.Max(1, totalWindowSitAnimations);
+        int n = Mathf.Max(1, SitPoseCount);
         string clip = CurrentSitClip();
         bool other = clip != null && clip != _poseSwitch.From;
         if (!_poseSwitch.Random && other && _posesShown.Contains(clip))
@@ -872,6 +887,10 @@ public partial class AvatarWindowHandler : MonoBehaviour
     // per clip of the WindowSit blend tree; other clips (e.g. from mods) keep the seat taken at the snap
     static readonly Dictionary<string, SeatRule> _seatRuleByClip = BuildSeatRules();
 
+    /// <summary>A clip of the WindowSit blend tree (the catalog's; by its name for others, e.g. from mods).</summary>
+    static bool IsSitClip(string name) =>
+        name.Contains("SIT") || name.Contains("LAY") || AnimationPrefs.Animations.sitPoses.Exists(e => e.clip == name);
+
     static Dictionary<string, SeatRule> BuildSeatRules()
     {
         // sitting with the legs hanging down (or crossed, or raised to the side): on the seat; the edge is under the
@@ -883,6 +902,10 @@ public partial class AvatarWindowHandler : MonoBehaviour
         var crossLegged = new[] { SeatContact.Pelvis, SeatContact.Thighs, SeatContact.Shins, SeatContact.Feet };
         // lying on the belly, legs up: on the thighs and the forearms
         var belly = new[] { SeatContact.Thighs, SeatContact.Arms };
+        // stretched out flat (on the side, or reclined with the legs along the edge): on whatever is lowest
+        var flat = new[] { SeatContact.Torso, SeatContact.Thighs, SeatContact.Shins, SeatContact.Feet, SeatContact.Arms };
+        // reclined, legs stretched along the edge (the feet may hang over): on the seat and the legs
+        var legsAlong = new[] { SeatContact.Pelvis, SeatContact.Thighs, SeatContact.Shins };
         return new Dictionary<string, SeatRule>
         {
             { "PET_SIT_01", sitting },
@@ -892,6 +915,22 @@ public partial class AvatarWindowHandler : MonoBehaviour
             { "PET_SIT_06", new SeatRule { Contact = side, Face = side } },
             { "PET_SIT_07", new SeatRule { Contact = crossLegged, Face = crossLegged } },
             { "BETA_PET_WINDOW_LAY", new SeatRule { Contact = belly, Face = belly } },
+            // the upstream poses AddMoveStates adds
+            { "PET_SIT_04", sitting },
+            { "PET_SIT_SMOOTHIE_01", sitting },
+            { "WINDOW_LAY_10", sitting },
+            { "WINDOW_LAY_9", new SeatRule { Contact = legsAlong, Face = legsAlong } },
+            { "BETA_PET_WINDOW_LAY_2", new SeatRule { Contact = flat, Face = flat } },
+            { "BETA_PET_WINDOW_LAY_3", new SeatRule { Contact = crossLegged, Face = crossLegged } },
+            { "BETA_PET_WINDOW_LAY_4", new SeatRule { Contact = crossLegged, Face = crossLegged } },
+            { "BETA_PET_WINDOW_LAY_5", new SeatRule { Contact = belly, Face = belly } },
+            { "suwari1", sitting },
+            { "BETA_PET_WINDOW_LAY_6", new SeatRule { Contact = crossLegged, Face = crossLegged } },
+            { "suwari3", new SeatRule { Contact = flat, Face = flat } },
+            { "sippose39", new SeatRule { Contact = flat, Face = flat } },
+            { "sipposeC06", new SeatRule { Contact = flat, Face = flat } },
+            { "WINDOW_LAY_8", new SeatRule { Contact = flat, Face = flat } },
+            { "BETA_PET_WINDOW_LAY_7", new SeatRule { Contact = flat, Face = flat } },
         };
     }
 
@@ -899,7 +938,13 @@ public partial class AvatarWindowHandler : MonoBehaviour
     static readonly int _sitPoseOverride =
         int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_SIT_POSE"), out var pose) ? pose : -1;
 
-    float PickSitPose() => _sitPoseOverride >= 0 ? _sitPoseOverride : UnityEngine.Random.Range(0, totalWindowSitAnimations);
+    float PickSitPose()
+    {
+        if (_sitPoseOverride >= 0) return _sitPoseOverride;
+        // one of the poses that are on for this model (Settings > Animations)
+        var on = AnimationPrefs.OnIndices(AnimationPrefs.Animations.sitPoses, SitPoseCount);
+        return on[UnityEngine.Random.Range(0, on.Count)];
+    }
 
     /// <summary>The window the avatar sits on (zero when it doesn't).</summary>
     public IntPtr SnappedWindow => snappedHWND;
@@ -919,7 +964,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             {
                 if (info.clip == null) continue;
                 string name = info.clip.name;
-                if (!name.Contains("SIT") && !name.Contains("LAY")) continue;
+                if (!IsSitClip(name)) continue;
                 float weight = info.weight * layerWeight;
                 if (weight > bestWeight) { bestWeight = weight; best = name; }
             }

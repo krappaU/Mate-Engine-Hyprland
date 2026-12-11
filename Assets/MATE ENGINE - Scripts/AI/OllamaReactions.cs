@@ -164,9 +164,12 @@ public static class OllamaReactions
             case "WindowSit":
                 return Time.unscaledTime - AvatarWindowHandler.ArrivedAt >= 3f
                     ? "You just settled down on top of one of the user's open windows."
-                    : AvatarWindowHandler.ArrivedWalking
-                        ? "You just got up, walked a few steps by yourself along what you sit on, and sat down again there."
-                        : "You just floated over there by yourself and settled down on top of one of the user's open windows.";
+                    : AvatarWindowHandler.ArrivedBy switch
+                    {
+                        "walked" => "You just got up, walked a few steps by yourself along what you sit on, and sat down again there.",
+                        "jumped" => "You just jumped over there by yourself and sat down on top of one of the user's open windows.",
+                        _ => "You just floated over there by yourself and settled down on top of one of the user's open windows.",
+                    };
             case "Sitting": return "You just sat down to rest.";
             case "Sleeping": return "You are getting sleepy and lying down for a nap.";
             case "Eat": return "The user gave you something to eat.";

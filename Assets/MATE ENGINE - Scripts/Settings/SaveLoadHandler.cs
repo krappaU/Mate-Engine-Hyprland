@@ -113,6 +113,14 @@ public class SaveLoadHandler : MonoBehaviour
     }
 
 
+    /// <summary>The animations one model doesn't use: its path (selectedModelPath, "default" for none) and the clips.</summary>
+    [Serializable]
+    public class ModelAnimations
+    {
+        public string model;
+        public List<string> off = new List<string>();
+    }
+
     [Serializable]
     public class SettingsData
     {
@@ -233,6 +241,8 @@ public class SaveLoadHandler : MonoBehaviour
         // ... about every this many minutes (each time somewhat more or less): while she sits, and while she stands
         public float autoMoveSittingMinutes = 3.5f;
         public float autoMoveStandingMinutes = 2f;
+        // animations turned off, per model (Settings > Window Feature > Animations; AnimationPrefs)
+        public List<ModelAnimations> animationsOff = new List<ModelAnimations>();
         public bool overrideRedirect = false;
 
         //ALARM

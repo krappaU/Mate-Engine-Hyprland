@@ -289,6 +289,8 @@ public class AvatarRandomMessages : MonoBehaviour
     void OnStateEntered(string state)
     {
         if (IsBlockedByObjects()) { LogReaction(state, "skipped (menu open)"); return; }
+        // (a pose shown by Settings > Animations is not her sitting down somewhere)
+        if (AvatarWindowHandler.Active is { Previewing: true }) { LogReaction(state, "skipped (preview)"); return; }
         // not right after another bubble (the line about being dragged may give way to where she was put down)
         bool replacesDrag = state != "Drag" && isBubbleActive && bubbleIsDrag;
         if (!replacesDrag && Time.unscaledTime - lastShownAt < reactionSpacing) { LogReaction(state, "skipped (just had a bubble)"); return; }
@@ -414,6 +416,8 @@ public class AvatarRandomMessages : MonoBehaviour
         else if (away && idle < 2.0)
         {
             away = false;
+            // she waves (if she stands by herself), with or without a line
+            AvatarWindowHandler.Active?.WaveAtUser();
             WelcomeBack((Time.unscaledTime - awaySince) / 60f);
         }
     }

@@ -104,6 +104,31 @@ public static class SettingsMenuTidy
     /// <summary>The "Move on her own" checkbox (the radial menu's toggle keeps it in step).</summary>
     public static Toggle AutoMoveToggle;
 
+    /// <summary>A button for the page that turns walks, the jump, sit poses and idles on and off (per model).</summary>
+    static void AnimationsButton(Transform mainMenu, Transform window, GameObject toggleTemplate, UiTooltip tipStyle, ref float y)
+    {
+        var template = SettingsMenuLayout.FindDeep(mainMenu, "Delete AI History");
+        Transform canvas = mainMenu;
+        while (canvas != null && canvas.name != "SettingsMenuCanvas") canvas = canvas.parent;
+        if (template == null || canvas == null) return;
+        AnimationSettingsMenu.Install(canvas, toggleTemplate, tipStyle);
+        if (!AnimationSettingsMenu.Installed) return;
+        var button = SettingsMenuLayout.Copy(template.gameObject, window, "Animations");
+        foreach (var d in button.GetComponents<DeleteAIHistory>()) UnityEngine.Object.DestroyImmediate(d);
+        var rt = (RectTransform)button.transform;
+        // as big as where it comes from (the AI section is scaled otherwise), in the middle of the column (scales from
+        // the menu down: lossyScale is still 0 before the canvas is first laid out)
+        rt.localScale = Vector3.one * (SettingsMenuLayout.ScaleBetween(template, mainMenu) / SettingsMenuLayout.ScaleBetween(window, mainMenu));
+        float height = rt.sizeDelta.y * rt.localScale.y;
+        y -= height / 2f - 10f;
+        rt.anchoredPosition = new Vector2(((RectTransform)toggleTemplate.transform).anchoredPosition.x + 170f, y); // like the sliders
+        SettingsMenuLayout.SetLabel(button, "ANIMATIONS");
+        SettingsMenuLayout.SetTooltip(button, Text("LSS_ANIMATIONS_TIP",
+            "Which walks, sit poses and idles she uses with this model, and her jump: turn them on or off, and play them."), tipStyle);
+        button.GetComponent<UnityEngine.UI.Button>().onClick.AddListener(AnimationSettingsMenu.Open);
+        y -= height / 2f + 40f;
+    }
+
     /// <summary>The Linux-specific options as rows at the end of Window Feature; the old window's button goes.</summary>
     static void MoveLinuxOptions(Transform mainMenu, UiTooltip tipStyle)
     {
@@ -154,6 +179,7 @@ public static class SettingsMenuTidy
             "With Move on her own: she also goes to other monitors (what they show: nothing on hidden workspaces). " +
             "Otherwise she stays on the monitor she's on.",
             data.autoMoveOtherMonitors, v => data.autoMoveOtherMonitors = v);
+        AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
         if (NativeWayland.IsHyprland)
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",

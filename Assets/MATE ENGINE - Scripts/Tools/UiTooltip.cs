@@ -62,8 +62,33 @@ public class UiTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
         hoverStartTime = Time.unscaledTime;
     }
 
+    /// <summary>
+    /// Shows <paramref name="text"/> now in place of the usual text (e.g. why a click did nothing), until the pointer
+    /// leaves.
+    /// </summary>
+    public void Say(string text)
+    {
+        if (_usualText == null) _usualText = tooltipText;
+        tooltipText = text;
+        if (owner == this) HideTooltip();
+        hovering = true;
+        hoverStartTime = Time.unscaledTime;
+        ShowTooltip();
+        Reposition(MEInput.mousePosition);
+    }
+
+    string _usualText;
+
+    void RestoreUsualText()
+    {
+        if (_usualText == null) return;
+        tooltipText = _usualText;
+        _usualText = null;
+    }
+
     public void OnPointerExit(PointerEventData eventData)
     {
+        RestoreUsualText();
         hovering = false;
         hoverStartTime = -1f;
         HideTooltip();
@@ -95,6 +120,7 @@ public class UiTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
         }
         else if (!inside && hovering)
         {
+            RestoreUsualText();
             hovering = false;
             hoverStartTime = -1f;
             HideTooltip();
