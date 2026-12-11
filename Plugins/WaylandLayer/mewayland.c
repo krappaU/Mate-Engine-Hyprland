@@ -33,6 +33,8 @@
 #define FRAME_CALLBACK_TIMEOUT_MS 250
 #define CLIPBOARD_TIMEOUT_MS 1000 /* how long a paste waits for the clipboard owner */
 #define REGION_MIN_INTERVAL_MS 16
+/* a hidden view shows a transparent frame this long before it is destroyed (see view_blank) */
+#define BLANK_TEARDOWN_MS 500
 
 struct output {
     struct wl_output *wl;
@@ -112,6 +114,8 @@ struct view {
     struct rect shown;         /* content of the frame last committed: what the next damage must also cover */
     int full_damage;           /* the next commit damages the whole buffer (new surface, size, or remap) */
     int margins_stale;         /* the position changed with a resize: send it with the first buffer of the new size */
+    int blank;                 /* hidden: shows a transparent frame since blank_ms (see view_blank) */
+    uint64_t blank_ms;
 };
 
 struct layer_state {
@@ -1192,6 +1196,7 @@ static void view_teardown(struct view *v)
     v->size_pending = 0;
     v->mapped = 0;
     v->sent_mode = -1;
+    v->blank = 0;
     v->used = 0;
 }
 
@@ -1231,6 +1236,7 @@ static struct view *view_build(struct output *o)
     v->sent_serial = 0;
     v->shown = (struct rect){ 0, 0, 0, 0 };
     v->full_damage = 1;
+    v->blank = 0;
     return v;
 }
 
@@ -1241,6 +1247,59 @@ static int rect_overlaps_output(const struct output *o)
     return ow > 0 && oh > 0 && g.s.x < ox + ow && g.s.x + g.s.width > ox && g.s.y < oy + oh && g.s.y + g.s.height > oy;
 }
 
+static struct shm_buffer *free_buffer(struct view *v, int width, int height);
+
+/*
+ * Hides a view at once: a transparent frame and no input; the surface stays mapped for now. Destroying it right
+ * away lets the compositor animate it out: Hyprland fades out a snapshot of a closed layer surface, which lingers
+ * over a workspace switch. Once the transparent frame is in, the surface goes (hide_views); then the fade-out shows
+ * nothing. 0: nothing to do or no buffer (the caller destroys the view instead).
+ */
+static int view_blank(struct view *v)
+{
+    if (v->blank)
+        return 1;
+    if (!v->wl || !v->configured || !v->mapped)
+        return 0;
+    struct shm_buffer *b = free_buffer(v, g.s.width, g.s.height);
+    if (!b)
+        return 0;
+    memset(b->data, 0, b->size);
+    b->content = (struct rect){ 0, 0, 0, 0 };
+    v->queued = NULL;
+    set_empty_input_region(v);
+    if (v->kb_mode != MEW_KEYBOARD_NONE) {
+        zwlr_layer_surface_v1_set_keyboard_interactivity(v->layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+        v->kb_mode = MEW_KEYBOARD_NONE;
+    }
+    wl_surface_attach(v->wl, b->wl, 0, 0);
+    wl_surface_damage_buffer(v->wl, 0, 0, b->width, b->height);
+    wl_surface_commit(v->wl);
+    b->busy = 1;
+    v->shown = (struct rect){ 0, 0, 0, 0 };
+    v->full_damage = 1;
+    v->blank = 1;
+    v->blank_ms = now_ms();
+    return 1;
+}
+
+/* Hidden: blank every view now, destroy them a little later (mew_dispatch comes back while some are left). */
+static void hide_views(void)
+{
+    uint64_t now = now_ms();
+    int left = 0;
+    for (int i = 0; i < MAX_OUTPUTS; i++) {
+        struct view *v = &g.s.views[i];
+        if (!v->used)
+            continue;
+        if (!view_blank(v) || now - v->blank_ms >= BLANK_TEARDOWN_MS)
+            view_teardown(v);
+        else
+            left = 1;
+    }
+    g.reconcile = left;
+}
+
 /*
  * One view per output the avatar overlaps (at least the nearest one). The view under a held pointer button is
  * kept even when the avatar has left its output: destroying it would end the drag's implicit grab.
@@ -1248,8 +1307,12 @@ static int rect_overlaps_output(const struct output *o)
 static void reconcile_views(void)
 {
     g.reconcile = 0;
-    if (!g.s.exists || !g.s.visible) {
+    if (!g.s.exists) {
         teardown_all_views();
+        return;
+    }
+    if (!g.s.visible) {
+        hide_views();
         return;
     }
     struct output *nearest = output_at(g.s.x + g.s.width / 2, g.s.y + g.s.height / 2);
@@ -2086,6 +2149,7 @@ static void present(struct view *v, struct shm_buffer *b)
     b->busy = 1;
     v->queued = NULL;
     v->mapped = 1;
+    v->blank = 0;
 }
 
 MEW_API int mew_surface_hit_test(int x, int y)

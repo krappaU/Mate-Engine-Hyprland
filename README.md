@@ -31,7 +31,8 @@ On Hyprland (native Wayland mode):
 - **Multi-monitor**: the avatar can stand across two monitors and be dragged between them.
 - **Workspaces**: the avatar belongs to the workspace it was dropped on (or the window it sits on), and follows that
   window to other workspaces, special workspaces included. A special workspace opened over it covers it. A setting
-  shows it on all workspaces instead.
+  shows it on all workspaces instead. It disappears and comes back with its workspace at once, without fading over
+  the workspace animation (`launch.sh` adds a layer rule without animations for it).
 - **Window sitting**: sits on a window's visible top edge (border and hyprbars title bar included), rests each sit
   and lie pose on the right body part, and hides what's behind the window it sits on.
 - **Desktop ambient light** sampled with wlr-screencopy (xdg-desktop-portal as a fallback).
