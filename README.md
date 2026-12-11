@@ -61,7 +61,9 @@ Everywhere:
 - **AI chat**: the engine (LLMUnity, Ollama or ask) is a setting (Settings > AI > Chat engine) instead of a question
   every time. Buttons and commands under the input: Stop (or Esc), Retry, Undo, Clear, and `/help`, `/model`,
   `/engine`; Shift+Enter makes a new line. The Ollama chat says when Ollama can't be reached or a model is
-  missing, turns "thinking" off for models that think, and honors `OLLAMA_HOST`.
+  missing, turns "thinking" off for models that think, and honors `OLLAMA_HOST`. The system prompt (Settings > AI)
+  is kept per model: each avatar can play its own character. A model without a prompt of its own uses the shared one
+  (`ZomeAI_prompt.txt`, the prompt from before); editing the prompt gives the current model its own.
 - **Reactions written by Ollama** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
   from an Ollama model (Settings > AI > Reaction model; a small one is fast enough), in the character of the chat's
   system prompt:

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -99,7 +98,7 @@ public static class OllamaReactions
 
     static async Task<string> Ask(string model, Request request, CancellationToken token)
     {
-        string persona = ReadPersona();
+        string persona = AIPrompt.Current;
         bool hasPreset = !string.IsNullOrWhiteSpace(request.Preset);
         string system =
             (string.IsNullOrWhiteSpace(persona) ? "You are a cute desktop companion." : persona.Trim()) +
@@ -349,18 +348,5 @@ public static class OllamaReactions
             text = cut > 40 ? text.Substring(0, cut + 1) : text.Substring(0, 157).TrimEnd() + "...";
         }
         return text.Length == 0 ? null : text;
-    }
-
-    static string ReadPersona()
-    {
-        try
-        {
-            string path = Path.Combine(Application.persistentDataPath, "ZomeAI_prompt.txt");
-            return File.Exists(path) ? File.ReadAllText(path) : null;
-        }
-        catch
-        {
-            return null;
-        }
     }
 }

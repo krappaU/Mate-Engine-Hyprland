@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using ollama;
 using UnityEngine.UI;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using System.Collections.Concurrent;
 using System.Threading;
@@ -395,7 +394,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         thinking = false;
         gotText = false;
 
-        string systemPrompt = ReadSystemPrompt();
+        string systemPrompt = AIPrompt.Current ?? "";
         if (string.IsNullOrWhiteSpace(systemPrompt)) Ollama.RemoveSystemPrompt();
         else Ollama.SetSystemPrompt(systemPrompt);
 
@@ -404,20 +403,6 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         int id = ++requestId;
         var task = Ollama.ChatStreamAsync(Model, message, token => tokenQueue.Enqueue(token), _ => thinking = true, cts.Token);
         _ = FinishReply(task, id, message, aiBubbleText);
-    }
-
-    static string ReadSystemPrompt()
-    {
-        try
-        {
-            string path = Path.Combine(Application.persistentDataPath, "ZomeAI_prompt.txt");
-            return File.Exists(path) ? File.ReadAllText(path) : "";
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[ChatOllama] cannot read the system prompt: {e.Message}");
-            return "";
-        }
     }
 
     /// <summary>Runs on the main thread once the reply is complete, failed or was stopped.</summary>
