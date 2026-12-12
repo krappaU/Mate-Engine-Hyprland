@@ -30,7 +30,7 @@ PROTO_OBJECTS = $(PROTO_SOURCES:.c=.o)
 vpath %.xml protocol $(WP_DIR)/unstable/xdg-output $(WP_DIR)/stable/xdg-shell $(WP_DIR)/staging/cursor-shape $(WP_DIR)/stable/tablet
 
 .PHONY: all install clean test
-all: $(BUILD)/libMEWayland.so
+all: $(BUILD)/libMEWayland.so $(BUILD)/libMEPreload.so
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -50,15 +50,20 @@ $(BUILD)/mewayland.o: mewayland.c mewayland.h $(PROTO_HEADERS)
 $(BUILD)/libMEWayland.so: $(BUILD)/mewayland.o $(PROTO_OBJECTS)
 	$(CC) -shared -Wl,--no-undefined -Wl,-soname,libMEWayland.so -o $@ $^ $(shell pkg-config --libs $(PKGS))
 
+# preloaded by launch.sh: hides monitor removals from Unity's Wayland backend (see mepreload.c)
+$(BUILD)/libMEPreload.so: mepreload.c | $(BUILD)
+	$(CC) $(CFLAGS) -shared -Wl,--no-undefined -Wl,-soname,libMEPreload.so -o $@ $< -ldl
+
 # standalone test client: shows a dummy frame and prints input events
 $(BUILD)/mewayland-test: test/mewayland-test.c mewayland.h $(BUILD)/libMEWayland.so
 	$(CC) $(CFLAGS) -I. -o $@ $< -L$(BUILD) -lMEWayland -Wl,-rpath,'$$ORIGIN' -lm
 
 test: $(BUILD)/mewayland-test
 
-install: $(BUILD)/libMEWayland.so
+install: $(BUILD)/libMEWayland.so $(BUILD)/libMEPreload.so
 	mkdir -p $(INSTALL_DIR)
 	strip --strip-unneeded -o $(INSTALL_DIR)/libMEWayland.so $(BUILD)/libMEWayland.so
+	strip --strip-unneeded -o $(INSTALL_DIR)/libMEPreload.so $(BUILD)/libMEPreload.so
 
 clean:
 	rm -rf $(BUILD)

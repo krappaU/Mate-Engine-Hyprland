@@ -1,0 +1,477 @@
+{
+  "walks": [
+    "Back_Happy",
+    "Back_Masculinity",
+    "Back_Normal",
+    "Run_Active",
+    "Run_Childish",
+    "Run_Feminine",
+    "Run_Happy",
+    "Run_Masculinity",
+    "Run_Proud",
+    "StepLeft_Feminine",
+    "StepLeft_Happy",
+    "StepLeft_Masculinity",
+    "StepLeft_Normal",
+    "StepRight_Feminine",
+    "StepRight_Happy",
+    "StepRight_Masculinity",
+    "StepRight_Normal",
+    "Walk_Active",
+    "Walk_Angry",
+    "Walk_Childish",
+    "Walk_Chimpira",
+    "Walk_Feminine",
+    "Walk_Giant",
+    "Walk_Happy",
+    "Walk_Masculinity",
+    "Walk_Musical",
+    "Walk_Normal",
+    "Walk_NotConfident",
+    "Walk_Old",
+    "Walk_Proud",
+    "Walk_Sad",
+    "Walk_Tired"
+  ],
+  "sitPoses": [
+    {
+      "index": 0,
+      "clip": "PET_SIT_05"
+    },
+    {
+      "index": 1,
+      "clip": "PET_SIT_01"
+    },
+    {
+      "index": 2,
+      "clip": "PET_SIT_02"
+    },
+    {
+      "index": 3,
+      "clip": "PET_SIT_03"
+    },
+    {
+      "index": 4,
+      "clip": "PET_SIT_06"
+    },
+    {
+      "index": 5,
+      "clip": "PET_SIT_03"
+    },
+    {
+      "index": 6,
+      "clip": "PET_SIT_02"
+    },
+    {
+      "index": 7,
+      "clip": "PET_SIT_01"
+    },
+    {
+      "index": 8,
+      "clip": "BETA_PET_WINDOW_LAY"
+    },
+    {
+      "index": 9,
+      "clip": "PET_SIT_07"
+    },
+    {
+      "index": 10,
+      "clip": "BETA_PET_WINDOW_LAY"
+    },
+    {
+      "index": 11,
+      "clip": "PET_SIT_06"
+    },
+    {
+      "index": 12,
+      "clip": "PET_SIT_04"
+    },
+    {
+      "index": 13,
+      "clip": "PET_SIT_SMOOTHIE_01"
+    },
+    {
+      "index": 14,
+      "clip": "suwari1"
+    },
+    {
+      "index": 15,
+      "clip": "suwari3"
+    },
+    {
+      "index": 16,
+      "clip": "WINDOW_LAY_8"
+    },
+    {
+      "index": 17,
+      "clip": "WINDOW_LAY_9"
+    },
+    {
+      "index": 18,
+      "clip": "WINDOW_LAY_10"
+    },
+    {
+      "index": 19,
+      "clip": "BETA_PET_WINDOW_LAY_2"
+    },
+    {
+      "index": 20,
+      "clip": "BETA_PET_WINDOW_LAY_3"
+    },
+    {
+      "index": 21,
+      "clip": "BETA_PET_WINDOW_LAY_4"
+    }
+  ],
+  "idlesFemale": [
+    {
+      "index": 0,
+      "clip": "PET_IDLE"
+    },
+    {
+      "index": 1,
+      "clip": "PET_IDLE_UPDATE2_01"
+    },
+    {
+      "index": 2,
+      "clip": "PET_IDLE_UPDATE2_02"
+    },
+    {
+      "index": 3,
+      "clip": "PET_IDLE_UPDATE2_03"
+    },
+    {
+      "index": 4,
+      "clip": "PET_IDLE_UPDATE2_04"
+    },
+    {
+      "index": 5,
+      "clip": "PET_IDLE_2"
+    },
+    {
+      "index": 6,
+      "clip": "PET_IDLE_14"
+    },
+    {
+      "index": 7,
+      "clip": "PET_IDLE_4"
+    },
+    {
+      "index": 8,
+      "clip": "PET_IDLE_3"
+    },
+    {
+      "index": 9,
+      "clip": "PET_IDLE_5"
+    },
+    {
+      "index": 10,
+      "clip": "PET_IDLE_15"
+    },
+    {
+      "index": 11,
+      "clip": "PET_IDLE_13"
+    },
+    {
+      "index": 12,
+      "clip": "PET_IDLE_9"
+    },
+    {
+      "index": 13,
+      "clip": "PET_IDLE_12"
+    },
+    {
+      "index": 14,
+      "clip": "PET_IDLE_6"
+    },
+    {
+      "index": 15,
+      "clip": "PET_IDLE_10"
+    },
+    {
+      "index": 16,
+      "clip": "PET_IDLE_11"
+    },
+    {
+      "index": 17,
+      "clip": "PET_IDLE_7"
+    },
+    {
+      "index": 18,
+      "clip": "PET_IDLE_8"
+    },
+    {
+      "index": 19,
+      "clip": "PET_IDLE"
+    },
+    {
+      "index": 20,
+      "clip": "PET_IDLE_16"
+    },
+    {
+      "index": 21,
+      "clip": "PET_IDLE_17"
+    },
+    {
+      "index": 22,
+      "clip": "PET_IDLE_19"
+    },
+    {
+      "index": 23,
+      "clip": "PET_IDLE_20"
+    },
+    {
+      "index": 24,
+      "clip": "PET_IDLE_21"
+    },
+    {
+      "index": 25,
+      "clip": "PET_IDLE_22"
+    }
+  ],
+  "idlesMale": [
+    {
+      "index": 0,
+      "clip": "HUS_IDLE01"
+    },
+    {
+      "index": 1,
+      "clip": "HUS_IDLE02"
+    },
+    {
+      "index": 2,
+      "clip": "HUS_IDLE03"
+    },
+    {
+      "index": 3,
+      "clip": "HUS_IDLE04"
+    },
+    {
+      "index": 4,
+      "clip": "HUS_IDLE05"
+    },
+    {
+      "index": 5,
+      "clip": "HUS_IDLE06"
+    },
+    {
+      "index": 6,
+      "clip": "HUS_IDLE07"
+    },
+    {
+      "index": 7,
+      "clip": "HUS_IDLE08"
+    },
+    {
+      "index": 8,
+      "clip": "HUS_IDLE09"
+    },
+    {
+      "index": 9,
+      "clip": "HUS_IDLE05"
+    },
+    {
+      "index": 10,
+      "clip": "HUS_IDLE03"
+    },
+    {
+      "index": 11,
+      "clip": "HUS_IDLE06"
+    },
+    {
+      "index": 12,
+      "clip": "HUS_IDLE07"
+    },
+    {
+      "index": 13,
+      "clip": "HUS_IDLE02"
+    },
+    {
+      "index": 14,
+      "clip": "HUS_IDLE04"
+    },
+    {
+      "index": 15,
+      "clip": "HUS_IDLE09"
+    },
+    {
+      "index": 16,
+      "clip": "HUS_IDLE06"
+    },
+    {
+      "index": 17,
+      "clip": "HUS_IDLE08"
+    },
+    {
+      "index": 18,
+      "clip": "HUS_IDLE03"
+    },
+    {
+      "index": 19,
+      "clip": "HUS_IDLE01"
+    }
+  ],
+  "jumps": [
+    {
+      "name": "Jump",
+      "label": "JUMP",
+      "takeOff": 0.36,
+      "air": 1.06666672,
+      "airLoops": true,
+      "landing": 0.5,
+      "minPx": 0.0,
+      "maxPx": 0.0
+    },
+    {
+      "name": "JumpShort",
+      "label": "SHORT JUMP",
+      "takeOff": 0.236666724,
+      "air": 0.349999964,
+      "airLoops": false,
+      "landing": 0.37500006,
+      "minPx": 0.0,
+      "maxPx": 450.0
+    },
+    {
+      "name": "JumpLong",
+      "label": "LONG JUMP",
+      "takeOff": 0.236666724,
+      "air": 1.51666665,
+      "airLoops": false,
+      "landing": 0.3750009,
+      "minPx": 600.0,
+      "maxPx": 0.0
+    }
+  ],
+  "gestures": [
+    {
+      "index": 0,
+      "clip": "Bow_Feminine",
+      "kind": "Bow",
+      "leftHand": false,
+      "length": 7.23332644
+    },
+    {
+      "index": 1,
+      "clip": "Bow_Happy",
+      "kind": "Bow",
+      "leftHand": true,
+      "length": 4.49999571
+    },
+    {
+      "index": 2,
+      "clip": "Bow_Masculinity",
+      "kind": "Bow",
+      "leftHand": true,
+      "length": 2.29999781
+    },
+    {
+      "index": 3,
+      "clip": "Bow_Normal",
+      "kind": "Bow",
+      "leftHand": true,
+      "length": 4.56666231
+    },
+    {
+      "index": 4,
+      "clip": "ByeBye_Feminine",
+      "kind": "ByeBye",
+      "leftHand": true,
+      "length": 2.766664
+    },
+    {
+      "index": 5,
+      "clip": "ByeBye_Happy",
+      "kind": "ByeBye",
+      "leftHand": false,
+      "length": 7.299993
+    },
+    {
+      "index": 6,
+      "clip": "ByeBye_Masculinity",
+      "kind": "ByeBye",
+      "leftHand": true,
+      "length": 6.66666031
+    },
+    {
+      "index": 7,
+      "clip": "ByeBye_Normal",
+      "kind": "ByeBye",
+      "leftHand": false,
+      "length": 3.99999619
+    },
+    {
+      "index": 8,
+      "clip": "Bye_Feminine",
+      "kind": "Bye",
+      "leftHand": false,
+      "length": 10.89999
+    },
+    {
+      "index": 9,
+      "clip": "Bye_Happy",
+      "kind": "Bye",
+      "leftHand": false,
+      "length": 7.399993
+    },
+    {
+      "index": 10,
+      "clip": "Bye_Masculinity",
+      "kind": "Bye",
+      "leftHand": false,
+      "length": 7.03332663
+    },
+    {
+      "index": 11,
+      "clip": "Bye_Normal",
+      "kind": "Bye",
+      "leftHand": false,
+      "length": 3.66666317
+    },
+    {
+      "index": 12,
+      "clip": "Call_Normal",
+      "kind": "Call",
+      "leftHand": false,
+      "length": 5.633328
+    },
+    {
+      "index": 13,
+      "clip": "Guide_Feminine",
+      "kind": "Guide",
+      "leftHand": false,
+      "length": 9.966658
+    },
+    {
+      "index": 14,
+      "clip": "Guide_Happy",
+      "kind": "Guide",
+      "leftHand": false,
+      "length": 3.36666346
+    },
+    {
+      "index": 15,
+      "clip": "Guide_Masculinity",
+      "kind": "Guide",
+      "leftHand": false,
+      "length": 4.999995
+    },
+    {
+      "index": 16,
+      "clip": "Guide_Normal",
+      "kind": "Guide",
+      "leftHand": false,
+      "length": 2.83333063
+    },
+    {
+      "index": 17,
+      "clip": "Respond_Normal",
+      "kind": "Respond",
+      "leftHand": true,
+      "length": 3.49999666
+    }
+  ],
+  "hangs": [
+    "Hang_Ledge"
+  ]
+}

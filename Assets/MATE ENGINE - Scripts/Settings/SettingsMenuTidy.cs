@@ -101,6 +101,34 @@ public static class SettingsMenuTidy
         SaveLoadHandler.Instance.SaveToDisk();
     }
 
+    /// <summary>The "Move on her own" checkbox (the radial menu's toggle keeps it in step).</summary>
+    public static Toggle AutoMoveToggle;
+
+    /// <summary>A button for the page that turns walks, the jump, sit poses and idles on and off (per model).</summary>
+    static void AnimationsButton(Transform mainMenu, Transform window, GameObject toggleTemplate, UiTooltip tipStyle, ref float y)
+    {
+        var template = SettingsMenuLayout.FindDeep(mainMenu, "Delete AI History");
+        Transform canvas = mainMenu;
+        while (canvas != null && canvas.name != "SettingsMenuCanvas") canvas = canvas.parent;
+        if (template == null || canvas == null) return;
+        AnimationSettingsMenu.Install(canvas, toggleTemplate, tipStyle);
+        if (!AnimationSettingsMenu.Installed) return;
+        var button = SettingsMenuLayout.Copy(template.gameObject, window, "Animations");
+        foreach (var d in button.GetComponents<DeleteAIHistory>()) UnityEngine.Object.DestroyImmediate(d);
+        var rt = (RectTransform)button.transform;
+        // as big as where it comes from (the AI section is scaled otherwise), in the middle of the column (scales from
+        // the menu down: lossyScale is still 0 before the canvas is first laid out)
+        rt.localScale = Vector3.one * (SettingsMenuLayout.ScaleBetween(template, mainMenu) / SettingsMenuLayout.ScaleBetween(window, mainMenu));
+        float height = rt.sizeDelta.y * rt.localScale.y;
+        y -= height / 2f - 10f;
+        rt.anchoredPosition = new Vector2(((RectTransform)toggleTemplate.transform).anchoredPosition.x + 170f, y); // like the sliders
+        SettingsMenuLayout.SetLabel(button, "ANIMATIONS");
+        SettingsMenuLayout.SetTooltip(button, Text("LSS_ANIMATIONS_TIP",
+            "Which walks, sit poses and idles she uses with this model, and her jump: turn them on or off, and play them."), tipStyle);
+        button.GetComponent<UnityEngine.UI.Button>().onClick.AddListener(AnimationSettingsMenu.Open);
+        y -= height / 2f + 40f;
+    }
+
     /// <summary>The Linux-specific options as rows at the end of Window Feature; the old window's button goes.</summary>
     static void MoveLinuxOptions(Transform mainMenu, UiTooltip tipStyle)
     {
@@ -118,15 +146,44 @@ public static class SettingsMenuTidy
         bool wayland = NativeWayland.IsSession;
         bool kde = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").IndexOf("KDE", StringComparison.OrdinalIgnoreCase) >= 0;
 
-        void Toggle(string label, string key, string tip, bool value, Action<bool> set)
+        UnityEngine.UI.Toggle Toggle(string label, string key, string tip, bool value, Action<bool> set)
         {
-            SettingsMenuLayout.AddToggle(toggleTemplate, window, new Vector2(toggleX, y), label, Text(key + "_TIP", tip), value,
+            var toggle = SettingsMenuLayout.AddToggle(toggleTemplate, window, new Vector2(toggleX, y), label, Text(key + "_TIP", tip), value,
                 v => { set(v); Apply(); }, tipStyle);
             y -= 60f;
+            return toggle;
         }
 
         Toggle("SAVE MEMORY", "LSS_PMO", "Releases memory MateEngine does not use, now and then.",
             data.enableAutoMemoryTrim, v => data.enableAutoMemoryTrim = v);
+        AutoMoveToggle = Toggle("MOVE ON HER OWN", "LSS_AUTOMOVE",
+            "Now and then she changes pose where she sits, floats over to another window's top, a bar or the screen's " +
+            "bottom edge, or gets up and stands on the bottom of the screen. Also in the radial menu.",
+            data.enableAutoMove, v => data.enableAutoMove = v);
+        var sliderTemplate = SettingsMenuLayout.FindDeep(mainMenu, "FPSLimit")?.gameObject;
+        void Minutes(string label, string key, string tip, float value, Action<float> set)
+        {
+            if (sliderTemplate == null) return;
+            y -= 26f; // the label is above the bar
+            SettingsMenuLayout.AddSlider(sliderTemplate, window, new Vector2(toggleX + 170f, y), label, Text(key + "_TIP", tip),
+                0.5f, 30f, false, value, v => $"{Mathf.Round(v * 2f) / 2f:0.#} MIN", v => { set(Mathf.Round(v * 2f) / 2f); Apply(); }, tipStyle);
+            y -= 46f;
+        }
+        Minutes("MOVES WHILE SITTING EVERY", "LSS_AUTOMOVE_SIT",
+            "With Move on her own: about how often she changes pose or goes somewhere else while she sits (minutes).",
+            data.autoMoveSittingMinutes, v => data.autoMoveSittingMinutes = v);
+        Minutes("MOVES WHILE STANDING EVERY", "LSS_AUTOMOVE_STAND",
+            "With Move on her own: about how often she goes to sit somewhere while she stands (minutes).",
+            data.autoMoveStandingMinutes, v => data.autoMoveStandingMinutes = v);
+        Toggle("MOVE TO OTHER MONITORS", "LSS_AUTOMOVE_MONITORS",
+            "With Move on her own: she also goes to other monitors (what they show: nothing on hidden workspaces). " +
+            "Otherwise she stays on the monitor she's on.",
+            data.autoMoveOtherMonitors, v => data.autoMoveOtherMonitors = v);
+        Toggle("PEEK FROM SCREEN SIDES", "LSS_AUTOMOVE_PEEK",
+            "With Move on her own: now and then she goes to a side edge of the screen and hides behind it, peeking out, " +
+            "then comes out again. Otherwise she only does that when you drag her against the edge.",
+            data.autoMovePeek, v => data.autoMovePeek = v);
+        AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
         if (NativeWayland.IsHyprland)
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",

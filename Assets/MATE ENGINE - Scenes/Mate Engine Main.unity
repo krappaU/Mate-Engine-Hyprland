@@ -261237,7 +261237,7 @@ MonoBehaviour:
   probeGuardPx: 240
   probeGuardGizmoColor: {r: 0, g: 1, b: 1, a: 1}
   blockSitIfBoolTrue: []
-  totalWindowSitAnimations: 13
+  totalWindowSitAnimations: 12
   seatOffsetPx: 0
   windowSitYOffset: 0.003193003
   occluderMaterial: {fileID: 2100000, guid: 49dc03a14517a5f419fd1950a2c700d7, type: 2}
@@ -289070,7 +289070,7 @@ MonoBehaviour:
   probeGuardPx: 240
   probeGuardGizmoColor: {r: 0, g: 1, b: 1, a: 1}
   blockSitIfBoolTrue: []
-  totalWindowSitAnimations: 13
+  totalWindowSitAnimations: 12
   seatOffsetPx: 0
   windowSitYOffset: 0
   occluderMaterial: {fileID: 2100000, guid: 49dc03a14517a5f419fd1950a2c700d7, type: 2}

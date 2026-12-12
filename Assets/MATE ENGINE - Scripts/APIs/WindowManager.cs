@@ -256,6 +256,16 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         UpdateCursorState();
     }
 
+    /// <summary>
+    /// The avatar is being moved by code (she floats somewhere by herself): the window manager integration treats it
+    /// like a drag, and its end like a drop (on Hyprland she then belongs to the workspace shown where she landed).
+    /// </summary>
+    public void SetMovedByCode(bool moving)
+    {
+        if (_windowManagerImplementation != null && !_isDragging)
+            _windowManagerImplementation.IsDragging = moving;
+    }
+
     public void OnPointerUp(PointerEventData eventData)
     {
         _isDragging = false;
@@ -1467,6 +1477,47 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return "";
     }
 
+    /// <summary>
+    /// The bars along the top of a monitor (desktop px): on Hyprland its layers there (a panel, not covering the
+    /// monitor), on X11 its docks there. The window list leaves Hyprland's top layers out (they can't be sat on).
+    /// </summary>
+    public List<RectInt> GetTopBars()
+    {
+        if (_windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland)
+            return hyprland.GetTopBars().ToList();
+        var bars = new List<RectInt>();
+        if (_windowManagerImplementation != null || _display == IntPtr.Zero) return bars;
+        var monitors = GetAllMonitors().Values.ToList();
+        foreach (var window in GetAllWindows())
+        {
+            if (!IsDock(window) || !GetWindowRect(window, out RectInt r)) continue;
+            if (monitors.Any(m => IsTopBar(r, m))) bars.Add(r);
+        }
+        return bars;
+    }
+
+    /// <summary>A panel along the top of <paramref name="monitor"/>: at its top, most of its width, not much of its height.</summary>
+    public static bool IsTopBar(RectInt bar, RectInt monitor) =>
+        Mathf.Abs(bar.y - monitor.y) <= 2 && bar.height > 0 && bar.height < monitor.height / 4 && bar.width >= monitor.width / 2 &&
+        bar.x >= monitor.x - 2 && bar.xMax <= monitor.xMax + 2;
+
+    /// <summary>The window the user works in: the one with the keyboard focus (zero when unknown or none).</summary>
+    public IntPtr GetActiveWindow()
+    {
+        if (_windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland)
+            return hyprland.GetActiveWindow();
+        if (_windowManagerImplementation != null || _display == IntPtr.Zero || _netActiveWindow == IntPtr.Zero)
+            return IntPtr.Zero;
+        if (XGetWindowProperty(_display, _rootWindow, _netActiveWindow, 0, 1, false, (IntPtr)XaWindow,
+                out var type, out int format, out ulong nItems, out _, out IntPtr prop) == 0 && prop != IntPtr.Zero)
+        {
+            var window = type == (IntPtr)XaWindow && format == 32 && nItems > 0 ? Marshal.ReadIntPtr(prop) : IntPtr.Zero;
+            XFree(prop);
+            return window;
+        }
+        return IntPtr.Zero;
+    }
+
     public string GetClassName(IntPtr window)
     {
         if(_windowManagerImplementation != null)
@@ -1692,6 +1743,13 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return null;
     }
     
+    /// <summary>
+    /// The windows that show anywhere, bottom to top: on Hyprland those of every workspace shown (GetClientStackingList
+    /// has the avatar's only); elsewhere the same list.
+    /// </summary>
+    public List<IntPtr> GetVisibleStackingList() =>
+        _windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland ? hyprland.GetVisibleStackingList() : GetClientStackingList();
+
     public List<IntPtr> GetClientStackingList()
     {
         if(_windowManagerImplementation != null)

@@ -13,14 +13,14 @@ shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayl
 
 | Path | What |
 |---|---|
-| `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `make`, `make test`, `make install` (copies a stripped build to `Assets/Plugins/x86_64/`). |
+| `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `libMEPreload.so` (`mepreload.c`): preloaded by `launch.sh`, works around a crash in Unity's Wayland backend. `make`, `make test`, `make install` (copies stripped builds to `Assets/Plugins/x86_64/`). |
 | `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
 | `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
 | `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: X11 calls, or the Hyprland integration when one is active. |
-| `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, the occluder that hides what's behind the window. |
+| `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose, the occluder that hides what's behind the window. `AvatarWindowHandler.Moves.cs` (same class): walking along what she sits on, jumping (or floating) to another seat or a monitor's bottom by herself; `AvatarAutoMove` decides when and where. `AvatarWindowHandler.Preview.cs`: the Animations page's previews. `AvatarWindowHandler.Stand.cs`: put down standing near an edge, she steps onto it (and stays on a window that moves). Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
 | `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
-| `Assets/MATE ENGINE - Scripts/AI/` | AI chat and reactions: the chat engine setting (`ChatEngineSelector`), chat commands and buttons, Ollama-written reactions (`OllamaReactions`, used by `AvatarHandlers/AvatarRandomMessages.cs`), cursor gestures, bubble placement, the reaction settings page and radial menu item. The Ollama client is in `Assets/ollama-unity/`. |
+| `Assets/MATE ENGINE - Scripts/AI/` | AI chat and reactions: the chat engine setting (`ChatEngineSelector`), chat commands and buttons, Ollama-written reactions (`OllamaReactions`, used by `AvatarHandlers/AvatarRandomMessages.cs`), cursor gestures, bubble placement, the reaction settings page and radial menu item. The system prompt is per model (`AIPrompt`: in the settings, `ZomeAI_prompt.txt` for models without one); read it through `AIPrompt.Current`. The Ollama client is in `Assets/ollama-unity/`. |
 | `Assets/MATE ENGINE - Scripts/Settings/SettingsMenuLayout.cs`, `SettingsMenuTidy.cs` | Rows added to the hand-laid-out settings menu at runtime (copies of existing rows; the sections below move down), and its other runtime changes (Linux options in Window Feature, tooltips, removed upstream buttons). |
 | `launch.sh`, `install.sh`, `build.sh` | Launcher (picks native Wayland or X11), installer for release archives, CLI build. |
 | `Assets/Editor/CliBuilder.cs`, `PostBuildCopy.cs` | Batch build entry point; copies `launch.sh`/`install.sh` next to the build. |
@@ -70,8 +70,10 @@ Test in a nested Hyprland instead:
 
 ## Useful environment variables
 
-`MATEENGINE_LAYER_DEBUG=1` (input, presenter and sitting logs), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
-`MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`. Per-process VRAM is in
+`MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
+`MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
+`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<part of a clip name>` (always
+that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`), `MATEENGINE_HANG=1` (she goes to hang under a top bar whenever there is one), `MATEENGINE_PEEK=1` (she goes to peek from a screen's side edge whenever she can). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
 ## Things that bite
@@ -87,6 +89,55 @@ Test in a nested Hyprland instead:
   menu that doesn't fit on screen: don't size the window, the camera's ortho size or CanvasScaler references
   elsewhere without it in mind. The window size setting (Normal, Big, Small) is a zoom.
 - Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
+- The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
+  `AvatarAnimatorControllerV2.controller`. Its Walk and jump states come from `Assets/Editor/AddMoveStates.cs`
+  (`-executeMethod AddMoveStates.Run`; running it again changes nothing): Walk is a blend tree of the `Walk_*` clips
+  in `Assets/MATE ENGINE - Animations/Walks`, one per `WalkIndex`, in the order of their names; each jump (`JumpKinds`)
+  is `<name>Start`, `<name>Air` and `<name>Land` playing the clips in `Animations/Jumps`. It also adds Idle -> WindowSit on `isWindowSit` (WindowSit was only
+  reached from Drag): she sits down where she walked to. And it writes `Assets/Resources/AnimationCatalog.json`, which
+  clip each index of the walk, sit pose and idle blend trees plays, and the jumps with their timings: the Animations
+  settings page (`AnimationPrefs`, `Settings/AnimationSettingsMenu.cs`) turns clips off per model by name. Run it after
+  changing those blend trees or the jump clips.
+- The walks, runs, steps to the side, walking backwards (all in the Walk blend tree; `AvatarWindowHandler.Gait`, picked
+  by distance in `PickGait`) and the gestures (the Gesture state, mirrored to point at the mouse pointer; while she
+  sits, a wave plays on the "Gesture Layer", masked to her right arm by `RightArmMask.mask`, faded in and out by
+  `AvatarWindowHandler.Gestures.cs`) are converted from the Bandai Namco Research Motion Dataset 1 (CC BY-NC 4.0:
+  non-commercial, credited in `NOTICE.txt`, keep it that way) by `Assets/Editor/BvhWalks.cs`. The BVH files are not in
+  the repository: clone the dataset, then `-executeMethod BvhWalks.Run -bvhDir <dataset-1>/data [-contents walk,run,...]
+  [-styles feminine,happy,...]` and `AddMoveStates.Run` if the set of clips changed. Clips keep their GUIDs when
+  converted again. A loop with a high loop cost (in the log; above ~1) jerks at its seam: leave it out.
+- `AddMoveStates` also adds the upstream sit poses and idles the controller didn't use to its blend trees (`SitExtras`,
+  `IdleExtras`), except the ones that are broken on every model (`SitDropped`, taken out again if a tree has them;
+  the poses after them move up one index); the pose and idle counts come from the catalog, not the scene's `totalWindowSitAnimations` and
+  `totalIdleAnimations`. Every sit pose needs a seat rule in `AvatarWindowHandler.BuildSeatRules` (what rests on the
+  edge), or it keeps the seat of the pose before it; `MATEENGINE_SIT_POSE=<index>` with `MATEENGINE_LAYER_DEBUG=1`
+  logs how far each body part is below the edge.
+- The jump clips are KayKit Character Animations' jump (Jump_Start, Jump_Idle, Jump_Land) and its two whole jumps cut
+  at take-off and touch-down (JumpShort_*, JumpLong_*) (CC0, Kay Lousberg), imported by `Assets/Editor/KayKitJumps.cs`
+  (`-executeMethod KayKitJumps.Run -fbx <pack>/Animations/fbx/Rig_Medium/Rig_Medium_MovementBasic.fbx`; the pack is not
+  in the repository), arms lowered. Their height is in the pose (root height baked) except in the whole jumps' air
+  part, so the window carries her along the arc only between take-off and landing (phases 40-43 in
+  `AvatarWindowHandler.Moves.cs`); the whole jumps' air plays faster or slower (`JumpAirSpeed`) to last the flight.
+- Hanging (`AvatarWindowHandler.Hang.cs`): under a bar along the top of a monitor (`WindowManager.GetTopBars`; on
+  Hyprland the layers there, which the window list leaves out), by herself or when put down just under one. The clip
+  is Mesh2Motion's ledge hang (CC0), converted by `Assets/Editor/GlbClips.cs` (it reads meshopt-compressed GLB): get
+  `ledge-hang.glb` from github.com/Mesh2Motion/mesh2motion-app (static/assets/human/animations), then
+  `-executeMethod GlbClips.Run -glbDir <its folder>` and `AddMoveStates.Run`. The window keeps her palms on the bar's
+  edge while the clip plays.
+- `IKFix` pins the feet to the animation's IK goals in practically every state (the Eat Layer's IK pass rests in a
+  state named "Idle", which it checks). Clips without IK goal curves (the converted walks, anything made by script)
+  have their goals at the body's center: the legs fold up. It skips the Walk and Gesture states; do the same for new
+  such states.
+- `AvatarGravityController` pushes the hair against window movement (meant for dragging); it ignores the window
+  while she walks (`AvatarWindowHandler.Walking`).
+- Unity's own Wayland backend (SDL inside `UnityPlayer.so`) frees a monitor's record when its `wl_output` goes away
+  but keeps it in its output list, and crashes when another `wl_output` appears (monitors that drop off in deep
+  sleep and come back). `launch.sh` preloads `libMEPreload.so`, which hides `wl_output` removals from it; run the
+  player through `launch.sh`. To test: `hyprctl output remove` a headless output of the nested instance, wait a
+  minute, create it again (the player without the fix crashed then).
+- A Wayland protocol error ends the plugin's whole connection (Hyprland sends one for a screen capture of a monitor
+  that just went away). `WaylandLayerHost` connects again and makes a new surface; it only stops, and the app falls
+  back to Unity's own window, when that keeps failing.
 
 ## Commits
 
@@ -94,5 +145,6 @@ Test in a nested Hyprland instead:
 - Don't commit what Unity regenerates: lilToon's `Shader/*.shader` and `Editor/CurrentRP.txt`,
   `ProjectSettings/QualitySettings.asset` churn, `addressables_content_state.bin`, `Library/`, build output in the
   repo root.
-- Rebuild and commit `Assets/Plugins/x86_64/libMEWayland.so` (via `make install`) whenever `mewayland.c` changes.
+- Rebuild and commit `Assets/Plugins/x86_64/libMEWayland.so` and `libMEPreload.so` (via `make install`) whenever
+  `mewayland.c` or `mepreload.c` changes.
 - Commits written with an AI assistant carry a `Co-Authored-By:` trailer naming it.

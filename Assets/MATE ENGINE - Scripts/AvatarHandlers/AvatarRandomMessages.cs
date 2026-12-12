@@ -69,7 +69,7 @@ public class AvatarRandomMessages : MonoBehaviour
     public float awayAfterMinutes = 5f;
 
     // states that get a line from Ollama only (they have no preset lines)
-    static readonly string[] ollamaOnlyStates = { "Sleeping", "Eat", "Drink" };
+    static readonly string[] ollamaOnlyStates = { "Sleeping", "Eat", "Drink", "Hang" };
     static readonly string[] idleThemes =
     {
         "Nothing special is happening. Make a small remark to the user.",
@@ -289,6 +289,8 @@ public class AvatarRandomMessages : MonoBehaviour
     void OnStateEntered(string state)
     {
         if (IsBlockedByObjects()) { LogReaction(state, "skipped (menu open)"); return; }
+        // (a pose shown by Settings > Animations is not her sitting down somewhere)
+        if (AvatarWindowHandler.Active is { Previewing: true }) { LogReaction(state, "skipped (preview)"); return; }
         // not right after another bubble (the line about being dragged may give way to where she was put down)
         bool replacesDrag = state != "Drag" && isBubbleActive && bubbleIsDrag;
         if (!replacesDrag && Time.unscaledTime - lastShownAt < reactionSpacing) { LogReaction(state, "skipped (just had a bubble)"); return; }
@@ -414,6 +416,8 @@ public class AvatarRandomMessages : MonoBehaviour
         else if (away && idle < 2.0)
         {
             away = false;
+            // she waves (if she stands by herself), with or without a line
+            AvatarWindowHandler.Active?.WaveAtUser();
             WelcomeBack((Time.unscaledTime - awaySince) / 60f);
         }
     }
@@ -597,7 +601,8 @@ public class AvatarRandomMessages : MonoBehaviour
     IEnumerator FakeStreamText(string fullText)
     {
         if (activeBubble == null) yield break;
-        activeBubble.SetText("");
+        ReserveBubbleSize(fullText);
+        // (no empty bubble first: the "..." or the last line gives way to the first letter)
         int length = 0;
         float delay = 1f / Mathf.Max(streamSpeed, 1);
         while (length < fullText.Length)
@@ -614,6 +619,21 @@ public class AvatarRandomMessages : MonoBehaviour
         if (avatarAnimator != null) avatarAnimator.SetBool("isTalking", false);
 
         streamCoroutine = null;
+    }
+
+    /// <summary>Tells the placer how big the bubble gets with the whole line, so it stays put while it is typed.</summary>
+    void ReserveBubbleSize(string fullText)
+    {
+        var rt = activeBubble?.GetRectTransform();
+        var text = rt != null ? rt.GetComponent<Text>() : null;
+        if (placer == null || text == null) return;
+        var fitter = rt.GetComponent<ContentSizeFitter>();
+        bool fitsWidth = fitter != null && fitter.horizontalFit == ContentSizeFitter.FitMode.PreferredSize;
+        string shown = text.text;
+        text.text = fullText;
+        var size = new Vector2(fitsWidth ? text.preferredWidth : rt.rect.width, text.preferredHeight);
+        text.text = shown;
+        placer.Reserve(size);
     }
 
     IEnumerator DespawnAfterDelay()

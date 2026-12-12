@@ -6,3 +6,24 @@ This software includes third-party components:
   Source: https://huggingface.co/Qwen/Qwen2.5-1.5B
 
 See Third Party Licenses/Qwen 2.5 1.5b/LICENSE.txt for full license text.
+
+- Walk, run, side step, backwards walk and gesture animations (Assets/MATE ENGINE - Animations/Walks/*.anim,
+  Assets/MATE ENGINE - Animations/Gestures/*.anim): converted from the Bandai-Namco-Research-
+  Motiondataset-1 by Bandai Namco Research Inc. (CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/)
+  Source: https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset
+  Changes: retargeted from BVH to Unity humanoid clips, trimmed to two-step loops (gestures: to the motion), fingers
+  added from an idle pose
+  (Assets/Editor/BvhWalks.cs). Non-commercial use only.
+  Paper: Kobayashi et al., "Motion Capture Dataset for Practical Use of AI-based Motion Editing and Stylization",
+  arXiv:2306.08861 (2023).
+
+See Third Party Licenses/Bandai Namco Research Motion Dataset/LICENSE.txt for full license text.
+
+- Jump animations (Assets/MATE ENGINE - Animations/Jumps/*.anim): Jump_Start, Jump_Idle, Jump_Land, Jump_Full_Short
+  and Jump_Full_Long from KayKit : Character Animations 1.1 by Kay Lousberg, www.kaylousberg.com (CC0,
+  http://creativecommons.org/publicdomain/zero/1.0/). Source: https://kaylousberg.itch.io/kaykit-character-animations
+  Changes: imported as Unity humanoid clips, the whole jumps cut at take-off and landing, arms lowered
+  (Assets/Editor/KayKitJumps.cs).
+- Hang animations (Assets/MATE ENGINE - Animations/Hang/*.anim): Ledge Hang from Mesh2Motion
+  (CC0, http://creativecommons.org/publicdomain/zero/1.0/). Source: https://github.com/Mesh2Motion/mesh2motion-app
+  (static/assets/human/animations). Changes: converted to Unity humanoid clips (Assets/Editor/GlbClips.cs).

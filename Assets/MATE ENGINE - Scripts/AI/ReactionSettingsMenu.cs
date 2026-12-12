@@ -10,7 +10,7 @@ using UnityEngine.UI;
 /// </summary>
 public static class ReactionSettingsMenu
 {
-    static GameObject page, mainMenu, footer;
+    static SettingsPage page;
     static readonly List<Action> refreshers = new();
 
     public static bool Installed => page != null;
@@ -19,102 +19,26 @@ public static class ReactionSettingsMenu
     public static void Install(Transform canvas)
     {
         if (page != null || canvas == null) return;
-        var colorMenu = canvas.Find("Color Menu");
-        mainMenu = canvas.Find("Main Menu")?.gameObject;
-        // the main menu's buttons (Models, VRM/ME, Reset) are under this page's: they would show between them
-        footer = canvas.Find("OuterMenu/FooterToggles")?.gameObject;
-        var general = SettingsMenuLayout.FindDeep(mainMenu != null ? mainMenu.transform : null, "= GENERAL");
+        var mainMenu = canvas.Find("Main Menu");
+        var general = SettingsMenuLayout.FindDeep(mainMenu, "= GENERAL");
         var toggleTemplate = general?.Find("Discord RPC")?.gameObject;
         var sliderTemplate = general?.Find("FPSLimit")?.gameObject;
         var tipStyle = toggleTemplate != null ? toggleTemplate.GetComponent<UiTooltip>() : null;
-        if (colorMenu == null || mainMenu == null || toggleTemplate == null || sliderTemplate == null)
+        if (toggleTemplate == null || sliderTemplate == null)
         {
             Debug.LogWarning("[ReactionSettingsMenu] settings layout not as expected; no reaction settings page");
             return;
         }
-
-        // the lighting page is inactive: its copy too, so nothing in it has started yet
-        page = UnityEngine.Object.Instantiate(colorMenu.gameObject, canvas, false);
-        page.name = "Reaction Settings";
-        page.SetActive(false);
-
-        var content = page.transform.Find("Viewport/Content") as RectTransform;
-        var section = content != null ? content.Find("Color Section 1") : null;
-        var container = section != null ? section.Find("Color Menu") : null;
-        var subtitleTemplate = content != null ? content.Find("Color Section 2/Color Menu/TitleText")?.gameObject : null;
-        var title = container != null ? container.Find("TitleText")?.gameObject : null;
-        if (container == null || title == null || subtitleTemplate == null)
-        {
-            Debug.LogWarning("[ReactionSettingsMenu] lighting page layout not as expected");
-            UnityEngine.Object.Destroy(page);
-            page = null;
-            return;
-        }
-        subtitleTemplate.transform.SetParent(page.transform, false);
-        subtitleTemplate.SetActive(false);
-        foreach (Transform child in content)
-            if (child != section) UnityEngine.Object.DestroyImmediate(child.gameObject);
-        var old = new List<GameObject>();
-        foreach (Transform child in container)
-            if (child.gameObject != title) old.Add(child.gameObject);
-        foreach (var go in old) UnityEngine.Object.DestroyImmediate(go);
-        StripLocalization(title);
-        title.GetComponent<TMP_Text>().text = "REACTIONS";
-
-        SetUpButtons(page.transform.Find("Back"));
-        // kept on the monitor like the lighting page it is a copy of
-        SettingsMenuPosition.Track((RectTransform)page.transform);
-        Build(container, ((RectTransform)title.transform).anchoredPosition, subtitleTemplate, toggleTemplate, sliderTemplate, tipStyle,
-            out float lowest);
-        UnityEngine.Object.DestroyImmediate(subtitleTemplate);
-
-        // the list's length: the section sits this far below the top of the content
-        if (section is RectTransform sectionRt)
-            content.sizeDelta = new Vector2(content.sizeDelta.x, Mathf.Max(content.sizeDelta.y, -sectionRt.anchoredPosition.y - lowest + 80f));
-    }
-
-    public static void Open()
-    {
+        page = SettingsPage.Create(canvas, "Reaction Settings", "REACTIONS", ResetToDefaults);
         if (page == null) return;
-        foreach (var r in refreshers) r();
-        mainMenu.SetActive(false);
-        if (footer != null) footer.SetActive(false);
-        page.SetActive(true);
+        page.Opening += () => { foreach (var r in refreshers) r(); };
+        Build(page.Container, page.TitlePosition, page.SubtitleTemplate, toggleTemplate, sliderTemplate, tipStyle, out float lowest);
+        page.FitContent(lowest);
     }
 
-    public static void Close()
-    {
-        if (page == null) return;
-        page.SetActive(false);
-        mainMenu.SetActive(true);
-        if (footer != null) footer.SetActive(true);
-    }
+    public static void Open() => page?.Open();
 
-    static void StripLocalization(GameObject go)
-    {
-        foreach (var l in go.GetComponentsInChildren<UnityEngine.Localization.Components.LocalizeStringEvent>(true))
-            UnityEngine.Object.DestroyImmediate(l);
-    }
-
-    /// <summary>The page's Back button, and next to it Defaults.</summary>
-    static void SetUpButtons(Transform back)
-    {
-        if (back == null) return;
-        foreach (var linker in back.GetComponents<ButtonLinker>()) UnityEngine.Object.DestroyImmediate(linker);
-        var backButton = back.GetComponent<Button>();
-        backButton.onClick = new Button.ButtonClickedEvent();
-        backButton.onClick.AddListener(Close);
-
-        var rt = (RectTransform)back;
-        float width = rt.sizeDelta.x, gap = 16f;
-        var defaults = SettingsMenuLayout.Copy(back.gameObject, back.parent, "Defaults");
-        var drt = (RectTransform)defaults.transform;
-        rt.sizeDelta = drt.sizeDelta = new Vector2((width - gap) / 2f, rt.sizeDelta.y);
-        drt.anchoredPosition = rt.anchoredPosition - new Vector2((width + gap) / 4f, 0f);
-        rt.anchoredPosition += new Vector2((width + gap) / 4f, 0f);
-        SettingsMenuLayout.SetLabel(defaults, "DEFAULTS");
-        defaults.GetComponent<Button>().onClick.AddListener(ResetToDefaults);
-    }
+    public static void Close() => page?.Close();
 
     static SaveLoadHandler.SettingsData Data => SaveLoadHandler.Instance.data;
 
@@ -195,6 +119,11 @@ public static class ReactionSettingsMenu
         Slider("TIME BETWEEN LINES", "The shortest time between two lines for cursor gestures.", 5f, 300f, true,
             () => Data.reactionTouchCooldown, v => Data.reactionTouchCooldown = v, Seconds);
 
+        Subtitle("WHAT YOU DO");
+        Toggle("YOUR WINDOW", "Ollama learns which app you work in and its window's title (the focused window), so her lines " +
+            "can be about what you do. Titles can show what you read or write: turn it off to keep them to yourself.",
+            () => Data.reactionFocusedWindow, v => Data.reactionFocusedWindow = v);
+
         Subtitle("BUBBLE AND OLLAMA");
         Slider("BUBBLE SHOWS FOR", "How long a line stays on screen once written.", 3f, 30f, true,
             () => Data.reactionBubbleSeconds, v => Data.reactionBubbleSeconds = v, Seconds);
@@ -228,6 +157,7 @@ public static class ReactionSettingsMenu
         data.reactionOllamaInterval = d.reactionOllamaInterval;
         data.reactionOllamaTimeout = d.reactionOllamaTimeout;
         data.reactionRecentLines = d.reactionRecentLines;
+        data.reactionFocusedWindow = d.reactionFocusedWindow;
         Save();
         foreach (var r in refreshers) r();
     }

@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 
-public class AvatarWindowHandler : MonoBehaviour
+public partial class AvatarWindowHandler : MonoBehaviour
 {
     [Header("Snap Safety")]
     public float minDragHoldSecondsToSit = 1f;
@@ -33,6 +33,8 @@ public class AvatarWindowHandler : MonoBehaviour
 
     [Header("Window Sit BlendTree")]
     public int totalWindowSitAnimations = 4;
+    /// <summary>The sit poses' blend tree's size: the catalog's (AddMoveStates adds poses), at least the scene's count.</summary>
+    int SitPoseCount => AnimationPrefs.Count(AnimationPrefs.Animations.sitPoses, totalWindowSitAnimations);
     static readonly int windowSitIndexParam = Animator.StringToHash("WindowSitIndex");
     bool wasSitting;
 
@@ -181,12 +183,15 @@ public class AvatarWindowHandler : MonoBehaviour
 
     void OnDisable()
     {
+        EndTrip(false);
         ClearSnapAndHide();
     }
 
     void OnDestroy()
     {
         CleanupOccluderArtifacts();
+        _poseHandler?.Dispose();
+        _poseHandler = null;
     }
 
     void BuildBlockSitCache()
@@ -211,6 +216,10 @@ public class AvatarWindowHandler : MonoBehaviour
     void Update()
     {
         if (WindowManager.Instance == null || unityHWND == IntPtr.Zero || animator == null || controller == null) return;
+        UpdateTrip();
+        UpdateStand();
+        UpdateHanging();
+        UpdateIdleGestures();
         
         if (snappedHWND != IntPtr.Zero)
         {
@@ -224,6 +233,7 @@ public class AvatarWindowHandler : MonoBehaviour
         bool isWindowSitNow = animator.GetBool("isWindowSit");
         if (isWindowSitNow && !wasSitting) animator.SetFloat(windowSitIndexParam, PickSitPose());
         wasSitting = isWindowSitNow;
+        UpdatePoseSwitch();
 
         float enumHz = (controller.isDragging || snappedHWND != IntPtr.Zero) ? Mathf.Max(1f, windowEnumFPS) : Mathf.Max(1f, windowEnumIdleFPS);
         if (Time.unscaledTime >= _nextEnumTime)
@@ -328,7 +338,152 @@ public class AvatarWindowHandler : MonoBehaviour
         wasDragging = controller.isDragging;
     }
 
-    void LateUpdate() { UpdateOccluderQuadsFrameSync(); }
+    void LateUpdate()
+    {
+        ApplyPoseBlend();
+        UpdateOccluderQuadsFrameSync();
+    }
+
+    // --- switching the sit pose (the radial menu's button, or by herself: AvatarAutoMove) ---
+    // The poses are the WindowSit blend tree's clips, some of them more than once (more likely to be picked at random).
+    // A switch steps WindowSitIndex until another clip plays (a frame per step, while the old pose is held), then
+    // blends from the old pose to the new one and settles the seat on it.
+    sealed class PoseSwitch
+    {
+        public string From;
+        public bool Random;
+        public int Steps;
+        public int StepFrame; // the frame of the last step: the animator plays it after this frame's Updates
+    }
+
+    PoseSwitch _poseSwitch;
+    // the poses shown since the cycle of "next pose" started: next is one not shown yet
+    readonly HashSet<string> _posesShown = new HashSet<string>();
+    HumanPoseHandler _poseHandler;
+    Avatar _poseHandlerAvatar;
+    HumanPose _poseFrom, _poseNow;
+    float _poseBlendStart = -1f; // < 0: no blend; infinity: holding the old pose
+    const float PoseBlendSeconds = 0.6f;
+
+    /// <summary>She sits on a window, a bar or the screen's edge, and isn't being dragged.</summary>
+    public bool IsSitting => snappedHWND != IntPtr.Zero && animator != null && controller != null && !controller.isDragging &&
+                             animator.GetBool("isWindowSit");
+
+    /// <summary>The handler of the avatar that is shown (null: none).</summary>
+    public static AvatarWindowHandler Active
+    {
+        get
+        {
+            foreach (var h in FindObjectsByType<AvatarWindowHandler>(FindObjectsSortMode.None))
+                if (h.isActiveAndEnabled && h.animator != null && h.animator.isActiveAndEnabled) return h;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Switches to another sit pose while she sits: the next one not shown yet, or with <paramref name="random"/> any
+    /// other. False when she doesn't sit, or a switch is already on its way.
+    /// </summary>
+    public bool SwitchSitPose(bool random)
+    {
+        if (!IsSitting || _poseSwitch != null || SitPoseCount < 2 || animator.IsInTransition(0)) return false;
+        string from = CurrentSitClip();
+        if (from == null) return false;
+        _poseSwitch = new PoseSwitch { From = from, Random = random };
+        _posesShown.Add(from);
+        BeginPoseBlend();
+        StepSitPose();
+        return true;
+    }
+
+    void StepSitPose()
+    {
+        int n = Mathf.Max(1, SitPoseCount);
+        int current = Mathf.Clamp(Mathf.RoundToInt(animator.GetFloat(windowSitIndexParam)), 0, n - 1);
+        // (only the poses that are on for this model)
+        var on = AnimationPrefs.OnIndices(AnimationPrefs.Animations.sitPoses, n);
+        int next;
+        if (_poseSwitch.Random)
+        {
+            var others = on.FindAll(i => i != current);
+            next = others.Count > 0 ? others[UnityEngine.Random.Range(0, others.Count)] : current;
+        }
+        else
+        {
+            next = on.Find(i => i > current);
+            if (next <= current) next = on[0];
+        }
+        animator.SetFloat(windowSitIndexParam, next);
+        _poseSwitch.Steps++;
+        _poseSwitch.StepFrame = Time.frameCount;
+    }
+
+    /// <summary>Once the animator has played the last step: another step, or the new pose.</summary>
+    void UpdatePoseSwitch()
+    {
+        if (_poseSwitch == null) return;
+        if (!IsSitting)
+        {
+            _poseSwitch = null;
+            _poseBlendStart = -1f;
+            return;
+        }
+        // (the step isn't played yet: e.g. the radial menu's click came before this Update in the same frame)
+        if (Time.frameCount <= _poseSwitch.StepFrame) return;
+        int n = Mathf.Max(1, SitPoseCount);
+        string clip = CurrentSitClip();
+        bool other = clip != null && clip != _poseSwitch.From;
+        if (!_poseSwitch.Random && other && _posesShown.Contains(clip))
+        {
+            // all of them shown (a whole round without a new one): start the cycle again
+            if (_poseSwitch.Steps >= n)
+            {
+                _posesShown.Clear();
+                _posesShown.Add(_poseSwitch.From);
+            }
+            else other = false;
+        }
+        if (!other && _poseSwitch.Steps < 3 * n)
+        {
+            StepSitPose();
+            return;
+        }
+        if (clip != null) _posesShown.Add(clip);
+        SitDebug($"pose switched: {_poseSwitch.From} -> {clip} (index {animator.GetFloat(windowSitIndexParam):F0})", false);
+        _poseSwitch = null;
+        // blend to it, then put what it rests on on the edge
+        if (!float.IsInfinity(_poseBlendStart)) _poseBlendStart = -1f;
+        else _poseBlendStart = Time.unscaledTime;
+        _seatSettleAt = Time.unscaledTime + Mathf.Max(seatSettleSeconds, PoseBlendSeconds + 0.2f);
+    }
+
+    void BeginPoseBlend()
+    {
+        if (!animator.isHuman || animator.avatar == null) return;
+        if (_poseHandler == null || _poseHandlerAvatar != animator.avatar)
+        {
+            _poseHandler?.Dispose();
+            _poseHandler = new HumanPoseHandler(animator.avatar, animator.transform);
+            _poseHandlerAvatar = animator.avatar;
+        }
+        _poseHandler.GetHumanPose(ref _poseFrom);
+        _poseBlendStart = float.PositiveInfinity;
+    }
+
+    /// <summary>After the animator: her pose between the old pose and the animator's (a crossfade the blend tree can't do).</summary>
+    void ApplyPoseBlend()
+    {
+        if (_poseBlendStart < 0f || _poseHandler == null || _poseHandlerAvatar != animator.avatar) { _poseBlendStart = -1f; return; }
+        float t = float.IsInfinity(_poseBlendStart) ? 0f : (Time.unscaledTime - _poseBlendStart) / PoseBlendSeconds;
+        if (t >= 1f) { _poseBlendStart = -1f; return; }
+        t = t * t * (3f - 2f * t);
+        _poseHandler.GetHumanPose(ref _poseNow);
+        _poseNow.bodyPosition = Vector3.Lerp(_poseFrom.bodyPosition, _poseNow.bodyPosition, t);
+        _poseNow.bodyRotation = Quaternion.Slerp(_poseFrom.bodyRotation, _poseNow.bodyRotation, t);
+        int muscles = Mathf.Min(_poseNow.muscles.Length, _poseFrom.muscles.Length);
+        for (int i = 0; i < muscles; i++) _poseNow.muscles[i] = Mathf.Lerp(_poseFrom.muscles[i], _poseNow.muscles[i], t);
+        _poseHandler.SetHumanPose(ref _poseNow);
+    }
 
     bool DraggedPastSnapThreshold()
     {
@@ -434,13 +589,17 @@ public class AvatarWindowHandler : MonoBehaviour
 
     void UpdateCachedWindows()
     {
-        cachedWindows.Clear();
         // Get Z-ordered list (bottom to top usually in X11 stacking lists)
         _currentStackingList = WindowManager.Instance.GetClientStackingList(); 
-        
-        // Reverse iterate so we process top-most windows first (if needed) or just populate list
+        FillWindows(cachedWindows, _currentStackingList);
+    }
+
+    /// <summary>The windows of <paramref name="stacking"/> one can sit on, and the bars, in that order.</summary>
+    void FillWindows(List<WindowEntry> into, List<IntPtr> stacking)
+    {
+        into.Clear();
         // We will store them in order so we can check occlusion later
-        foreach(var hWnd in _currentStackingList)
+        foreach(var hWnd in stacking)
         {
             if (hWnd == unityHWND) continue;
             if (!WindowManager.Instance.GetWindowRect(hWnd, out RectInt r)) continue;
@@ -452,13 +611,13 @@ public class AvatarWindowHandler : MonoBehaviour
             // On Linux "Taskbar" is usually a Dock type window
             if (isDock) 
             { 
-                cachedWindows.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = true }); 
+                into.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = true }); 
                 continue; 
             }
 
             if (!IsSitEligibleWindow(hWnd, r)) continue;
             
-            cachedWindows.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = false });
+            into.Add(new WindowEntry { hwnd = hWnd, rect = RECT.FromRect(r), isTaskbar = false });
         }
     }
 
@@ -563,49 +722,59 @@ public class AvatarWindowHandler : MonoBehaviour
             // Occlusion Check on cursor point
             if (IsOccludedByHigherWindowsAtPoint(win.hwnd, Mathf.RoundToInt(px), Mathf.RoundToInt(py))) continue;
 
-            SitDebug($"sits on {WindowManager.Instance.GetClassName(win.hwnd)} (top {top})", false);
-            lastDesktopPosition = WindowManager.Instance.GetWindowPosition();
-            snappedHWND = win.hwnd;
-            _guardZoneActive = false;
-
-            animator.SetBool("isWindowSit", true);
-            // "taskbar sit" leaves only "jump off" in the radial menu (Windows' taskbar). Here docks are bars and the
-            // screen's bottom edge, where the avatar is used like on a window: keep the whole menu
-            animator.SetBool("isTaskbarSit", false);
-            animator.Update(0f);
-            CalibrateSeatAnchorToDesktopY(top + seatOffsetPx);
-
-            _postSettleFrames = 1; _postSettleRecalib = true;
-            _seatSettleAt = Time.unscaledTime + seatSettleSeconds;
-            _occluderDepthFromHips = 0f;
-
-            if (ComputeSeatDesktop(out float px2, out _))
-            {
-                float w = Mathf.Max(1, right - left);
-                snapFraction = Mathf.Clamp01((px2 - left) / w);
-            }
-
-            _lastSnapTopY = top;
-            _recentUnsnap = false;
-            SetStuckAboveSnapped(true);
-
-            var cp = WindowManager.Instance.GetMousePosition();
-            _snapCursorY = (int)cp.y;
-            
-            _guard = Mathf.Max(1, snapGuardFrames);
-            _latch = Mathf.Max(1, snapLatchFrames);
-
-            _snapSmoothingActive = enableSnapSmoothing;
-            _snapVelX = _snapVelY = 0f;
-            _havePrevSnapRect = false;
-
-            RebuildActiveOccluders(); 
-            UpdateOccluderQuadsFrameSync();
-            
-            if (WindowManager.Instance.GetWindowRect(win.hwnd, out RectInt tr)) PinToTarget(RECT.FromRect(tr)); 
-            else PinToTarget(win.rect);
+            SnapTo(win);
             return;
         }
+    }
+
+    /// <summary>
+    /// Sits down on <paramref name="win"/>: the body point at its top edge now (the probe, near the edge) becomes the
+    /// seat, and the sit animation starts; once it has settled, the pose's contact is put on the edge.
+    /// </summary>
+    void SnapTo(WindowEntry win)
+    {
+        int left = win.rect.Left, right = win.rect.Right, top = win.rect.Top;
+        SitDebug($"sits on {WindowManager.Instance.GetClassName(win.hwnd)} (top {top})", false);
+        lastDesktopPosition = WindowManager.Instance.GetWindowPosition();
+        snappedHWND = win.hwnd;
+        _guardZoneActive = false;
+
+        animator.SetBool("isWindowSit", true);
+        // "taskbar sit" leaves only "jump off" in the radial menu (Windows' taskbar). Here docks are bars and the
+        // screen's bottom edge, where the avatar is used like on a window: keep the whole menu
+        animator.SetBool("isTaskbarSit", false);
+        animator.Update(0f);
+        CalibrateSeatAnchorToDesktopY(top + seatOffsetPx);
+
+        _postSettleFrames = 1; _postSettleRecalib = true;
+        _seatSettleAt = Time.unscaledTime + seatSettleSeconds;
+        _occluderDepthFromHips = 0f;
+
+        if (ComputeSeatDesktop(out float px2, out _))
+        {
+            float w = Mathf.Max(1, right - left);
+            snapFraction = Mathf.Clamp01((px2 - left) / w);
+        }
+
+        _lastSnapTopY = top;
+        _recentUnsnap = false;
+        SetStuckAboveSnapped(true);
+
+        var cp = WindowManager.Instance.GetMousePosition();
+        _snapCursorY = (int)cp.y;
+        
+        _guard = Mathf.Max(1, snapGuardFrames);
+        _latch = Mathf.Max(1, snapLatchFrames);
+
+        _snapSmoothingActive = enableSnapSmoothing;
+        _snapVelX = _snapVelY = 0f;
+        _havePrevSnapRect = false;
+
+        RebuildActiveOccluders(); 
+        UpdateOccluderQuadsFrameSync();
+        
+        if (WindowManager.Instance.GetWindowRect(win.hwnd, out RectInt tr)) PinToTarget(RECT.FromRect(tr)); 
+        else PinToTarget(win.rect);
     }
 
     void CancelSnapSmoothingIfTargetMoved(RECT tr)
@@ -720,6 +889,10 @@ public class AvatarWindowHandler : MonoBehaviour
     // per clip of the WindowSit blend tree; other clips (e.g. from mods) keep the seat taken at the snap
     static readonly Dictionary<string, SeatRule> _seatRuleByClip = BuildSeatRules();
 
+    /// <summary>A clip of the WindowSit blend tree (the catalog's; by its name for others, e.g. from mods).</summary>
+    static bool IsSitClip(string name) =>
+        name.Contains("SIT") || name.Contains("LAY") || AnimationPrefs.Animations.sitPoses.Exists(e => e.clip == name);
+
     static Dictionary<string, SeatRule> BuildSeatRules()
     {
         // sitting with the legs hanging down (or crossed, or raised to the side): on the seat; the edge is under the
@@ -731,6 +904,10 @@ public class AvatarWindowHandler : MonoBehaviour
         var crossLegged = new[] { SeatContact.Pelvis, SeatContact.Thighs, SeatContact.Shins, SeatContact.Feet };
         // lying on the belly, legs up: on the thighs and the forearms
         var belly = new[] { SeatContact.Thighs, SeatContact.Arms };
+        // stretched out flat (on the side, or reclined with the legs along the edge): on whatever is lowest
+        var flat = new[] { SeatContact.Torso, SeatContact.Thighs, SeatContact.Shins, SeatContact.Feet, SeatContact.Arms };
+        // reclined, legs stretched along the edge (the feet may hang over): on the seat and the legs
+        var legsAlong = new[] { SeatContact.Pelvis, SeatContact.Thighs, SeatContact.Shins };
         return new Dictionary<string, SeatRule>
         {
             { "PET_SIT_01", sitting },
@@ -740,6 +917,17 @@ public class AvatarWindowHandler : MonoBehaviour
             { "PET_SIT_06", new SeatRule { Contact = side, Face = side } },
             { "PET_SIT_07", new SeatRule { Contact = crossLegged, Face = crossLegged } },
             { "BETA_PET_WINDOW_LAY", new SeatRule { Contact = belly, Face = belly } },
+            // the upstream poses AddMoveStates adds
+            { "PET_SIT_04", sitting },
+            { "PET_SIT_SMOOTHIE_01", sitting },
+            { "WINDOW_LAY_10", sitting },
+            { "WINDOW_LAY_9", new SeatRule { Contact = legsAlong, Face = legsAlong } },
+            { "BETA_PET_WINDOW_LAY_2", new SeatRule { Contact = flat, Face = flat } },
+            { "BETA_PET_WINDOW_LAY_3", new SeatRule { Contact = crossLegged, Face = crossLegged } },
+            { "BETA_PET_WINDOW_LAY_4", new SeatRule { Contact = crossLegged, Face = crossLegged } },
+            { "suwari1", sitting },
+            { "suwari3", new SeatRule { Contact = flat, Face = flat } },
+            { "WINDOW_LAY_8", new SeatRule { Contact = flat, Face = flat } },
         };
     }
 
@@ -747,7 +935,13 @@ public class AvatarWindowHandler : MonoBehaviour
     static readonly int _sitPoseOverride =
         int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_SIT_POSE"), out var pose) ? pose : -1;
 
-    float PickSitPose() => _sitPoseOverride >= 0 ? _sitPoseOverride : UnityEngine.Random.Range(0, totalWindowSitAnimations);
+    float PickSitPose()
+    {
+        if (_sitPoseOverride >= 0) return _sitPoseOverride;
+        // one of the poses that are on for this model (Settings > Animations)
+        var on = AnimationPrefs.OnIndices(AnimationPrefs.Animations.sitPoses, SitPoseCount);
+        return on[UnityEngine.Random.Range(0, on.Count)];
+    }
 
     /// <summary>The window the avatar sits on (zero when it doesn't).</summary>
     public IntPtr SnappedWindow => snappedHWND;
@@ -767,7 +961,7 @@ public class AvatarWindowHandler : MonoBehaviour
             {
                 if (info.clip == null) continue;
                 string name = info.clip.name;
-                if (!name.Contains("SIT") && !name.Contains("LAY")) continue;
+                if (!IsSitClip(name)) continue;
                 float weight = info.weight * layerWeight;
                 if (weight > bestWeight) { bestWeight = weight; best = name; }
             }
@@ -984,17 +1178,17 @@ public class AvatarWindowHandler : MonoBehaviour
     }
     
     // Check if 'hwnd' is occluded by any window that is HIGHER in the z-order
-    bool IsOccludedByHigherWindowsAtPoint(IntPtr hwnd, int x, int y)
+    bool IsOccludedByHigherWindowsAtPoint(IntPtr hwnd, int x, int y, List<IntPtr> stacking = null)
     {
-        // _currentStackingList is Bottom -> Top.
-        // Find index of 'hwnd'
-        int myIndex = _currentStackingList.IndexOf(hwnd);
+        // the stacking list is Bottom -> Top.
+        stacking ??= _currentStackingList;
+        int myIndex = stacking.IndexOf(hwnd);
         if (myIndex == -1) return false; // Should not happen if it's visible
         
         // Iterate windows ABOVE 'hwnd'
-        for (int i = myIndex + 1; i < _currentStackingList.Count; i++)
+        for (int i = myIndex + 1; i < stacking.Count; i++)
         {
-            IntPtr h = _currentStackingList[i];
+            IntPtr h = stacking[i];
             if (h == unityHWND || IsSameProcessWindow(h)) continue;
             
             if (!WindowManager.Instance.GetWindowRect(h, out RectInt r)) continue;
@@ -1086,6 +1280,7 @@ public class AvatarWindowHandler : MonoBehaviour
 
     void UpdateOccluderQuadsFrameSync()
     {
+        if (UpdateBarOccluder()) return;
         if (_occluderSharedMat == null || targetCamera == null || snappedHWND == IntPtr.Zero) { SetTargetQuadActive(false); SetOtherQuadsActive(0); return; }
         if (!_haveUnityCli && !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt uRect)) { SetTargetQuadActive(false); SetOtherQuadsActive(0); return; }
         if (!_haveUnityCli) _lastUnityCli = RECT.FromRect(WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r) ? r : new RectInt());

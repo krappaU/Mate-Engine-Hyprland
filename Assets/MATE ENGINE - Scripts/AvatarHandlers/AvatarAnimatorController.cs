@@ -184,8 +184,10 @@ public class AvatarAnimatorController : MonoBehaviour
         if (idleTimer > IDLE_SWITCH_TIME)
         {
             idleTimer = 0f;
-            int next = (idleState + 1) % totalIdleAnimations;
-            if (next == 0) animator.SetFloat(idleIndexParam, 0);
+            // (the next idle that is on for this model: Settings > Animations)
+            int next = AnimationPrefs.NextIdle(idleState, AnimationPrefs.Count(AnimationPrefs.Idles(enableHusbandoMode), totalIdleAnimations), enableHusbandoMode);
+            // (back to the start: straight there, not through all the others)
+            if (next <= idleState) animator.SetFloat(idleIndexParam, next);
             else
             {
                 if (idleTransitionCoroutine != null) StopCoroutine(idleTransitionCoroutine);
@@ -252,6 +254,22 @@ public class AvatarAnimatorController : MonoBehaviour
     private float borderHideCounter;
 
     private bool borderHidden;
+
+    /// <summary>
+    /// Plays idle <paramref name="index"/> now (Settings > Animations' preview); the cycle goes on from it. False when
+    /// she isn't standing idle (sitting, held, dancing, walking).
+    /// </summary>
+    public bool PreviewIdle(int index)
+    {
+        if (animator == null || isDragging || isDancing || animator.IsInTransition(0) ||
+            !animator.GetCurrentAnimatorStateInfo(0).IsName("Idle")) return false;
+        if (idleTransitionCoroutine != null) StopCoroutine(idleTransitionCoroutine);
+        idleTransitionCoroutine = null;
+        idleState = index;
+        idleTimer = 0f;
+        animator.SetFloat(idleIndexParam, index);
+        return true;
+    }
 
     void UpdateIdleStatus()
     {

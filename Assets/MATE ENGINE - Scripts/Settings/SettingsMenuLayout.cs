@@ -54,7 +54,10 @@ public static class SettingsMenuLayout
                 foreach (Transform child in backgrounds)
                     if (child != own && child is RectTransform rt && Top(rt) < ownTop)
                         rt.localPosition -= new Vector3(0f, d, 0f);
-                // keep its top where it is
+                // keep its top where it is (most backgrounds' centre is held at their header by a PositionConstraint: it
+                // would pull the grown background back up by half; the backgrounds below move with their headers)
+                var constraint = own.GetComponent<UnityEngine.Animations.PositionConstraint>();
+                if (constraint != null) constraint.translationAxis &= ~UnityEngine.Animations.Axis.Y;
                 float s = own.localScale.y != 0f ? own.localScale.y : 1f;
                 own.sizeDelta += new Vector2(0f, d / s);
                 own.localPosition -= new Vector3(0f, d * (1f - own.pivot.y), 0f);

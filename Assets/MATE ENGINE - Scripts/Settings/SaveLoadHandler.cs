@@ -113,6 +113,22 @@ public class SaveLoadHandler : MonoBehaviour
     }
 
 
+    /// <summary>The animations one model doesn't use: its path (selectedModelPath, "default" for none) and the clips.</summary>
+    [Serializable]
+    public class ModelAnimations
+    {
+        public string model;
+        public List<string> off = new List<string>();
+    }
+
+    /// <summary>One model's AI system prompt: its path (selectedModelPath, "default" for none) and the prompt.</summary>
+    [Serializable]
+    public class ModelPrompt
+    {
+        public string model;
+        public string prompt;
+    }
+
     [Serializable]
     public class SettingsData
     {
@@ -218,12 +234,27 @@ public class SaveLoadHandler : MonoBehaviour
         // her last lines sent with each request (so she doesn't repeat herself); also how many lines the time is left
         // out of the prompt after she mentioned it
         public int reactionRecentLines = 6;
+        // tell Ollama the app and title of the window the user works in (the focused one)
+        public bool reactionFocusedWindow = true;
         public bool useKWinApi = false;
         public bool allowHyprlandMonitorSitting = false;
         // native Wayland on Hyprland: show the avatar on every workspace instead of the one it was dropped on
         public bool hyprlandShowOnAllWorkspaces = false;
         // Hyprland: windows tagged "nobar" have no hyprbars title bar (for sitting on them)
         public bool hyprlandNoBarTag = false;
+        // "Move on her own": now and then she changes pose, or floats to another seat or a monitor's bottom (AvatarAutoMove)
+        public bool enableAutoMove = false;
+        // ... also to what other monitors show (their workspaces); otherwise only on her monitor
+        public bool autoMoveOtherMonitors = false;
+        // moving on her own she may also go to hide at a screen's side edge, peeking out
+        public bool autoMovePeek = true;
+        // ... about every this many minutes (each time somewhat more or less): while she sits, and while she stands
+        public float autoMoveSittingMinutes = 3.5f;
+        public float autoMoveStandingMinutes = 2f;
+        // animations turned off, per model (Settings > Window Feature > Animations; AnimationPrefs)
+        public List<ModelAnimations> animationsOff = new List<ModelAnimations>();
+        // the AI's system prompt, per model (AIPrompt; models without one use ZomeAI_prompt.txt)
+        public List<ModelPrompt> modelPrompts = new List<ModelPrompt>();
         public bool overrideRedirect = false;
 
         //ALARM

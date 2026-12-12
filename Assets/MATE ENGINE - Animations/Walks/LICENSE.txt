@@ -1,0 +1,9 @@
+The Walk_*.anim clips in this folder are adapted from the Bandai-Namco-Research-Motiondataset-1
+by Bandai Namco Research Inc., https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset
+
+License: Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0),
+https://creativecommons.org/licenses/by-nc/4.0/ (full text: Third Party Licenses/Bandai Namco Research Motion
+Dataset/LICENSE.txt at the root of the repository). They may not be used for commercial purposes.
+
+Changes: the BVH motion capture was retargeted to Unity humanoid clips, trimmed to two-step loops, and given the
+finger pose of an idle clip, by Assets/Editor/BvhWalks.cs. The clips carry no warranty.

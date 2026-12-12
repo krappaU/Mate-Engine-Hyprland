@@ -314,6 +314,8 @@ namespace LLMUnitySamples
                 streamAudioSource.Play();
             if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, true);
 
+            // (the current model's prompt: another model may have been loaded since)
+            AIPrompt.ApplyTo(llmCharacter);
             chatTask = llmCharacter.Chat(
                 message,
                 (partial) => { if (aiBubble.bubbleObject != null) aiBubble.SetText(partial); layoutDirty = true; },

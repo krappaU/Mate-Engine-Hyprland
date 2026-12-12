@@ -2,7 +2,8 @@
 Name=Mate Engine (Hyprland)
 Comment=Desktop pet with custom VRM support, native Wayland on Hyprland
 Exec=mate-engine-hyprland
-Icon=mate-engine-hyprland
+Icon=mateengine-hyprland
+StartupWMClass=MateEngineX.x86_64
 Terminal=false
 Type=Application
 Categories=Game;

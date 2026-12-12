@@ -26,14 +26,22 @@ if [[ "$backend" == wayland ]]; then
   export GDK_BACKEND=wayland
   # only matters with -force-glcore: SDL otherwise picks an EGL config without alpha
   export SDL_VIDEO_EGL_ALLOW_TRANSPARENCY=1
+  # Unity's Wayland backend crashes when a monitor comes back after being unplugged (or dropping off in deep
+  # sleep). This library hides monitor removals from it; see Plugins/WaylandLayer/mepreload.c.
+  preload="$dir/MateEngineX_Data/Plugins/libMEPreload.so"
+  [[ -f "$preload" ]] && export LD_PRELOAD="$preload${LD_PRELOAD:+:$LD_PRELOAD}"
 
   # Let Unity's window open directly in the hidden workspace, unfocused, so it never flashes on screen.
   # (The app moves it there by itself too; this only avoids the first frame on the current workspace.)
+  # The avatar's layer surfaces get no open/close animation: she appears and disappears with her workspace at once,
+  # and the part on another monitor doesn't fade in while she is dragged across.
   if command -v hyprctl >/dev/null 2>&1; then
     if hyprctl systeminfo 2>/dev/null | grep -q "configProvider: lua"; then
       hyprctl eval 'hl.window_rule({ name = "mateengine-native", match = { title = "^(MateEngineX)$", xwayland = false }, float = true, workspace = "special:mateengine silent", no_initial_focus = true, no_focus = true, no_anim = true })' >/dev/null
+      hyprctl eval 'hl.layer_rule({ name = "mateengine-layer", match = { namespace = "^(mateengine)$" }, no_anim = true })' >/dev/null
     else
       hyprctl keyword windowrule "float, workspace special:mateengine silent, noinitialfocus, nofocus, noanim, title:^(MateEngineX)\$, xwayland:0" >/dev/null
+      hyprctl keyword layerrule "noanim, ^(mateengine)\$" >/dev/null
     fi
   fi
 

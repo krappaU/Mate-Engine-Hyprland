@@ -1,0 +1,91 @@
+# Local development package. Build from the repository with:
+#   makepkg -fsi -p PKGBUILD.local
+pkgname=mate-engine-hyprland-bin
+pkgver=3.2.0_6.hyprland3
+pkgrel=1
+pkgdesc="MateEngine desktop pet with custom VRM support, built from the local checkout"
+arch=('x86_64')
+url="https://github.com/krappaU/Mate-Engine-Hyprland"
+license=('LicenseRef-MateEngine-Pro-License')
+depends=(
+    'bash'
+    'dbus'
+    'glib2'
+    'gtk3'
+    'libayatana-appindicator'
+    'libpulse'
+    'libx11'
+    'libxcomposite'
+    'libxcursor'
+    'libxdamage'
+    'libxext'
+    'libxi'
+    'libxinerama'
+    'libxkbcommon'
+    'libxrandr'
+    'libxrender'
+    'libxss'
+    'libxxf86vm'
+    'vulkan-icd-loader'
+    'wayland'
+)
+optdepends=(
+    'hyprland: native Wayland mode (layer-shell avatar, no window rules needed)'
+    'pipewire-pulse: dancing to audio with PipeWire'
+    'xdg-desktop-portal: desktop ambient light where wlr-screencopy is not available'
+    'mesa-utils: transparent background in X11 mode (glxinfo)'
+    'xorg-xdpyinfo: transparent background in X11 mode if glxinfo fails'
+)
+options=('!strip' '!debug')
+source=()
+sha256sums=()
+
+_project_root() {
+    git -C "$startdir" rev-parse --show-toplevel
+}
+
+build() {
+    local project_root unity output_dir
+    project_root="$(_project_root)" || error "Run makepkg inside the project checkout."
+    unity="${UNITY_EDITOR:-$HOME/Unity/Hub/Editor/6000.2.6f2/Editor/Unity}"
+    [[ -x "$unity" ]] || error "Unity Editor not found at '$unity'; set UNITY_EDITOR to its executable path."
+
+    output_dir="$srcdir/MateEngineX/Payload"
+    mkdir -p "$output_dir"
+    (
+        cd "$project_root"
+        "$unity" -batchmode -quit -nographics \
+            -projectPath "$project_root" \
+            -executeMethod CliBuilder.Build \
+            --output "$output_dir/MateEngineX.x86_64"
+    )
+    install -Dm755 "$project_root/launch.sh" "$output_dir/launch.sh"
+}
+
+package() {
+    local project_root payload
+    project_root="$(_project_root)" || error "Run makepkg inside the project checkout."
+    payload="$srcdir/MateEngineX/Payload"
+    [[ -x "$payload/MateEngineX.x86_64" ]] || error "Unity build did not produce the Linux player."
+    [[ -f "$payload/launch.sh" ]] || error "Unity post-build step did not copy launch.sh."
+
+    install -dm755 "$pkgdir/opt/mate-engine-hyprland"
+    cp -a "$payload/." "$pkgdir/opt/mate-engine-hyprland/"
+    chmod 755 "$pkgdir/opt/mate-engine-hyprland/launch.sh" \
+        "$pkgdir/opt/mate-engine-hyprland/MateEngineX.x86_64"
+
+    install -dm755 "$pkgdir/usr/bin"
+    ln -s "/opt/mate-engine-hyprland/launch.sh" "$pkgdir/usr/bin/mate-engine-hyprland"
+
+    install -Dm644 "$startdir/mate-engine-hyprland.desktop" \
+        "$pkgdir/usr/share/applications/mate-engine-hyprland.desktop"
+    # hicolor, as "mateengine-hyprland": icon themes have a "mate" icon, which "mate-engine-hyprland" fell back to
+    install -Dm644 "$pkgdir/opt/mate-engine-hyprland/MateEngineX_Data/Resources/UnityPlayer.png" \
+        "$pkgdir/usr/share/icons/hicolor/128x128/apps/mateengine-hyprland.png"
+
+    install -Dm644 "$project_root/LICENSE" \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 "$project_root/NOTICE.txt" \
+        "$pkgdir/usr/share/licenses/$pkgname/NOTICE.txt"
+    cp -r "$project_root/Third Party Licenses" "$pkgdir/usr/share/licenses/$pkgname/"
+}

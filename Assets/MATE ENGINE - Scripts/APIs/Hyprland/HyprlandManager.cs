@@ -252,6 +252,8 @@ namespace APIs.Hyprland
                     case HyprlandEventNames.LayerAdded:
                     case HyprlandEventNames.LayerRemoved:
                         {
+                            // (a bar coming or going changes the monitors' reserved space: where the top bars end)
+                            _Monitors = await _HyprlandDispatcher.GetMonitorsAsync();
                             await UpdateLayersAsync();
                             // ShowError(hyprlandEventArgs.EventName);
                             break;
@@ -570,9 +572,11 @@ namespace APIs.Hyprland
         {
             // sync layers 
             var layersPerMonitor = await _HyprlandDispatcher.GetLayersAsync();
+            var topBars = new List<RectInt>();
             foreach (var monitorName in layersPerMonitor.Keys)
             {
                 var levels = layersPerMonitor[monitorName];
+                var onMonitor = _Monitors?.FirstOrDefault(a => a.name == monitorName);
                 foreach (var levelKey in levels.levels.Keys)
                 {
                     var level = int.Parse(levelKey);
@@ -581,6 +585,17 @@ namespace APIs.Hyprland
                         var layers = levels.levels[levelKey];
                         foreach (var layer in layers)
                         {
+                            // a bar along the top of the monitor: to hang from (not in the window list)
+                            if (onMonitor != null && layer.pid != _OwnPid &&
+                                WindowManager.IsTopBar(new RectInt(layer.posVector, layer.sizeVector), new RectInt(onMonitor.position, onMonitor.size)))
+                            {
+                                // a layer taller than the space it reserves is see-through below it (a margin, a
+                                // shadow, room for popups): the bar ends where its space does
+                                var bar = new RectInt(layer.posVector, layer.sizeVector);
+                                int reservedTop = onMonitor.reserved is { Length: >= 2 } reserved ? reserved[1] : 0;
+                                if (reservedTop > 0 && reservedTop < bar.height) bar.height = reservedTop;
+                                topBars.Add(bar);
+                            }
                             if(layer.posVector.y == 0)
                                 continue;
                             // the avatar's own layer surface
@@ -601,6 +616,8 @@ namespace APIs.Hyprland
                     }
                 }
             }
+
+            _TopBars = topBars.ToArray();
 
             foreach (var address in _Layers.Keys)
             {
@@ -654,6 +671,10 @@ namespace APIs.Hyprland
         }
 
         ConcurrentDictionary<IntPtr, HyprlandClient> _Layers;
+        volatile RectInt[] _TopBars = Array.Empty<RectInt>();
+
+        /// <summary>The layers along the top of a monitor (bars), as last seen.</summary>
+        public RectInt[] GetTopBars() => _TopBars;
 
         int _LastHashCode = 0;
 
@@ -1145,6 +1166,26 @@ namespace APIs.Hyprland
             return stacking;
         }
 
+        /// <summary>
+        /// Like GetClientStackingList, over every monitor: the windows of the workspaces shown (an open special
+        /// workspace covering its monitor's), and the layers of all monitors. Hidden workspaces are left out.
+        /// </summary>
+        public List<IntPtr> GetVisibleStackingList()
+        {
+            var stacking = new List<IntPtr>();
+            if (_Window == null || _Monitors == null)
+                return stacking;
+            var monitors = _Monitors.ToList();
+            bool Shown(HyprlandWorkspace ws) => monitors.Any(m =>
+                HasSpecialOpen(m) ? SameWorkspace(ws, m.specialWorkspace) : SameWorkspace(ws, m.activeWorkspace));
+            var windows = _Clients.ToList().Where(a => a.Key != _Window.addressIntPtr && !a.Value.hidden &&
+                                                       (a.Value.pinned || Shown(a.Value.workspace))).ToList();
+            stacking.AddRange(_Layers.Select(a => a.Key));
+            stacking.AddRange(windows.Where(a => !a.Value.floating).Select(a => a.Key));
+            stacking.AddRange(windows.Where(a => a.Value.floating).OrderBy(a => a.Value.focusHistoryID).Select(a => a.Key));
+            return stacking;
+        }
+
         public List<(IntPtr Id, RectInt Rect)> GetAllMonitors()
         {
             if (_Monitors == null)
@@ -1168,6 +1209,14 @@ namespace APIs.Hyprland
         }
 
         public string GetWindowTitle(IntPtr window) => FindClientByWindowId(window)?.title ?? string.Empty;
+
+        /// <summary>The window with the keyboard focus, as of the last client list (zero: none).</summary>
+        public IntPtr GetActiveWindow()
+        {
+            foreach (var client in _Clients)
+                if (client.Value.focusHistoryID == 0) return client.Key;
+            return IntPtr.Zero;
+        }
 
         public string GetClassName(IntPtr window)
         {

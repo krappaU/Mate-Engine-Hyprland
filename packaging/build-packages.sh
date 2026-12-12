@@ -57,7 +57,9 @@ chmod -R u+rwX,go+rX,go-w "$root/opt/$name"
 chmod 755 "$root/opt/$name/launch.sh" "$root/opt/$name/MateEngineX.x86_64"
 ln -s "/opt/$name/launch.sh" "$root/usr/bin/$name"
 install -Dm644 "$here/aur/$name.desktop" "$root/usr/share/applications/$name.desktop"
-install -Dm644 "$root/opt/$name/MateEngineX_Data/Resources/UnityPlayer.png" "$root/usr/share/pixmaps/$name.png"
+# hicolor, as "mateengine-hyprland": icon themes have a "mate" icon, which "mate-engine-hyprland" fell back to
+install -Dm644 "$root/opt/$name/MateEngineX_Data/Resources/UnityPlayer.png" \
+    "$root/usr/share/icons/hicolor/128x128/apps/mateengine-hyprland.png"
 
 install_licenses() {  # <dir>
     install -Dm644 "$src/LICENSE" "$1/LICENSE"

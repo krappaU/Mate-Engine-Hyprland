@@ -1,0 +1,376 @@
+using System;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+/// <summary>
+/// Adds the states "Move on her own" uses to the avatars' animator controller (the one the scene's VRM loader uses).
+/// Walking and jumping move the window (AvatarWindowHandler.Moves.cs), not the avatar.
+/// - Walk: in-place walk cycles, entered from Idle while "isWalking" is on, left for Idle when it goes off or for Drag
+///   when she is grabbed. It plays the clips in "Assets/MATE ENGINE - Animations/Walks" (made by BvhWalks: walks, runs,
+///   steps to the side, walking backwards), one per value of "WalkIndex", in the order of their names.
+/// - Gesture: one gesture of "Animations/Gestures" (BvhWalks: bowing, waving, guiding...) per "GestureIndex", mirrored
+///   with "GestureMirror"; started by AvatarWindowHandler.PlayGesture (CrossFade), back to Idle when it is done.
+/// - The "Gesture Layer" (weight 0 but while it plays, masked to the right arm and hand by RightArmMask.mask): the same
+///   gestures over any pose, for waving while she sits (AvatarWindowHandler.Gestures.cs).
+/// - JumpStart -> JumpAir and JumpLand -> Idle, and the same for JumpShort and JumpLong: the jumps (KayKitJumps). The
+///   trip code starts &lt;name&gt;Start and &lt;name&gt;Land itself (CrossFade); the rest follows by exit time. Grabbed in a
+///   jump: Drag.
+/// - Hang: hanging by the hands under a bar, one clip of "Animations/Hang" (GlbClips) per "HangIndex"; the code starts
+///   it and leaves it (CrossFade). Grabbed: Drag.
+/// - Idle -> WindowSit while "isWindowSit" is on: she sits down where she walked or jumped to (WindowSit was only
+///   reached from Drag, when put on a window).
+/// - The upstream sit poses and idles the controller didn't use (SitExtras, IdleExtras) at the end of the WindowSit and
+///   the female idle blend trees.
+/// It also writes Assets/Resources/AnimationCatalog.json, which clip each index of the walk, sit pose and idle blend
+/// trees plays (AnimationPrefs: the settings page that turns animations off, and the code that skips them).
+/// Run from the menu or in batch mode after the clips change: -executeMethod AddMoveStates.Run. Running it again
+/// changes nothing.
+/// </summary>
+public static class AddMoveStates
+{
+    /// <summary>The clips a blend tree plays, by their (whole number) threshold.</summary>
+    static System.Collections.Generic.List<AnimationPrefs.Entry> Entries(BlendTree tree) => tree == null
+        ? new System.Collections.Generic.List<AnimationPrefs.Entry>()
+        : tree.children.Where(c => c.motion is AnimationClip)
+            .Select(c => new AnimationPrefs.Entry { index = Mathf.RoundToInt(c.threshold), clip = c.motion.name }).ToList();
+
+    static void WriteCatalog(AnimationClip[] walks, AnimatorState idle, AnimatorState windowSit,
+        System.Collections.Generic.List<AnimationPrefs.JumpEntry> jumps, System.Collections.Generic.List<AnimationPrefs.GestureEntry> gestures,
+        AnimationClip[] hangs)
+    {
+        // the idle tree holds a female and a male tree (husbando mode)
+        var idleTree = idle.motion as BlendTree;
+        BlendTree Sub(string name) => idleTree?.children.Select(c => c.motion).OfType<BlendTree>().FirstOrDefault(t => t.name == name);
+        var catalog = new AnimationPrefs.Catalog
+        {
+            walks = walks.Select(c => c.name).ToList(),
+            sitPoses = Entries(windowSit.motion as BlendTree),
+            idlesFemale = Entries(Sub("Female")),
+            idlesMale = Entries(Sub("Male")),
+            jumps = jumps,
+            gestures = gestures,
+            hangs = hangs.Select(c => c.name).ToList(),
+        };
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(CatalogPath));
+        System.IO.File.WriteAllText(CatalogPath, Newtonsoft.Json.JsonConvert.SerializeObject(catalog, Newtonsoft.Json.Formatting.Indented) + "\n");
+        AssetDatabase.ImportAsset(CatalogPath);
+        Debug.Log($"[AddMoveStates] {CatalogPath}: {catalog.walks.Count} walks, {catalog.sitPoses.Count} sit pose entries, " +
+                  $"{catalog.idlesFemale.Count}+{catalog.idlesMale.Count} idle entries, jumps: {string.Join(", ", jumps.Select(j => j.name))}, {gestures.Count} gestures, {catalog.hangs.Count} hangs");
+    }
+    const string ControllerPath = "Assets/MATE ENGINE - Animations/AvatarAnimatorControllerV2 1.controller";
+    const string WalksDir = "Assets/MATE ENGINE - Animations/Walks";
+    const string JumpsDir = "Assets/MATE ENGINE - Animations/Jumps";
+    const string CatalogPath = "Assets/Resources/AnimationCatalog.json";
+    const string AirSpeedParameter = "JumpAirSpeed";
+    const string GesturesDir = "Assets/MATE ENGINE - Animations/Gestures";
+    const string HangDir = "Assets/MATE ENGINE - Animations/Hang";
+    const string HangIndexParameter = "HangIndex";
+    static readonly string[] LocomotionPrefixes = { "Walk_", "Run_", "StepLeft_", "StepRight_", "Back_" };
+
+    // upstream clips the controller didn't use: more sit and lying poses, more idles (female)
+    static readonly string[] SitExtras =
+    {
+        "PET_SIT_04", "PET_SIT_SMOOTHIE_01", "suwari1", "suwari3", "WINDOW_LAY_8", "WINDOW_LAY_9", "WINDOW_LAY_10",
+        "BETA_PET_WINDOW_LAY_2", "BETA_PET_WINDOW_LAY_3", "BETA_PET_WINDOW_LAY_4",
+    };
+    // upstream sit poses that came out broken on every model: taken out of the tree if an earlier run added them
+    static readonly string[] SitDropped = { "sippose39", "sipposeC06", "BETA_PET_WINDOW_LAY_5", "BETA_PET_WINDOW_LAY_6", "BETA_PET_WINDOW_LAY_7" };
+    static readonly string[] IdleExtras = { "PET_IDLE_16", "PET_IDLE_17", "PET_IDLE_19", "PET_IDLE_20", "PET_IDLE_21", "PET_IDLE_22" };
+
+    static AnimationClip ClipNamed(string name) => AssetDatabase.FindAssets($"{name} t:AnimationClip", new[] { "Assets/MATE ENGINE - Animations" })
+        .Select(g => AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(g))).FirstOrDefault(c => c != null && c.name == name);
+
+    /// <summary>Adds <paramref name="names"/> (the ones not in it yet) at the end of a whole-number blend tree.</summary>
+    static void Append(BlendTree tree, string[] names)
+    {
+        if (tree == null) return;
+        var children = tree.children.ToList();
+        float next = children.Count > 0 ? children.Max(c => c.threshold) + 1f : 0f;
+        foreach (var name in names)
+        {
+            if (children.Any(c => c.motion != null && c.motion.name == name)) continue;
+            var clip = ClipNamed(name);
+            if (clip == null) { Debug.LogWarning($"[AddMoveStates] no clip {name}"); continue; }
+            children.Add(new ChildMotion { motion = clip, threshold = next++, timeScale = 1f });
+        }
+        tree.useAutomaticThresholds = false;
+        tree.children = children.ToArray();
+    }
+
+    /// <summary>Takes <paramref name="names"/> out of a whole-number blend tree; the clips after them move up one index each.</summary>
+    static void Remove(BlendTree tree, string[] names)
+    {
+        if (tree == null) return;
+        var children = tree.children.Where(c => c.motion == null || !names.Contains(c.motion.name)).OrderBy(c => c.threshold).ToArray();
+        if (children.Length == tree.children.Length) return;
+        for (int i = 0; i < children.Length; i++) children[i].threshold = i;
+        tree.useAutomaticThresholds = false;
+        tree.children = children;
+    }
+
+    /// <summary>
+    /// The jumps, if their clips are in JumpsDir: KayKit's jump (its feet leave the ground 0.36 s into Jump_Start; it is
+    /// done landing 0.5 s into Jump_Land), and KayKit's whole jumps cut by KayKitJumps (times from the cuts): the short
+    /// one for short distances, the long one for long ones (px on the screen).
+    /// </summary>
+    static readonly (string name, string label, string start, string air, string land, float takeOff, float landing, float minPx, float maxPx)[] JumpKinds =
+    {
+        ("Jump", "JUMP", "Jump_Start", "Jump_Idle", "Jump_Land", 0.36f, 0.5f, 0f, 0f),
+        ("JumpShort", "SHORT JUMP", "JumpShort_Start", "JumpShort_Air", "JumpShort_Land", 0f, 0f, 0f, 450f),
+        ("JumpLong", "LONG JUMP", "JumpLong_Start", "JumpLong_Air", "JumpLong_Land", 0f, 0f, 600f, 0f),
+    };
+    const string Parameter = "isWalking";
+    const string GestureIndexParameter = "GestureIndex", GestureMirrorParameter = "GestureMirror";
+    const string GestureLayer = "Gesture Layer";
+    const string MaskPath = "Assets/MATE ENGINE - Animations/RightArmMask.mask";
+    const string IndexParameter = "WalkIndex";
+
+    [MenuItem("MateEngine/Add Move States")]
+    public static void Run()
+    {
+        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
+        var clips = AssetDatabase.FindAssets("t:AnimationClip", new[] { WalksDir })
+            .Select(guid => AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(guid)))
+            .Where(c => c != null && LocomotionPrefixes.Any(c.name.StartsWith)).OrderBy(c => c.name, StringComparer.Ordinal).ToArray();
+        if (controller == null || clips.Length == 0)
+        {
+            Debug.LogError($"[AddMoveStates] missing {(controller == null ? ControllerPath : "the Walk_* clips in " + WalksDir)}");
+            return;
+        }
+        if (controller.parameters.All(p => p.name != Parameter))
+            controller.AddParameter(Parameter, AnimatorControllerParameterType.Bool);
+        if (controller.parameters.All(p => p.name != IndexParameter))
+            controller.AddParameter(IndexParameter, AnimatorControllerParameterType.Float);
+
+        var machine = controller.layers[0].stateMachine;
+        AnimatorState Find(string name) => machine.states.Select(s => s.state).FirstOrDefault(s => s.name == name);
+        var idle = Find("Idle");
+        var drag = Find("Drag");
+        var windowSit = Find("WindowSit");
+        if (idle == null || drag == null || windowSit == null)
+        {
+            Debug.LogError("[AddMoveStates] no Idle, Drag or WindowSit state in the base layer");
+            return;
+        }
+        var walk = Find("Walk");
+        if (walk == null)
+        {
+            var idlePos = machine.states.First(s => s.state == idle).position;
+            walk = machine.AddState("Walk", idlePos + new Vector3(0f, 120f, 0f));
+        }
+        // one clip per WalkIndex (AvatarWindowHandler.PickWalk sets whole numbers: never a mix of two)
+        var tree = walk.motion as BlendTree;
+        if (tree == null || AssetDatabase.GetAssetPath(tree) != ControllerPath)
+        {
+            tree = new BlendTree { name = "Walks", hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(tree, controller);
+        }
+        tree.blendType = BlendTreeType.Simple1D;
+        tree.blendParameter = IndexParameter;
+        tree.useAutomaticThresholds = false;
+        tree.children = clips.Select((c, i) => new ChildMotion { motion = c, threshold = i, timeScale = 1f }).ToArray();
+        walk.motion = tree;
+        walk.writeDefaultValues = idle.writeDefaultValues;
+
+        AnimatorStateTransition Transition(AnimatorState from, AnimatorState to, float duration = 0.2f)
+        {
+            var t = from.transitions.FirstOrDefault(x => x.destinationState == to) ?? from.AddTransition(to);
+            t.hasExitTime = false;
+            t.hasFixedDuration = true;
+            t.duration = duration;
+            t.conditions = new AnimatorCondition[0];
+            return t;
+        }
+        Transition(idle, walk).AddCondition(AnimatorConditionMode.If, 0f, Parameter);
+        Transition(walk, idle).AddCondition(AnimatorConditionMode.IfNot, 0f, Parameter);
+        Transition(walk, drag).AddCondition(AnimatorConditionMode.If, 0f, "isDragging");
+        // sitting down where she stands (after a walk along what she sits on): a slower blend, she lowers herself
+        Transition(idle, windowSit, 0.4f).AddCondition(AnimatorConditionMode.If, 0f, "isWindowSit");
+
+        // the jumps: started and landed by the trip code, the air in between by exit time. Each is <name>Start,
+        // <name>Air and <name>Land; KayKit's jump has a looping air (any length), the whole jumps cut by KayKitJumps an
+        // air that plays faster or slower (JumpAirSpeed) to last as long as she is in the air
+        AnimationClip Jump(string name) => AssetDatabase.LoadAssetAtPath<AnimationClip>($"{JumpsDir}/{name}.anim");
+        if (controller.parameters.All(p => p.name != AirSpeedParameter))
+            controller.AddParameter(new AnimatorControllerParameter { name = AirSpeedParameter, type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
+        var jumps = new System.Collections.Generic.List<AnimationPrefs.JumpEntry>();
+        var walkPos = machine.states.First(s => s.state == walk).position;
+        foreach (var kind in JumpKinds)
+        {
+            var startClip = Jump(kind.start);
+            var airClip = Jump(kind.air);
+            var landClip = Jump(kind.land);
+            if (startClip == null || airClip == null || landClip == null) continue;
+            var row = new Vector3(0f, 80f * jumps.Count, 0f);
+            AnimatorState State(string name, Motion motion, Vector3 offset)
+            {
+                var state = Find(name) ?? machine.AddState(name, walkPos + row + offset);
+                state.motion = motion;
+                state.writeDefaultValues = idle.writeDefaultValues;
+                return state;
+            }
+            var start = State(kind.name + "Start", startClip, new Vector3(220f, 0f, 0f));
+            var air = State(kind.name + "Air", airClip, new Vector3(440f, 0f, 0f));
+            var land = State(kind.name + "Land", landClip, new Vector3(660f, 0f, 0f));
+            bool loops = airClip.isLooping;
+            air.speedParameterActive = !loops;
+            air.speedParameter = loops ? "" : AirSpeedParameter;
+            AnimatorStateTransition AtEnd(AnimatorState from, AnimatorState to, float duration)
+            {
+                var t = Transition(from, to, duration);
+                t.hasExitTime = true;
+                t.exitTime = 1f - duration / Mathf.Max(0.01f, ((AnimationClip)from.motion).length);
+                return t;
+            }
+            const float intoAir = 0.08f, outOfLanding = 0.15f;
+            AtEnd(start, air, intoAir);
+            AtEnd(land, idle, outOfLanding);
+            foreach (var state in new[] { start, air, land })
+                Transition(state, drag).AddCondition(AnimatorConditionMode.If, 0f, "isDragging");
+            jumps.Add(new AnimationPrefs.JumpEntry
+            {
+                name = kind.name,
+                label = kind.label,
+                // the window leaves when her feet do: where the start clip was cut (into the air), or KayKit's own time
+                takeOff = kind.takeOff > 0f ? kind.takeOff : startClip.length - intoAir,
+                air = airClip.length,
+                airLoops = loops,
+                landing = kind.landing > 0f ? kind.landing : landClip.length * 0.75f,
+                minPx = kind.minPx,
+                maxPx = kind.maxPx,
+            });
+        }
+        if (jumps.Count == 0) Debug.LogWarning($"[AddMoveStates] no jump clips in {JumpsDir}: no jump states");
+
+        // gestures: started by the code, back to Idle at the end
+        var gestureClips = AssetDatabase.FindAssets("t:AnimationClip", new[] { GesturesDir })
+            .Select(guid => AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(guid)))
+            .Where(c => c != null).OrderBy(c => c.name, StringComparer.Ordinal).ToArray();
+        var gestures = new System.Collections.Generic.List<AnimationPrefs.GestureEntry>();
+        AnimatorState gesture = null;
+        if (gestureClips.Length > 0)
+        {
+            foreach (var (name, type) in new[] { (GestureIndexParameter, AnimatorControllerParameterType.Float), (GestureMirrorParameter, AnimatorControllerParameterType.Bool) })
+                if (controller.parameters.All(p => p.name != name)) controller.AddParameter(name, type);
+            gesture = Find("Gesture") ?? machine.AddState("Gesture", machine.states.First(s => s.state == walk).position + new Vector3(0f, -120f, 0f));
+            var gestureTree = gesture.motion as BlendTree;
+            if (gestureTree == null || AssetDatabase.GetAssetPath(gestureTree) != ControllerPath)
+            {
+                gestureTree = new BlendTree { name = "Gestures", hideFlags = HideFlags.HideInHierarchy };
+                AssetDatabase.AddObjectToAsset(gestureTree, controller);
+            }
+            gestureTree.blendType = BlendTreeType.Simple1D;
+            gestureTree.blendParameter = GestureIndexParameter;
+            gestureTree.useAutomaticThresholds = false;
+            gestureTree.children = gestureClips.Select((c, i) => new ChildMotion { motion = c, threshold = i, timeScale = 1f }).ToArray();
+            gesture.motion = gestureTree;
+            gesture.writeDefaultValues = idle.writeDefaultValues;
+            gesture.mirrorParameterActive = true;
+            gesture.mirrorParameter = GestureMirrorParameter;
+            // (the blend tree's length is the playing clip's: leave near its end, whichever it is)
+            var back = Transition(gesture, idle, 0.3f);
+            back.hasExitTime = true;
+            back.exitTime = 1f - 0.3f / Mathf.Max(0.5f, gestureClips.Min(c => c.length));
+            Transition(gesture, drag).AddCondition(AnimatorConditionMode.If, 0f, "isDragging");
+            for (int i = 0; i < gestureClips.Length; i++)
+            {
+                // which hand does it: the arm that moves the most (up and down, back and forth, bending)
+                float Moves(string side) => new[] { "Arm Down-Up", "Arm Front-Back", "Forearm Stretch" }.Sum(m =>
+                {
+                    var curve = AnimationUtility.GetEditorCurve(gestureClips[i], EditorCurveBinding.FloatCurve("", typeof(Animator), $"{side} {m}"));
+                    return curve == null || curve.length == 0 ? 0f : curve.keys.Max(k => k.value) - curve.keys.Min(k => k.value);
+                });
+                var name = gestureClips[i].name;
+                gestures.Add(new AnimationPrefs.GestureEntry
+                {
+                    index = i,
+                    clip = name,
+                    kind = name.Substring(0, Math.Max(0, name.IndexOf('_'))),
+                    leftHand = Moves("Left") > Moves("Right"),
+                    length = gestureClips[i].length,
+                });
+            }
+        }
+
+        // the right arm's layer: gestures over the pose she has (waving while she sits)
+        if (gesture != null)
+        {
+            var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(MaskPath);
+            bool newMask = mask == null;
+            mask ??= new AvatarMask();
+            foreach (AvatarMaskBodyPart part in Enum.GetValues(typeof(AvatarMaskBodyPart)))
+                if (part != AvatarMaskBodyPart.LastBodyPart)
+                    mask.SetHumanoidBodyPartActive(part, part == AvatarMaskBodyPart.RightArm || part == AvatarMaskBodyPart.RightFingers);
+            if (newMask) AssetDatabase.CreateAsset(mask, MaskPath);
+            else EditorUtility.SetDirty(mask);
+            int li = Array.FindIndex(controller.layers, l => l.name == GestureLayer);
+            if (li < 0)
+            {
+                controller.AddLayer(GestureLayer);
+                li = controller.layers.Length - 1;
+            }
+            var layers = controller.layers;
+            layers[li].avatarMask = mask;
+            layers[li].defaultWeight = 0f;
+            layers[li].blendingMode = AnimatorLayerBlendingMode.Override;
+            layers[li].iKPass = false;
+            controller.layers = layers;
+            var layerMachine = controller.layers[li].stateMachine;
+            AnimatorState LayerState(string name, Vector3 at) =>
+                layerMachine.states.Select(s => s.state).FirstOrDefault(s => s.name == name) ?? layerMachine.AddState(name, at);
+            var empty = LayerState("Empty", new Vector3(300f, 0f, 0f));
+            empty.writeDefaultValues = false;
+            layerMachine.defaultState = empty;
+            var arm = LayerState("Gesture", new Vector3(300f, 120f, 0f));
+            arm.motion = gesture.motion;
+            arm.writeDefaultValues = false;
+            arm.mirrorParameterActive = true;
+            arm.mirrorParameter = GestureMirrorParameter;
+            var done = arm.transitions.FirstOrDefault(t => t.destinationState == empty) ?? arm.AddTransition(empty);
+            done.hasExitTime = true;
+            done.exitTime = 1f - 0.3f / Mathf.Max(0.5f, gestureClips.Min(c => c.length));
+            done.hasFixedDuration = true;
+            done.duration = 0.3f;
+            done.conditions = new AnimatorCondition[0];
+        }
+
+        // the upstream extras
+        Remove(windowSit.motion as BlendTree, SitDropped);
+        Append(windowSit.motion as BlendTree, SitExtras);
+        Append((idle.motion as BlendTree)?.children.Select(c => c.motion).OfType<BlendTree>().FirstOrDefault(t => t.name == "Female"), IdleExtras);
+
+        // hanging by the hands from the bottom edge of a bar (GlbClips): started and left by the code, one clip per
+        // HangIndex (whole numbers, like the walks)
+        var hangClips = AssetDatabase.FindAssets("t:AnimationClip", new[] { HangDir })
+            .Select(guid => AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(guid)))
+            .Where(c => c != null && c.name.StartsWith("Hang_")).OrderBy(c => c.name, StringComparer.Ordinal).ToArray();
+        if (hangClips.Length > 0)
+        {
+            if (controller.parameters.All(p => p.name != HangIndexParameter))
+                controller.AddParameter(HangIndexParameter, AnimatorControllerParameterType.Float);
+            var hang = Find("Hang") ?? machine.AddState("Hang", walkPos + new Vector3(-240f, 0f, 0f));
+            var hangTree = hang.motion as BlendTree;
+            if (hangTree == null || AssetDatabase.GetAssetPath(hangTree) != ControllerPath)
+            {
+                hangTree = new BlendTree { name = "Hangs", hideFlags = HideFlags.HideInHierarchy };
+                AssetDatabase.AddObjectToAsset(hangTree, controller);
+            }
+            hangTree.blendType = BlendTreeType.Simple1D;
+            hangTree.blendParameter = HangIndexParameter;
+            hangTree.useAutomaticThresholds = false;
+            hangTree.children = hangClips.Select((c, i) => new ChildMotion { motion = c, threshold = i, timeScale = 1f }).ToArray();
+            hang.motion = hangTree;
+            hang.writeDefaultValues = idle.writeDefaultValues;
+            Transition(hang, drag).AddCondition(AnimatorConditionMode.If, 0f, "isDragging");
+        }
+        else Debug.LogWarning($"[AddMoveStates] no Hang_* clips in {HangDir}: no Hang state");
+
+        WriteCatalog(clips, idle, windowSit, jumps, gestures, hangClips);
+
+        EditorUtility.SetDirty(controller);
+        AssetDatabase.SaveAssets();
+        Debug.Log($"[AddMoveStates] states in place; walks: {string.Join(", ", clips.Select(c => c.name))}");
+    }
+}
