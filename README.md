@@ -6,7 +6,11 @@ unofficial Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre
 
 On Hyprland it runs as a **native Wayland client**: the avatar is a wlr-layer-shell surface instead of an XWayland
 window, so it needs no window rules, clicks go through everything but the avatar itself, and it can sit on your windows.
-On other desktops it behaves like the upstream Linux port (X11 / XWayland).
+On other desktops it runs as an X11 app (XWayland on Wayland desktops), like the upstream Linux port.
+
+She can also move around by herself: she walks along your windows, jumps from one to another, hangs from the bar at the
+top of the screen, peeks out from its side, and waves when you come back. With [Ollama](https://ollama.com) she comments
+on what happens, in a character you write for each model.
 
 ![](Screenshot.png)
 
@@ -43,6 +47,30 @@ On Hyprland (native Wayland mode):
 - **Monitors coming and going**: a monitor that is unplugged and plugged back in, or drops off in deep sleep and
   comes back when it wakes, no longer crashes the app (a bug in Unity's Wayland backend; `launch.sh` preloads a small
   workaround), and the presenter reconnects after a compositor error.
+
+What she does (the settings are in Window Feature):
+
+- **Moving on her own** (also an item in the radial menu): every few minutes she does one of these. How often is set
+  separately for sitting and standing.
+  - Takes another pose where she sits.
+  - Walks along what she is on: a window's top edge, a bar or the bottom of the screen. She runs when it's far, and
+    steps sideways or backwards when it's very near. Her feet keep their place on the ground.
+  - Jumps to another window, a bar or the bottom of the screen, and sits down or stands there.
+    With every jump turned off she floats over instead.
+  - Jumps up to a bar along the top of the screen, hangs from it by her hands, and drops again.
+  - Hides behind a side edge of the screen and peeks out ("Peek from screen sides").
+
+  She only goes where she can be seen: windows on the workspaces shown, at a spot no other window covers, never
+  maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors" is on, and stays put while a
+  menu is open or she is talking, dancing or sleeping. Grabbing her ends a trip.
+- **Placing her**: drag her onto a window, a bar or the bottom of the screen to sit; put her down with her feet near the
+  bottom of the screen or a window's top edge to stand on it; let go of her just under a bar at the top of the screen to
+  hang from it. She stays on a window that moves, until it is
+  closed, hidden, maximized or fullscreen. While she sits, a radial menu item switches to her next pose.
+- **Gestures**: she waves when you come back to the computer, with one arm if she is sitting. Standing, she now and then
+  bows, calls out, responds, or shows the way to the mouse pointer.
+- **Animations page**: every walk (15 motion-captured styles), run, step, jump, sit pose (17), gesture and idle, and the
+  hang, has a button that plays it on her. Those that don't suit a model can be turned off for that model.
 
 Everywhere:
 
@@ -81,26 +109,6 @@ Everywhere:
   a bubble replaced by a new one drifts away and fades. The timings and chances are in Settings > AI > Reaction
   settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
   prompt for that many lines. A radial menu item pauses and resumes the reactions.
-- **Standing on edges**: put down standing with her feet near the bottom of the screen or a window's top edge, she
-  steps onto it. On a window she stays on it when it moves (until it is closed, hidden, maximized or fullscreen), and
-  walks along it or jumps from it when she moves on her own.
-- **Sit poses**: while she sits on a window, a bar or the screen's edge, a radial menu item switches to her next
-  pose (she blends into it, then rests on the edge again).
-- **Moving on her own** (Settings > Window Feature, and an item in the radial menu): every few minutes she changes
-  pose where she sits, walks along what she sits on (a window's top edge, a bar or the screen's bottom edge: she gets
-  up onto it, walks turned sideways in one of eight motion-captured walks, her feet keeping their place, and sits
-  down again), jumps over to another window, bar or screen edge and sits down there (or floats over, in the pose she
-  has when carried, with the jump turned off), stands on the bottom of the screen and walks along it, or jumps up to
-  a bar along the top of the screen and hangs from it by her hands, then lets go and drops, or goes to a side edge of
-  the screen and hides behind it, peeking out, until her next move ("Peek from screen sides"). Standing in mid-air, she
-  jumps from where she is. How often is set for sitting and for standing. She only goes where she can be seen: windows on the workspaces shown, at a spot no
-  other window covers, never maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors"
-  is on. Not while a menu is open or she is talking, dancing or sleeping; grabbing her ends a trip.
-- **Animations** (Settings > Window Feature > Animations): her walks (15 motion-captured styles), runs (for going far
-  along an edge), steps to the side and walking backwards (for a very short way), jumps (a short and a long one besides
-  her usual jump; each trip picks one that suits the distance), hanging, gestures (she waves when you come back, sitting too,
-  with her right arm; now and then she bows, calls out, responds, or shows the way to the mouse pointer), sit poses (17) and idles, each with a button that
-  plays it on her, and turned on or off for the model she is (for a model some don't suit).
 - **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the
   running session); the buttons linking to the upstream Linux port's issues and discussions are gone; the icon
   buttons have tooltips.
@@ -127,7 +135,8 @@ command and a "Mate Engine" launcher entry (`install.sh --uninstall` removes the
 
 **Arch Linux**: an AUR package (`mate-engine-hyprland-bin`) is prepared in [`packaging/aur`](packaging/aur). It
 installs to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command, next to the upstream `mateengine`
-package if you have it.
+package if you have it. To build and install a package from your own checkout instead, see
+[Building from source](#building-from-source).
 
 ### Requirements
 
@@ -153,8 +162,10 @@ Unity's own (hidden) window out of sight.
 | `MATEENGINE_LAYER_FPS` | Unity's frame rate | cap the rate frames are sent to the compositor |
 | `MATEENGINE_LAYER_DEBUG` | off | `1`: log input, presenter, window-sitting and reaction bubble decisions |
 | `MATEENGINE_LAYER_FULL_READBACK` | off | `1`: read back whole frames (if part of a menu ever goes missing) |
-| `MATEENGINE_SIT_POSE` | random | `0`-`12`: always use that window-sit animation |
+| `MATEENGINE_SIT_POSE` | random | `0`-`21`: always use that window-sit animation |
 | `MATEENGINE_WORKSHOP_DIR` | found through Steam | more Workshop folders (`<library>/steamapps/workshop/content/3625270`), `:`-separated |
+
+More of them, for testing (forcing a walk, a jump, hanging or peeking), are in [AGENTS.md](AGENTS.md).
 
 Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-force-glcore` to use OpenGL instead).
 
@@ -180,16 +191,23 @@ Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-forc
    Build into a folder outside the project: the build copies `launch.sh` and `install.sh` next to the executable.
 5. Run `launch.sh` from the output folder.
 
+On Arch Linux, `PKGBUILD.local` does steps 4 and 5 as a package: it builds the player from the checkout and installs it
+to `/opt/mate-engine-hyprland`, in place of `mate-engine-hyprland-bin`. Steps 1 and 2 come first; set `UNITY_EDITOR` if
+the editor is somewhere else.
+
+```bash
+cd packaging/aur && makepkg -fsi -p PKGBUILD.local
+```
+
 `Plugins/WaylandLayer/test` has a standalone test program for the plugin (`make -C Plugins/WaylandLayer test`).
 
 ## Known issues
 
 - Floating windows are assumed to have a hyprbars title bar when the plugin is loaded (a per-window `no_bar` rule
-  can't be queried), so the avatar sits ~20 px too high on floating windows without one.
+  can't be queried), so the avatar sits ~20 px too high on floating windows without one. Give those windows the tag
+  `nobar` with a window rule and turn on "No title bar on 'nobar' windows" (Settings > Window Feature).
 - Every extra avatar ("Open Avatar 1-8") is a whole separate copy of the app: each takes roughly 0.5 CPU core at
   60-90 fps, 260-320 MB of VRAM and 0.7 GB of RAM.
-- Sitting on the screen's bottom edge, only ~730 px of the avatar's window are on screen: the settings menu
-  (~760 px) keeps its top visible and its bottom edge is cut by a few pixels.
 - Mods: only voice packs have been tested (they load, Windows-built Workshop ones included). Upstream lists mods as
   not working correctly, so other kinds may not.
 
@@ -198,12 +216,13 @@ Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-forc
 - [MateEngine](https://github.com/shinyflvre/Mate-Engine) by shinyflvre (Johnson Jason) and contributors.
 - [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port) by Marksonthegamer: the Linux
   port this fork builds on. Its README (including 简体中文) covers the features shared with upstream.
-
 - Walk, run, step and gesture animations: adapted from the [Bandai Namco Research Motion Dataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)
   by Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (non-commercial use
   only).
 - Jump animations: from [KayKit Character Animations](https://kaylousberg.itch.io/kaykit-character-animations) by Kay
   Lousberg ([www.kaylousberg.com](https://www.kaylousberg.com)), [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+- Hanging animation: from [Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app),
+  [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 Licensed under the MateEngine Pro License v2.0 (see [LICENSE](LICENSE)): free of charge, source available, no
 selling. Third-party components are listed in [NOTICE.txt](NOTICE.txt) and `Third Party Licenses/`.
