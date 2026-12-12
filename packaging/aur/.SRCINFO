@@ -1,6 +1,6 @@
 pkgbase = mate-engine-hyprland-bin
 	pkgdesc = MateEngine desktop pet with custom VRM support, native Wayland on Hyprland (fork of the unofficial Linux port)
-	pkgver = 3.2.0_6.hyprland1
+	pkgver = 3.2.0_6.hyprland3
 	pkgrel = 1
 	url = https://github.com/krappaU/Mate-Engine-Hyprland
 	arch = x86_64
@@ -32,9 +32,9 @@ pkgbase = mate-engine-hyprland-bin
 	optdepends = xorg-xdpyinfo: transparent background in X11 mode if glxinfo fails
 	options = !strip
 	options = !debug
-	source = MateEngineX-Hyprland_3.2.0_6-hyprland1.tar.gz::https://github.com/krappaU/Mate-Engine-Hyprland/releases/download/X3.2.0_6-hyprland1/MateEngineX-Hyprland_3.2.0_6-hyprland1.tar.gz
+	source = MateEngineX-Hyprland_3.2.0_6-hyprland3.tar.gz::https://github.com/krappaU/Mate-Engine-Hyprland/releases/download/X3.2.0_6-hyprland3/MateEngineX-Hyprland_3.2.0_6-hyprland3.tar.gz
 	source = mate-engine-hyprland.desktop
-	sha256sums = 88456f17f110392bb437d453c2069691d22e5e65aaa39be985e21d9c15211ab1
-	sha256sums = 26b342af211028138eaefdfc816432380dcb6695455c0fe2a9bb68dbde0d0774
+	sha256sums = 52ff8ee1cc4f99b9faf91d179ea9732ad1e3e8c32e8281a5f03f1eb160ea85e4
+	sha256sums = 1b08971800e7cc4b9542ac05d60dc8c7faf10362427679797100cee79a007af4
 
 pkgname = mate-engine-hyprland-bin

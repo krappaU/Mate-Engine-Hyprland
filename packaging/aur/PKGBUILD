@@ -1,10 +1,10 @@
 # Maintainer: Your Name <you at example dot com>
 pkgname=mate-engine-hyprland-bin
 _pkgname=mate-engine-hyprland
-pkgver=3.2.0_6.hyprland1
-_version=3.2.0_6-hyprland1
+pkgver=3.2.0_6.hyprland3
+_version=3.2.0_6-hyprland3
 _tag=X${_version}
-pkgrel=2
+pkgrel=1
 pkgdesc="MateEngine desktop pet with custom VRM support, native Wayland on Hyprland (fork of the unofficial Linux port)"
 arch=('x86_64')
 url="https://github.com/krappaU/Mate-Engine-Hyprland"
@@ -42,7 +42,7 @@ options=('!strip' '!debug')
 _archive="MateEngineX-Hyprland_${_version}.tar.gz"
 source=("${_archive}::${url}/releases/download/${_tag}/${_archive}"
         "${_pkgname}.desktop")
-sha256sums=('88456f17f110392bb437d453c2069691d22e5e65aaa39be985e21d9c15211ab1'
+sha256sums=('52ff8ee1cc4f99b9faf91d179ea9732ad1e3e8c32e8281a5f03f1eb160ea85e4'
             '1b08971800e7cc4b9542ac05d60dc8c7faf10362427679797100cee79a007af4')
 
 package() {
