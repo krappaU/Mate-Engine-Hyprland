@@ -231,6 +231,29 @@ public partial class AvatarWindowHandler
         return legs * 1.08f * PxPerWorldUnit();
     }
 
+    /// <summary>
+    /// Where her soles are when she stands (desktop y), whatever pose she is in now: her model's ground (its root), as far
+    /// below it as her soles were the last time she stood (Idle).
+    /// </summary>
+    bool StandingSoleDesktopY(out float soleY)
+    {
+        soleY = float.NaN;
+        if (animator == null || !ComputeDesktopFromWorld(animator.transform.position, out _, out float ground)) return false;
+        soleY = ground + _soleBelowGround;
+        return true;
+    }
+
+    float _soleBelowGround;
+
+    /// <summary>She stands (Idle): how far under her model's ground her soles are, for <see cref="StandingSoleDesktopY"/>.</summary>
+    void MeasureStandingSoles()
+    {
+        if (animator == null || !animator.GetCurrentAnimatorStateInfo(0).IsName("Idle") || animator.IsInTransition(0)) return;
+        if (LowestContactDesktopY(new[] { SeatContact.Feet }, out float soleY) &&
+            ComputeDesktopFromWorld(animator.transform.position, out _, out float ground))
+            _soleBelowGround = soleY - ground;
+    }
+
     bool? _hasWalk;
     bool HasWalk => _hasWalk ??= animator.parameters.Any(p => p.nameHash == isWalkingParam && p.type == AnimatorControllerParameterType.Bool);
 
@@ -417,6 +440,7 @@ public partial class AvatarWindowHandler
         if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
+        MeasureStandingSoles();
         float airTop = float.NaN;
         bool walk = OnMySurface(target, out IntPtr surface, out RectInt surfaceMonitor) && ComputeZoneDesktop(out _, out _);
         bool jump = !walk && HasJump && ComputeZoneDesktop(out _, out _) &&
@@ -467,6 +491,7 @@ public partial class AvatarWindowHandler
     /// <summary>She stands on the trip's surface: she turns to where she jumps (unless it is about straight up or down).</summary>
     void BeginJump(Trip trip)
     {
+        MeasureStandingSoles();
         if (!ComputeZoneDesktop(out float hx, out _))
         {
             EndTrip(false);
@@ -805,6 +830,8 @@ public partial class AvatarWindowHandler
                     trip.WalkX = at.x - left;
                     trip.SoleOffset = at.y - top;
                 }
+                trip.LandVel = 0f;
+                trip.LandDone = 0f;
                 trip.Phase = 43;
                 trip.PhaseStart = Time.unscaledTime;
                 return;
@@ -858,7 +885,8 @@ public partial class AvatarWindowHandler
             {
                 float u = Mathf.Clamp01(t / TurnSeconds);
                 animator.transform.rotation = Quaternion.Slerp(trip.WalkRotation, trip.BaseRotation, u * u * (3f - 2f * u));
-                if (u < 1f) return;
+                bool settled = !trip.Jump || SettleLanding(trip, t);
+                if (u < 1f || !settled) return;
                 SitDebug($"{(trip.Jump ? "jumped" : "walked")} to {TargetX(trip.Target):F0}", false);
                 if (trip.Target.Stands)
                 {
@@ -955,6 +983,37 @@ public partial class AvatarWindowHandler
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// After a jump, once she stands: her soles onto the surface. The arc puts them about there, but the landing clip's
+    /// pose doesn't end exactly where the one she took off in had them. True when done.
+    /// </summary>
+    bool SettleLanding(Trip trip, float t)
+    {
+        if (trip.LandDone >= 2f) return true;
+        if (t > 1.5f) return true;
+        if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Idle") || animator.IsInTransition(0)) return false;
+        if (!SurfaceNow(trip, out _, out float top) || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) return true;
+        if (trip.LandDone == 0f)
+        {
+            if (!LowestContactDesktopY(new[] { SeatContact.Feet }, out float soleY)) return true;
+            trip.LandDone = 1f;
+            trip.LandShift = top - soleY;
+            SitDebug($"landed: soles {Mathf.Abs(top - soleY):F0} px {(soleY > top ? "below" : "above")} the surface", false);
+        }
+        float step = Mathf.SmoothDamp(0f, trip.LandShift, ref trip.LandVel, 0.08f, 3000f, Time.unscaledDeltaTime);
+        // (at least a pixel a frame: a few pixels left would round to none)
+        int dy = Mathf.Abs(trip.LandShift) <= 1f ? Mathf.RoundToInt(trip.LandShift)
+            : Mathf.Abs(step) < 1f ? (int)Mathf.Sign(trip.LandShift) : Mathf.RoundToInt(step);
+        if (dy != 0)
+        {
+            WindowManager.Instance.SetWindowPosition(new Vector2Int(r.x, r.y + dy));
+            trip.LandShift -= dy;
+        }
+        if (Mathf.Abs(trip.LandShift) >= 1f) return false;
+        trip.LandDone = 2f;
+        return true;
     }
 
     void Land(Trip trip)

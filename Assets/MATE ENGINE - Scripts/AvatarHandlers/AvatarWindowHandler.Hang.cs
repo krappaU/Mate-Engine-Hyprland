@@ -44,7 +44,7 @@ public partial class AvatarWindowHandler
     bool HangsNow(out float soleY)
     {
         soleY = float.NaN;
-        return IsHanging && LowestContactDesktopY(new[] { SeatContact.Feet }, out soleY);
+        return IsHanging && StandingSoleDesktopY(out soleY);
     }
 
     /// <summary>Plays one of her hang clips (a random one of those on).</summary>
