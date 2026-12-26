@@ -24,6 +24,12 @@ public class ChibiToggle : MonoBehaviour
     private Transform leftUpperLeg, rightUpperLeg;
 
     private bool isChibi = false;
+
+    /// <summary>She is chibi.</summary>
+    public bool IsChibi => isChibi;
+
+    /// <summary>How big her head is now, next to its size without the chibi effect.</summary>
+    public float HeadScale => isChibi ? chibiArmatureScale.y * chibiHeadScale.y : 1f;
     private Vector3 originalArmaturePosition;
 
     void Start()

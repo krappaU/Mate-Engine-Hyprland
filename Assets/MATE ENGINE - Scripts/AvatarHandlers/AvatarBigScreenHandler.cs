@@ -113,9 +113,16 @@ public class AvatarBigScreenHandler : MonoBehaviour
             UpdateBigScreenCamera();
     }
 
+    /// <summary>What the camera's zoom and offset go by: her scale, and how much bigger the chibi effect makes her head.</summary>
+    float HeadViewScale()
+    {
+        float scale = avatarAnimator.transform.lossyScale.y;
+        return avatarAnimator.TryGetComponent(out ChibiToggle chibi) ? scale * chibi.HeadScale : scale;
+    }
+
     void UpdateBigScreenCamera()
     {
-        var scale = avatarAnimator.transform.lossyScale.y;
+        var scale = HeadViewScale();
         var headPos = bone.position;
         var neck = avatarAnimator.GetBoneTransform(HumanBodyBones.Neck);
         float headHeight = Mathf.Max(0.12f, neck ? Mathf.Abs(headPos.y - neck.position.y) : 0.25f) * scale;
@@ -185,7 +192,7 @@ public class AvatarBigScreenHandler : MonoBehaviour
         if (avatarAnimator == null || bone == null || MainCamera == null)
         { isFading = false; yield break; }
 
-        var scale = avatarAnimator.transform.lossyScale.y;
+        var scale = HeadViewScale();
         var headPos = bone.position;
         float baseY = headPos.y + YOffset * scale;
         float fadeY = baseY + FadeYOffset;
@@ -313,7 +320,7 @@ public class AvatarBigScreenHandler : MonoBehaviour
         if (avatarAnimator == null || bone == null || MainCamera == null)
         { isInDesktopTransition = false; yield break; }
 
-        var scale = avatarAnimator.transform.lossyScale.y;
+        var scale = HeadViewScale();
         var headPos = bone.position;
         float baseY = headPos.y + YOffset * scale;
         float fadeY = baseY + FadeYOffset;
