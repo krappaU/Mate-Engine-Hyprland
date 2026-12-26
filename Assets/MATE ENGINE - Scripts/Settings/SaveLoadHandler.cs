@@ -250,6 +250,8 @@ public class SaveLoadHandler : MonoBehaviour
         public bool autoMoveOtherMonitors = false;
         // moving on her own she may also go to hide at a screen's side edge, peeking out
         public bool autoMovePeek = true;
+        // ... or lie down on her bed (the macaron), which floats somewhere on the screen with her
+        public bool autoMoveBed = true;
         // ... about every this many minutes (each time somewhat more or less): while she sits, and while she stands
         public float autoMoveSittingMinutes = 3.5f;
         public float autoMoveStandingMinutes = 2f;

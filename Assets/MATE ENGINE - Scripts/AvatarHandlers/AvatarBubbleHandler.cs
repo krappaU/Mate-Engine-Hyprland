@@ -28,6 +28,7 @@ public class AvatarBubbleHandler : MonoBehaviour
     private bool wasActive = false;
     private bool initialized = false;
     public static List<AvatarBubbleHandler> ActiveHandlers = new List<AvatarBubbleHandler>();
+    public Animator Animator => animator;
 
 
     void OnEnable()
@@ -160,6 +161,9 @@ public class AvatarBubbleHandler : MonoBehaviour
         if (isWindowSit) return;
 
         bool newState = !animator.GetBool(animatorParameter);
+        // (hanging from a bar or on her way somewhere: she lies down from there)
+        var handler = AvatarWindowHandler.Active;
+        if (newState && handler != null && handler.gameObject == animator.gameObject && handler.LieDownHere()) return;
         animator.SetBool(animatorParameter, newState);
     }
 }

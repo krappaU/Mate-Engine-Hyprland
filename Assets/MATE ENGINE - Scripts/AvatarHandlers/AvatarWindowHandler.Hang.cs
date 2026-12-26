@@ -115,7 +115,7 @@ public partial class AvatarWindowHandler
     /// </summary>
     void GrabBarIfNear()
     {
-        if (snappedHWND != IntPtr.Zero || _trip != null || Traveling || _preview != null || IsSitBlocked() || HangsOn().Count == 0) return;
+        if (snappedHWND != IntPtr.Zero || _trip != null || Traveling || _preview != null || OnBed || IsSitBlocked() || HangsOn().Count == 0) return;
         var head = animator.GetBoneTransform(HumanBodyBones.Head);
         float arm = ArmLengthPx();
         if (head == null || arm <= 0f || !ComputeDesktopFromWorld(head.position, out float hx, out float hy)) return;

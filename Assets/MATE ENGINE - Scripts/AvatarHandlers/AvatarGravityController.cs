@@ -44,7 +44,8 @@ public class AvatarGravityController : MonoBehaviour
         if (delta != Vector2Int.zero && !AvatarWindowHandler.Walking && !AvatarWindowHandler.GroundMoved)
         {
             Vector3 impact = new Vector3(-delta.x, delta.y, 0).normalized * impactMultiplier;
-            currentForce = impact;
+            // (on her bed, floating slowly: a breeze)
+            currentForce = AvatarWindowHandler.BedFloating ? impact * 0.2f : impact;
         }
         else
         {

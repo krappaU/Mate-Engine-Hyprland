@@ -40,7 +40,7 @@ public partial class AvatarWindowHandler
     {
         var state = animator.GetCurrentAnimatorStateInfo(0);
         bool stands = _trip == null && _preview == null && !controller.isDragging && snappedHWND == IntPtr.Zero && _hanging == null &&
-                      (_stand == null || _stand.Settled) && !_spawnSettle &&
+                      (_stand == null || _stand.Settled) && !_spawnSettle && !OnBed &&
                       (state.IsName("Idle") || state.fullPathHash == gestureState) &&
                       !(BigScreen != null && BigScreen.IsBigScreenActive);
         // (blending into something else than idling or gesturing: her feet are leaving)

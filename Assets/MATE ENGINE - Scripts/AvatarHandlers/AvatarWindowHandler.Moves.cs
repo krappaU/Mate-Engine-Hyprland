@@ -15,7 +15,7 @@ using UnityEngine;
 /// To anywhere else from a surface she jumps (the Jump states): she gets up, turns that way, takes off, the window
 /// carries her along an arc, she lands standing on the edge, turns back and sits down; standing in mid-air, she jumps
 /// from where she is the same way. Under a bar along the top of a monitor she hangs by her hands, and drops from it
-/// (AvatarWindowHandler.Hang.cs). By a screen's outer side edge she hides behind it, peeking out (AvatarHideHandler),
+/// (AvatarWindowHandler.Hang.cs). Her bed floats with her to any place on the screen (AvatarWindowHandler.Bed.cs). By a screen's outer side edge she hides behind it, peeking out (AvatarHideHandler),
 /// until her next move. Floating is left for models without the jump, and for when she is neither on
 /// anything nor standing (a pose she was left in somewhere).
 /// </summary>
@@ -35,7 +35,11 @@ public partial class AvatarWindowHandler
         public bool Peek;       // standing on the bottom of Monitor by its side edge, then hiding behind that edge
         public bool PeekLeft;
 
-        public bool Stands => Window == IntPtr.Zero && !Hang;
+        public bool Bed;        // on her bed (AvatarWindowHandler.Bed.cs), anywhere on Monitor: Fraction and FractionY of the room it has
+        public float FractionY;
+        public bool Here;       // the bed: where she is, only moved onto the screen
+
+        public bool Stands => Window == IntPtr.Zero && !Hang && !Bed;
     }
 
     sealed class Trip
@@ -196,6 +200,7 @@ public partial class AvatarWindowHandler
                         });
         }
         AddHangTargets(targets, monitors, m => Allowed(m), hx);
+        AddBedTargets(targets, monitors, Allowed);
         for (int i = 0; i < targets.Count; i++)
         {
             var t = targets[i];
@@ -448,6 +453,8 @@ public partial class AvatarWindowHandler
         if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
+        // (off the bed first: LeaveBed)
+        if (OnBed && !target.Bed) return false;
         MeasureStandingSoles();
         float airTop = float.NaN;
         bool walk = OnMySurface(target, out IntPtr surface, out RectInt surfaceMonitor) && ComputeZoneDesktop(out _, out _);
@@ -461,6 +468,11 @@ public partial class AvatarWindowHandler
         _trip = new Trip { Target = target, PhaseStart = Time.unscaledTime, HipHeight = hipHeight };
         _traveler = this;
         WindowManager.Instance.SetMovedByCode(true);
+        if (target.Bed)
+        {
+            BeginBed(_trip);
+            return true;
+        }
         if (walk)
         {
             _trip.Walk = true;
@@ -743,7 +755,7 @@ public partial class AvatarWindowHandler
         var trip = _trip;
         if (trip == null) return;
         // grabbed by the user (or something else took over): the trip ends where she is
-        if (controller.isDragging || !SaveLoadHandler.Instance.data.enableWindowSitting && !trip.Target.Stands && !trip.Target.Hang)
+        if (controller.isDragging || !SaveLoadHandler.Instance.data.enableWindowSitting && !trip.Target.Stands && !trip.Target.Hang && !trip.Target.Bed)
         {
             EndTrip(false);
             return;
@@ -771,6 +783,10 @@ public partial class AvatarWindowHandler
                 else BeginWalk(trip);
                 return;
             }
+            case 60: // her bed (AvatarWindowHandler.Bed.cs)
+            case 61:
+                UpdateBedTrip(trip, t);
+                return;
             case 50: // grabbing a bar (AvatarWindowHandler.Hang.cs)
                 UpdateGrab(trip, t);
                 return;

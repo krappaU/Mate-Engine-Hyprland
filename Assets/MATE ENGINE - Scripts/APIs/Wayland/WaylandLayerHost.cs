@@ -660,8 +660,12 @@ namespace APIs.Wayland
             MEWayland.mew_surface_submit_rect(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(data), region.x, region.y,
                 region.width, region.height, region.width * 4, w, h, _flip ? 1 : 0);
             MEWayland.mew_surface_get_content(out int cx, out int cy, out int cw, out int ch);
+            Content = new RectInt(cx, cy, cw, ch);
             UpdateReadRect(new RectInt(cx, cy, cw, ch), region, w, h);
         }
+
+        /// <summary>Where the last frame shows something (px from the window's top left).</summary>
+        public RectInt Content { get; private set; }
 
         /// <summary>The area to read back next: around this frame's content.</summary>
         void UpdateReadRect(RectInt content, RectInt region, int w, int h)

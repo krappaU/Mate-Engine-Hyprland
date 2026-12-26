@@ -183,6 +183,10 @@ public static class SettingsMenuTidy
             "With Move on her own: now and then she goes to a side edge of the screen and hides behind it, peeking out, " +
             "then comes out again. Otherwise she only does that when you drag her against the edge.",
             data.autoMovePeek, v => data.autoMovePeek = v);
+        Toggle("REST ON HER BED", "LSS_AUTOMOVE_BED",
+            "With Move on her own: now and then she lies down on her giant macaron, and it slowly floats somewhere on the " +
+            "screen with her. Otherwise she only lies on it when you turn it on in the radial menu.",
+            data.autoMoveBed, v => data.autoMoveBed = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
         if (NativeWayland.IsHyprland)
         {

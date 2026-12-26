@@ -20,6 +20,7 @@ public class AvatarAutoMove : MonoBehaviour
 
     float nextCheck;
     float nextMoveAt = -1f;
+    bool leftBed; // she just got off her bed: not back onto it
 
     public static bool Enabled => SaveLoadHandler.Instance != null && SaveLoadHandler.Instance.data.enableAutoMove;
 
@@ -52,7 +53,8 @@ public class AvatarAutoMove : MonoBehaviour
             nextMoveAt = -1f;
             return;
         }
-        bool sitting = handler.IsSitting;
+        // (on her bed she rests as long as on a seat)
+        bool sitting = handler.IsSitting || handler.OnBed;
         if (nextMoveAt < 0f) nextMoveAt = Time.unscaledTime + Interval(sitting);
         if (Time.unscaledTime < nextMoveAt) return;
         // peeking from a side edge by herself: she comes out first, and goes on a moment later
@@ -74,18 +76,37 @@ public class AvatarAutoMove : MonoBehaviour
             nextMoveAt = Time.unscaledTime + 10f;
             return;
         }
-        Act(handler, sitting);
+        // on her bed: now and then it floats somewhere else with her; mostly she gets off, and goes on a moment later
+        if (handler.OnBed)
+        {
+            var beds = handler.FindMoveTargets(SaveLoadHandler.Instance.data.autoMoveOtherMonitors).FindAll(t => t.Bed);
+            if (beds.Count > 0 && (ForceBed || Random.value < 0.2f) && Go(handler, beds))
+            {
+                nextMoveAt = Time.unscaledTime + Interval(true);
+                return;
+            }
+            handler.LeaveBed();
+            leftBed = true;
+            Debug.Log("[AutoMove] she gets off her bed");
+            nextMoveAt = Time.unscaledTime + 1.2f;
+            return;
+        }
+        // (what she is doing first: a turn, a jump, going over to another idle)
+        if (controller.Performing || handler.Blending) return;
+        Act(handler, sitting, !leftBed);
+        leftBed = false;
         nextMoveAt = Time.unscaledTime + Interval(sitting);
     }
 
-    static void Act(AvatarWindowHandler handler, bool sitting)
+    static bool Act(AvatarWindowHandler handler, bool sitting, bool mayLieDown)
     {
         var data = SaveLoadHandler.Instance.data;
         var targets = handler.FindMoveTargets(data.autoMoveOtherMonitors);
-        var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands && !t.Hang) : new List<AvatarWindowHandler.MoveTarget>();
+        var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands && !t.Hang && !t.Bed) : new List<AvatarWindowHandler.MoveTarget>();
         var stands = targets.FindAll(t => t.Stands && !t.Peek);
         var hangs = targets.FindAll(t => t.Hang);
         var peeks = targets.FindAll(t => t.Peek);
+        var beds = mayLieDown ? targets.FindAll(t => t.Bed) : new List<AvatarWindowHandler.MoveTarget>();
         // along what she sits or stands on: she walks there (seats on it only if she may sit)
         var along = targets.FindAll(t => t.Along && !t.Peek && (t.Stands || data.enableWindowSitting));
         var elsewhere = seats.FindAll(t => !t.Along);
@@ -93,46 +114,57 @@ public class AvatarAutoMove : MonoBehaviour
         // hanging: she lets go, onto a seat mostly, or down to the bottom of the monitor
         if (handler.IsHanging)
         {
-            if (seats.Count > 0 && (roll < 0.7f || stands.Count == 0)) Go(handler, seats);
-            else if (stands.Count > 0) Go(handler, stands);
-            return;
+            if (seats.Count > 0 && (roll < 0.7f || stands.Count == 0)) return Go(handler, seats);
+            if (stands.Count > 0) return Go(handler, stands);
+            return false;
         }
-        // now and then she goes to hang under a bar (MATEENGINE_HANG=1: whenever there is one)
-        if (hangs.Count > 0 && (ForceHang || Random.value < 0.15f))
+        // sometimes something special. Hanging and her bed have one animation each: they are rarer than sitting somewhere,
+        // which has many, and what is left out (no bar, turned off) goes to sitting, not to the others.
+        // Her bed (MATEENGINE_BED=1: always)
+        float special = Random.value;
+        if (beds.Count > 0 && (ForceBed || special < 0.07f))
         {
-            Go(handler, hangs);
-            return;
+            return Go(handler, beds);
         }
-        // or to a side edge of the screen, to peek out from behind it (MATEENGINE_PEEK=1: whenever she can)
-        if (peeks.Count > 0 && (ForcePeek || Random.value < 0.12f))
+        // hanging under a bar (MATEENGINE_HANG=1: whenever there is one)
+        if (hangs.Count > 0 && (ForceHang || special >= 0.07f && special < 0.14f))
         {
-            Go(handler, peeks);
-            return;
+            return Go(handler, hangs);
+        }
+        // to a side edge of the screen, to peek out from behind it (MATEENGINE_PEEK=1: whenever she can)
+        if (peeks.Count > 0 && (ForcePeek || special >= 0.14f && special < 0.24f))
+        {
+            return Go(handler, peeks);
         }
         if (sitting)
         {
             // a new pose, a walk along her seat, another seat; now and then she gets up
             if (roll < 0.35f || seats.Count + stands.Count == 0)
             {
-                if (handler.SwitchSitPose(random: true)) Debug.Log("[AutoMove] she changes her pose");
-                return;
+                if (handler.SwitchSitPose(random: true))
+                {
+                    Debug.Log("[AutoMove] she changes her pose");
+                    return true;
+                }
+                return false;
             }
-            if (roll < 0.65f && along.Count > 0) Go(handler, along);
-            else if (roll < 0.9f && elsewhere.Count > 0) Go(handler, elsewhere);
-            else if (stands.Count > 0) Go(handler, stands);
-            else Go(handler, seats);
-            return;
+            if (roll < 0.65f && along.Count > 0) return Go(handler, along);
+            if (roll < 0.9f && elsewhere.Count > 0) return Go(handler, elsewhere);
+            if (stands.Count > 0) return Go(handler, stands);
+            return Go(handler, seats);
         }
         // standing (or left somewhere): mostly she goes to sit somewhere; on the bottom of a monitor or a window's top
         // edge, half the time she walks along it (to stand somewhere else, or to sit on it or its screen edge)
-        if (handler.StandsOnSomething && along.Count > 0 && roll < 0.5f) Go(handler, along);
-        else if (elsewhere.Count > 0 && (roll < 0.85f || stands.Count == 0)) Go(handler, elsewhere);
-        else if (stands.Count > 0) Go(handler, stands);
+        if (handler.StandsOnSomething && along.Count > 0 && roll < 0.5f) return Go(handler, along);
+        if (elsewhere.Count > 0 && (roll < 0.85f || stands.Count == 0)) return Go(handler, elsewhere);
+        if (stands.Count > 0) return Go(handler, stands);
+        return false;
     }
 
     /// <summary>To one of <paramref name="options"/>, nearer ones likelier.</summary>
-    static void Go(AvatarWindowHandler handler, List<AvatarWindowHandler.MoveTarget> options)
+    static bool Go(AvatarWindowHandler handler, List<AvatarWindowHandler.MoveTarget> options)
     {
+        if (options.Count == 0) return false;
         var wm = WindowManager.Instance;
         Vector2 here = wm.GetWindowRect(wm.UnityWindow, out RectInt w) ? w.center : Vector2.zero;
         float total = 0f;
@@ -150,10 +182,13 @@ public class AvatarAutoMove : MonoBehaviour
             if (pick <= 0f) { chosen = i; break; }
         }
         var target = options[chosen];
-        if (handler.StartTrip(target)) Debug.Log($"[AutoMove] she {(target.Along ? "walks" : "goes")} to {target.Name}");
+        if (!handler.StartTrip(target)) return false;
+        Debug.Log($"[AutoMove] she {(target.Along ? "walks" : "goes")} to {target.Name}");
+        return true;
     }
 
     static readonly bool ForceHang = Environment.GetEnvironmentVariable("MATEENGINE_HANG") == "1";
+    static readonly bool ForceBed = Environment.GetEnvironmentVariable("MATEENGINE_BED") == "1";
     static readonly bool ForcePeek = Environment.GetEnvironmentVariable("MATEENGINE_PEEK") == "1";
 
     static bool Busy(Animator animator)
