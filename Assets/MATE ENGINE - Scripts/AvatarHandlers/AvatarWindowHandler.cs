@@ -219,6 +219,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         UpdateSpawn();
         UpdateTrip();
         UpdateStand();
+        UpdateGround();
         UpdateHanging();
         UpdateIdleGestures();
         

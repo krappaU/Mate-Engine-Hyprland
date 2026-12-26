@@ -44,6 +44,7 @@ public partial class AvatarWindowHandler
         public int Phase;       // 0 getting into the carried pose, 1 floating, 2 standing: feet onto the bottom;
                                 // walking: 20 getting up onto the surface (from sitting), 10 turning to where she goes,
                                 // 11 walking, 12 turning back, 13 sitting down (for a seat)
+        public bool UpOnly;     // getting up from her seat (20) and staying there, standing on it
         public bool Walk;
         public bool Jump;       // jumping: 40 turning to where she jumps, 41 taking off, 42 in the air, 43 landing (then
                                 // 12 and 13 like a walk); getting up first like a walk (20)
@@ -761,7 +762,8 @@ public partial class AvatarWindowHandler
                 }
                 // (standing, out of the transition, on it; or long enough)
                 if (t < SettleStandSeconds || (animator.IsInTransition(0) || !onIt) && t < 1.5f) return;
-                if (trip.Jump) BeginJump(trip);
+                if (trip.UpOnly) StayStanding(trip);
+                else if (trip.Jump) BeginJump(trip);
                 else BeginWalk(trip);
                 return;
             }

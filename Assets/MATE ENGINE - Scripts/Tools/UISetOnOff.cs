@@ -36,7 +36,7 @@ public class UISetOnOff : MonoBehaviour
     public void UnsnapAllAvatars()
     {
         foreach (var h in FindObjectsByType<AvatarWindowHandler>(FindObjectsSortMode.None))
-            h.ForceExitWindowSitting();
+            if (!h.StandUp()) h.ForceExitWindowSitting();
     }
 
 

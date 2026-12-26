@@ -41,7 +41,7 @@ public class AvatarGravityController : MonoBehaviour
         Vector2Int delta = currentWindowPos - previousWindowPos;
 
         // (not while she walks: the window moves under her feet, she doesn't fly through the air)
-        if (delta != Vector2Int.zero && !AvatarWindowHandler.Walking)
+        if (delta != Vector2Int.zero && !AvatarWindowHandler.Walking && !AvatarWindowHandler.GroundMoved)
         {
             Vector3 impact = new Vector3(-delta.x, delta.y, 0).normalized * impactMultiplier;
             currentForce = impact;

@@ -81,6 +81,32 @@ public partial class AvatarWindowHandler
         else if (_stand.Window != IntPtr.Zero) FollowStoodOn();
     }
 
+    /// <summary>
+    /// She gets up from her seat and stands on it (the radial menu's button): her soles go onto the edge she sat on, and
+    /// she stays on it like when put down there. False when she doesn't sit, or can't now.
+    /// </summary>
+    public bool StandUp()
+    {
+        if (_trip != null || Traveling || _preview != null || !IsSitting || !CurrentSurface(out IntPtr surface, out RectInt monitor)) return false;
+        ClearSnapAndHide();
+        _poseSwitch = null;
+        _poseBlendStart = -1f;
+        _trip = new Trip { UpOnly = true, Phase = 20, PhaseStart = Time.unscaledTime, Surface = surface, SurfaceMonitor = monitor };
+        _traveler = this;
+        WindowManager.Instance.SetMovedByCode(true);
+        SitDebug("gets up to stand where she sat", false);
+        return true;
+    }
+
+    /// <summary>She got up: the trip ends, and on a window she stays on it (a monitor's bottom needs no following).</summary>
+    void StayStanding(Trip trip)
+    {
+        EndTrip(false);
+        if (trip.Surface != IntPtr.Zero && WindowManager.Instance.GetWindowRect(trip.Surface, out RectInt r))
+            _stand = new Stand { Window = trip.Surface, Settled = true, Last = r.position, Name = WindowManager.Instance.GetClassName(trip.Surface) };
+        SitDebug($"stands on {(_stand != null ? _stand.Name : "the bottom of a monitor")}", false);
+    }
+
     void StopStanding(string why)
     {
         if (_stand == null) return;
