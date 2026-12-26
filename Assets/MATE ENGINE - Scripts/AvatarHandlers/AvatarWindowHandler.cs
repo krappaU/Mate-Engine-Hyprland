@@ -229,7 +229,15 @@ public partial class AvatarWindowHandler : MonoBehaviour
             _prevLossyScale = transform.lossyScale;
         }
 
-        if (!SaveLoadHandler.Instance.data.enableWindowSitting) { ClearSnapAndHide(); return; }
+        if (!SaveLoadHandler.Instance.data.enableWindowSitting)
+        {
+            wasDragging = false;
+            // (a sit pose's preview shows it where she stands)
+            if (_preview != null && snappedHWND == IntPtr.Zero) return;
+            if (snappedHWND != IntPtr.Zero || wasSitting || animator.GetBool("isWindowSit")) ClearSnapAndHide();
+            wasSitting = false;
+            return;
+        }
         if (IsSitBlocked()) { if (snappedHWND != IntPtr.Zero) ClearSnapAndHide(); return; }
 
         bool isWindowSitNow = animator.GetBool("isWindowSit");
@@ -301,7 +309,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         }
         else if (!controller.isDragging && snappedHWND != IntPtr.Zero) FollowSnapped(false);
         
-        if (animator.GetBool("isBigScreenAlarm"))
+        if ((snappedHWND != IntPtr.Zero || isWindowSitNow) && animator.GetBool("isBigScreenAlarm"))
         {
             if (isWindowSitNow) animator.SetBool("isWindowSit", false);
             ClearSnapAndHide();

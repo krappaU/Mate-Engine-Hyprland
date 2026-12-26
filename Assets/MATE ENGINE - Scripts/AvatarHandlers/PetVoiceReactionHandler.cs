@@ -1,7 +1,6 @@
 ﻿using System;
 using UnityEngine;
 using System.Collections.Generic;
-using System.Reflection;
 using Random = UnityEngine.Random;
 
 public class PetVoiceReactionHandler : MonoBehaviour
@@ -90,7 +89,6 @@ public class PetVoiceReactionHandler : MonoBehaviour
     readonly HashSet<int> globalWhitelistHashes = new HashSet<int>();
 
     AvatarBigScreenHandler cachedBigScreen;
-    FieldInfo bigScreenFlag;
     bool bigScreenBlocked;
     float nextCheck;
 
@@ -158,12 +156,15 @@ public class PetVoiceReactionHandler : MonoBehaviour
             }
         }
 
-        if (cachedBigScreen == null)
-            cachedBigScreen = FindFirstObjectByType<AvatarBigScreenHandler>();
-        if (cachedBigScreen != null && bigScreenFlag == null)
-            bigScreenFlag = cachedBigScreen.GetType().GetField("isBigScreenActive", BindingFlags.NonPublic | BindingFlags.Instance);
+        FindBigScreen();
 
         hasSetup = true;
+    }
+
+    void FindBigScreen()
+    {
+        cachedBigScreen = avatarAnimator != null ? avatarAnimator.GetComponentInParent<AvatarBigScreenHandler>() : null;
+        if (cachedBigScreen == null) cachedBigScreen = FindFirstObjectByType<AvatarBigScreenHandler>();
     }
 
     void Update()
@@ -173,18 +174,9 @@ public class PetVoiceReactionHandler : MonoBehaviour
 
         if (Time.time >= nextCheck)
         {
-            if (cachedBigScreen == null && bigScreenFlag == null)
-            {
-                cachedBigScreen = FindFirstObjectByType<AvatarBigScreenHandler>();
-                if (cachedBigScreen != null)
-                    bigScreenFlag = cachedBigScreen.GetType().GetField("isBigScreenActive", BindingFlags.NonPublic | BindingFlags.Instance);
-            }
-            bigScreenBlocked = false;
-            if (cachedBigScreen != null && bigScreenFlag != null)
-            {
-                var v = bigScreenFlag.GetValue(cachedBigScreen) as bool?;
-                bigScreenBlocked = v == true;
-            }
+            // (gone with the model it was on: the new one's)
+            if (cachedBigScreen == null) FindBigScreen();
+            bigScreenBlocked = cachedBigScreen != null && cachedBigScreen.IsBigScreenActive;
             nextCheck = Time.time + checkInterval;
         }
 
@@ -417,10 +409,14 @@ public class PetVoiceReactionHandler : MonoBehaviour
 
     bool IsOccludedByOS()
     {
+        // on a layer surface the compositor says whether the pointer is on her: nothing covers her then
+        if (APIs.Wayland.LayerInput.Active) return !APIs.Wayland.LayerInput.PointerInside;
         ResolveWindowHandle();
         if (_unityHwnd == IntPtr.Zero) return false;
         if (!WindowManager.Instance.GetMousePosition(out var p)) return false;
         var stackingList = WindowManager.Instance.GetClientStackingList();
+        // (Hyprland's list leaves her window out: topmost, she is above the others)
+        if (!stackingList.Contains(_unityHwnd) && (SaveLoadHandler.Instance == null || SaveLoadHandler.Instance.data.isTopmost)) return false;
         for (int i = stackingList.Count - 1; i >= 0; i--)
         {
             var win = stackingList[i];

@@ -12,6 +12,8 @@ public class TrackingPermission
     public bool allowHead = true, allowSpine = true, allowEye = true;
 }
 
+// (before AvatarWindowHandler, whose pose blends start from the pose with the tracking in it)
+[DefaultExecutionOrder(-10)]
 [RequireComponent(typeof(Animator))]
 public class AvatarMouseTracking : MonoBehaviour
 {
@@ -165,7 +167,7 @@ public class AvatarMouseTracking : MonoBehaviour
         if (!spineBone || !spineDriver) return;
         float targetW = IsAllowed("Spine") ? 1f : 0f;
         spineTrackingWeight = Mathf.MoveTowards(spineTrackingWeight, targetW, Time.deltaTime * spineFadeSpeed);
-        float normY = Mathf.Clamp01(WindowManager.Instance.GetMousePosition().x / Screen.width);
+        float normY = Mathf.Clamp01(mouseExact.x / Screen.width);
         float targetY = Mathf.Lerp(spineMinRotation, spineMaxRotation, normY);
         spineDriver.localRotation = Quaternion.Slerp(spineDriver.localRotation, Quaternion.Euler(0f, -targetY, 0f), Time.deltaTime * spineSmoothness);
         var baseRot = spineBone.localRotation;

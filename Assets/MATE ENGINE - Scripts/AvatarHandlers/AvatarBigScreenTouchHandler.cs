@@ -125,8 +125,8 @@ public class AvatarBigScreenTouchHandler : MonoBehaviour
         }
 
         // ColliderObjekt an Mausposition setzen (auf 3D-Position in Avatarn�he)
-        var mousePos = WindowManager.Instance.GetMousePosition();
-        Vector3 mouse = new(mousePos.x, mousePos.y);
+        // (in the window, from its bottom left, as ScreenToWorldPoint takes it)
+        Vector3 mouse = MEInput.mousePosition;
         float zDist = 1.0f;
         if (bigScreenHandler.attachBone != HumanBodyBones.LastBone)
         {

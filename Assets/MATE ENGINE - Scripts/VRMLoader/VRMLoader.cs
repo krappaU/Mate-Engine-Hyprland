@@ -115,8 +115,13 @@ public class VRMLoader : MonoBehaviour
         isLoading = false;
     }
 
+    // counts what was picked: a model that is done loading after another one was picked is dropped
+    private int loadVersion;
+
     public async void LoadVRM(string path)
     {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        int version = ++loadVersion;
         if (path.EndsWith(".me", StringComparison.OrdinalIgnoreCase))
         {
             LoadAssetBundleModel(path);
@@ -156,10 +161,11 @@ public class VRMLoader : MonoBehaviour
             if (fileData == null || fileData.Length == 0) return;
 
             GameObject loadedModel = null;
+            RuntimeGltfInstance loadedGltf = null;
 
             try
             {
-                using var glbData = new GlbFileParser(path).Parse();
+                using var glbData = new GlbBinaryParser(fileData, path).Parse();
                 var vrm10Data = Vrm10Data.Parse(glbData);
                 if (vrm10Data != null)
                 {
@@ -168,7 +174,7 @@ public class VRMLoader : MonoBehaviour
                     if (instance10.Root != null)
                     {
                         loadedModel = instance10.Root;
-                        currentGltf = instance10;
+                        loadedGltf = instance10;
                         loadedModel.AddComponent<GltfInstanceDisposer>().Bind(instance10);
                     }
 
@@ -189,7 +195,7 @@ public class VRMLoader : MonoBehaviour
                         if (instance.Root != null)
                         {
                             loadedModel = instance.Root;
-                            currentGltf = instance;
+                            loadedGltf = instance;
                             loadedModel.AddComponent<GltfInstanceDisposer>().Bind(instance);
                         }
 
@@ -203,8 +209,14 @@ public class VRMLoader : MonoBehaviour
             }
 
             if (loadedModel == null) return;
+            if (this == null || version != loadVersion)
+            {
+                Destroy(loadedModel);
+                return;
+            }
 
             FinalizeLoadedModel(loadedModel, path);
+            currentGltf = loadedGltf;
             if (SaveLoadHandler.Instance != null)
             {
                 SaveLoadHandler.Instance.data.selectedModelPath = path;
@@ -435,17 +447,21 @@ public class VRMLoader : MonoBehaviour
 
     private void EnableMainModel()
     {
+        ++loadVersion; // (a model still loading isn't wanted any more)
         if (mainModel != null)
             mainModel.SetActive(true);
     }
 
     private void ClearPreviousCustomModel(bool skipRawImageCleanup = false)
     {
+        currentModel = null;
         if (customModelOutput != null)
         {
             foreach (Transform child in customModelOutput.transform)
             {
                 if (child.gameObject == mainModel) continue;
+                // (it is only destroyed at the end of the frame)
+                child.gameObject.SetActive(false);
                 CleanupRawImages(child.gameObject);
                 Destroy(child.gameObject);
             }
