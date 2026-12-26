@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using APIs.Wayland;
 
 public class AvatarBigScreenHandler : MonoBehaviour
 {
@@ -105,6 +106,8 @@ public class AvatarBigScreenHandler : MonoBehaviour
                 break;
             }
         }
+        // sliding in and out she moves further per frame than the partial readback's margin
+        if (isFading || isInDesktopTransition) WaylandLayerHost.RequestFullReadback();
         if (isBigScreenActive && MainCamera != null && bone != null && avatarAnimator != null && !isFading && !isInDesktopTransition)
             UpdateBigScreenCamera();
     }
@@ -241,6 +244,13 @@ public class AvatarBigScreenHandler : MonoBehaviour
                     2f * Mathf.Atan((headHeight * buffer) / (2f * dist)) * Mathf.Rad2Deg, 10f, 60f);
             }
         }
+        if (!fadeIn && unityWindow != IntPtr.Zero && originalRectSet)
+        {
+            // (still out of view, and in big screen mode, until the window has its size back)
+            WindowManager.Instance.SetWindowPosition(originalWindowRect.position);
+            WindowManager.Instance.SetWindowSize(originalWindowRect.size);
+            yield return WaitForWindowWidth(originalWindowRect.width);
+        }
         isFading = false;
 
         if (!fadeIn)
@@ -249,11 +259,6 @@ public class AvatarBigScreenHandler : MonoBehaviour
             if (avatarAnimator != null) avatarAnimator.SetBool(IsBigScreen, false);
             if (avatarAnimatorController != null) avatarAnimatorController.BlockDraggingOverride = false;
             if (moveCanvas != null && moveCanvasWasActive) moveCanvas.SetActive(true);
-            if (unityWindow != IntPtr.Zero && originalRectSet)
-            {
-                WindowManager.Instance.SetWindowPosition(originalWindowRect.position);
-                WindowManager.Instance.SetWindowSize(new Vector2Int(originalWindowRect.width, originalWindowRect.height));
-            }
             if (MainCamera != null)
             {
                 MainCamera.transform.position = originalCamPos;
@@ -264,6 +269,20 @@ public class AvatarBigScreenHandler : MonoBehaviour
         }
     }
     
+    /// <summary>The big screen window's width for its height, as far as the monitor is that wide.</summary>
+    const float BigScreenAspect = 2.5f;
+
+    /// <summary>
+    /// Waits until the window has the width it was asked to have (a moment at most): Unity's, and what is on screen (the
+    /// layer surface gets it with a later frame; where she is on the desktop is measured from both).
+    /// </summary>
+    IEnumerator WaitForWindowWidth(int width)
+    {
+        float until = Time.unscaledTime + 0.7f;
+        while (Time.unscaledTime < until && (Screen.width != width ||
+               !WindowManager.Instance.GetWindowRect(unityWindow, out RectInt r) || r.width != width)) yield return null;
+    }
+
     private RectInt FindBestMonitorRect(RectInt windowRect)
     {
         if (WindowManager.Instance == null) return new RectInt(0, 0, Screen.currentResolution.width, Screen.currentResolution.height);
@@ -320,9 +339,18 @@ public class AvatarBigScreenHandler : MonoBehaviour
                 // centered on the monitor the window is mostly on, at its bottom (the center used to be computed as
                 // (x + width) / 2, which is only right for the monitor at x = 0)
                 RectInt monitor = FindBestMonitorRect(windowRect);
-                WindowManager.Instance.SetWindowPosition(monitor.x + (monitor.width - windowRect.width) / 2, monitor.y + monitor.height - windowRect.height);
+                // and wider: she leans far to the side in some poses, and the window cut her off there (the same zoom:
+                // the camera's view is as tall as before)
+                int width = Mathf.Max(windowRect.width, Mathf.Min(monitor.width, Mathf.RoundToInt(windowRect.height * BigScreenAspect)));
+                WindowManager.Instance.SetWindowPosition(monitor.x + (monitor.width - width) / 2, monitor.y + monitor.height - windowRect.height);
                 originalWindowRect = windowRect;
                 originalRectSet = true;
+                if (width != windowRect.width)
+                {
+                    WindowManager.Instance.SetWindowSize(new Vector2Int(width, windowRect.height));
+                    // (she is out of view meanwhile)
+                    yield return WaitForWindowWidth(width);
+                }
             }
         }
         if (!toFadeY && MainCamera != null)

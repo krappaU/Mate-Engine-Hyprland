@@ -40,6 +40,7 @@ public class WindowRoom : MonoBehaviour
     // compensation in effect
     int appliedExtra;
     float appliedOrthoDelta;
+    float appliedWide = 1f; // big screen mode's window: how many times wider than the size setting's
     readonly Dictionary<CanvasScaler, Vector2> baseReferences = new();
     float nextScalerScan;
 
@@ -72,8 +73,14 @@ public class WindowRoom : MonoBehaviour
 
     void Update()
     {
-        // big screen mode sizes the window and moves the camera itself: leave it all as it is meanwhile
-        if (BigScreenActive()) return;
+        // big screen mode sizes the window and moves the camera itself: leave it all as it is meanwhile, except that the
+        // menus don't grow with its wider window
+        if (BigScreenActive())
+        {
+            float wide = Mathf.Max(1f, Screen.width / (float)BaseSize().x);
+            if (!Mathf.Approximately(wide, appliedWide)) ScaleCanvases(appliedExtra, wide);
+            return;
+        }
         Compensate();
         if (Time.unscaledTime >= nextCheck)
         {
@@ -93,7 +100,7 @@ public class WindowRoom : MonoBehaviour
         // (another width: the size setting is changing, a zoom; no extra room then)
         int extra = w == b.x && h > b.y ? h - b.y : 0;
         bool rescan = Time.unscaledTime >= nextScalerScan;
-        if (extra == appliedExtra && !rescan) return;
+        if (extra == appliedExtra && appliedWide == 1f && !rescan) return;
 
         var cam = Camera.main;
         if (cam != null && cam.orthographic)
@@ -116,13 +123,22 @@ public class WindowRoom : MonoBehaviour
                 baseReferences[scaler] = scaler.referenceResolution;
             }
         }
-        // the canvases scale with the window: a taller reference by the same factor keeps their scale
-        float factor = (b.y + extra) / (float)b.y;
-        foreach (var kv in baseReferences)
-            if (kv.Key != null) kv.Key.referenceResolution = new Vector2(kv.Value.x, kv.Value.y * factor);
+        ScaleCanvases(extra, 1f);
 
         appliedExtra = extra;
         ExtraHeight = extra;
+    }
+
+    /// <summary>
+    /// The canvases scale with the window: a taller (or wider) reference by the same factor keeps their scale.
+    /// </summary>
+    void ScaleCanvases(int extra, float wide)
+    {
+        int height = BaseSize().y;
+        float tall = (height + extra) / (float)height;
+        foreach (var kv in baseReferences)
+            if (kv.Key != null) kv.Key.referenceResolution = new Vector2(kv.Value.x * wide, kv.Value.y * tall);
+        appliedWide = wide;
     }
 
     void Decide()

@@ -57,6 +57,7 @@ namespace APIs.Wayland
         const float FullReadAfterInputSeconds = 0.5f;
         static readonly bool PartialReadback = Environment.GetEnvironmentVariable("MATEENGINE_LAYER_FULL_READBACK") != "1";
         RectInt _readRect;
+        Vector2Int _readRectFor; // the frame size it is in
         int _framesSinceFullRead = int.MaxValue;
         float _fullReadUntil;
         const float InitialPlacementTimeout = 3f;
@@ -267,16 +268,19 @@ namespace APIs.Wayland
         /// <summary>The layer surface exists (it is made with the first frame).</summary>
         public bool SurfaceCreated => _surfaceCreated;
 
-        /// <summary>Size of the surface: the size of Unity's back buffer.</summary>
+        /// <summary>Size of the surface: the size of Unity's back buffer (before the first frame: Unity's window size).</summary>
         public Vector2Int Size
         {
-            get { lock (_lock) return _size; }
+            get { lock (_lock) return SizeLocked; }
         }
 
         public RectInt Rect
         {
-            get { lock (_lock) return new RectInt(_position, _size); }
+            get { lock (_lock) return new RectInt(_position, SizeLocked); }
         }
+
+        // (never 0x0: positions and sizes on screen are scaled by it)
+        Vector2Int SizeLocked => _size != Vector2Int.zero ? _size : _screenSize;
 
         public bool Visible
         {
@@ -327,7 +331,7 @@ namespace APIs.Wayland
             {
                 if (_positionKnown)
                     return;
-                var size = _size != Vector2Int.zero ? _size : _screenSize;
+                var size = SizeLocked;
                 _position = new Vector2Int(monitor.x + (monitor.width - size.x) / 2, monitor.y + (monitor.height - size.y) / 2);
                 _positionKnown = true;
                 _positionDirty = true;
@@ -557,10 +561,9 @@ namespace APIs.Wayland
                 _keyboardMode = keyboard;
                 MEWayland.mew_surface_set_keyboard(keyboard);
             }
-            // exact input region from alpha; everything clickable while the avatar fills the screen
-            bool bigScreen = AvatarBigScreenHandler.ActiveHandlers.Count > 0 && AvatarBigScreenHandler.ActiveHandlers[0] &&
-                             AvatarBigScreenHandler.ActiveHandlers[0].IsBigScreenActive;
-            var input = bigScreen ? MEWayland.InputFull : MEWayland.InputAlpha;
+            // exact input region from alpha (in big screen mode too: its window is about as wide as the monitor, and
+            // would keep clicks from the windows next to her)
+            var input = MEWayland.InputAlpha;
             if (input != _inputMode)
             {
                 _inputMode = input;
@@ -604,7 +607,7 @@ namespace APIs.Wayland
                 var region = new RectInt(0, 0, w, h);
                 if (PartialReadback && _surfaceCreated && _framesSinceFullRead < FullReadEveryFrames &&
                     Time.unscaledTime >= _fullReadUntil && _readRect.width > 0 && _readRect.height > 0 &&
-                    _readRect.xMax <= w && _readRect.yMax <= h)
+                    _readRectFor == new Vector2Int(w, h))
                     region = _readRect;
                 bool full = region.width == w && region.height == h;
                 _framesSinceFullRead = full ? 0 : _framesSinceFullRead + 1;
@@ -652,10 +655,13 @@ namespace APIs.Wayland
         /// <summary>The area to read back next: around this frame's content.</summary>
         void UpdateReadRect(RectInt content, RectInt region, int w, int h)
         {
+            _readRectFor = new Vector2Int(w, h);
             if (content.width <= 0 || content.height <= 0)
             {
-                // nothing visible: a full frame now and then is enough to notice it coming back
-                _readRect = new RectInt(0, 0, 1, 1);
+                // nothing visible: she may come back anywhere, so read whole frames until she does (a small area here
+                // blinks when she does: several readbacks are in flight, and those that still miss her alternate with
+                // those that don't)
+                _readRect = new RectInt(0, 0, w, h);
                 return;
             }
             bool full = region.width == w && region.height == h;

@@ -28,6 +28,9 @@ public partial class AvatarWindowHandler
     // after the drop: she looks for an edge once she stands, or gives up after this long
     const float StandLookSeconds = 1.5f;
 
+    AvatarBigScreenHandler _bigScreen;
+    AvatarBigScreenHandler BigScreen => _bigScreen != null ? _bigScreen : _bigScreen = GetComponent<AvatarBigScreenHandler>();
+
     /// <summary>How near (px) her soles must be to an edge for her to step onto it.</summary>
     static float StandReach(float hipHeight) => Mathf.Clamp(hipHeight * 0.3f, 24f, 90f);
 
@@ -72,7 +75,8 @@ public partial class AvatarWindowHandler
                 FindEdgeToStandOn();
             }
         }
-        if (_stand == null) return;
+        // (big screen mode has the window elsewhere, and puts it back: she catches up with the edge then)
+        if (_stand == null || (BigScreen != null && BigScreen.IsBigScreenActive)) return;
         if (!_stand.Settled) StepOntoEdge();
         else if (_stand.Window != IntPtr.Zero) FollowStoodOn();
     }

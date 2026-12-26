@@ -113,6 +113,7 @@ struct view {
     struct shm_buffer *queued; /* filled frame waiting for this surface's frame callback */
     struct rect shown;         /* content of the frame last committed: what the next damage must also cover */
     int full_damage;           /* the next commit damages the whole buffer (new surface, size, or remap) */
+    int size_stale;            /* the size changed: send it with the first buffer of that size */
     int margins_stale;         /* the position changed with a resize: send it with the first buffer of the new size */
     int blank;                 /* hidden: shows a transparent frame since blank_ms (see view_blank) */
     uint64_t blank_ms;
@@ -1194,6 +1195,7 @@ static void view_teardown(struct view *v)
     v->queued = NULL;
     v->configured = 0;
     v->size_pending = 0;
+    v->size_stale = 0;
     v->mapped = 0;
     v->sent_mode = -1;
     v->blank = 0;
@@ -1231,6 +1233,8 @@ static struct view *view_build(struct output *o)
     wl_surface_commit(v->wl);
     v->configured = 0;
     v->size_pending = 0;
+    v->size_stale = 0;
+    v->margins_stale = 0;
     v->mapped = 0;
     v->queued = NULL;
     v->sent_serial = 0;
@@ -1386,10 +1390,15 @@ static const uint32_t *frame_row(const struct frame *f, int y)
 }
 
 /*
- * One pass over the frame: the bounding box of its non-transparent pixels (in surface coordinates) and, with
- * want_mask, the input mask of the whole surface. Rows without any alpha are skipped after a cheap OR over the
- * row: most of the avatar window is transparent.
+ * One pass over the frame: the bounding box of its pixels that show (in surface coordinates) and, with want_mask, the
+ * input mask of the whole surface. Additive effects (the chibi hearts and their glow) have color but no alpha: they
+ * show, so they count for the box (what is outside of it is neither copied nor cleared later), but not for the input.
+ * The empty background isn't exactly zero, though: Unity's dithering leaves colors of 1 all over it (SHOWS leaves them
+ * out, or the box would always be the whole window).
+ * Empty rows are skipped after a cheap OR over the row: most of the avatar window is transparent.
  */
+#define SHOWS 0xFFFEFEFEu /* any alpha, or a color channel of 2 or more */
+
 static struct rect scan_frame(const struct frame *f, int w, int h, int want_mask)
 {
     int cell = g.s.cell > 0 ? g.s.cell : 1;
@@ -1408,18 +1417,18 @@ static struct rect scan_frame(const struct frame *f, int w, int h, int want_mask
         uint32_t any = 0;
         for (int x = 0; x < f->rw; x++)
             any |= p[x];
-        if (!(any & 0xFF000000u))
+        if (!(any & SHOWS))
             continue;
         int x0 = 0, x1 = f->rw;
-        while (!(p[x0] & 0xFF000000u))
+        while (!(p[x0] & SHOWS))
             x0++;
-        while (!(p[x1 - 1] & 0xFF000000u))
+        while (!(p[x1 - 1] & SHOWS))
             x1--;
         if (f->rx + x0 < bb.x0) bb.x0 = f->rx + x0;
         if (f->rx + x1 > bb.x1) bb.x1 = f->rx + x1;
         if (y < bb.y0) bb.y0 = y;
         if (y + 1 > bb.y1) bb.y1 = y + 1;
-        if (want_mask) {
+        if (want_mask && (any & 0xFF000000u)) {
             uint8_t *mrow = g.s.mask + (size_t)(y / cell) * (size_t)mw;
             for (int x = x0; x < x1; x++)
                 if ((p[x] >> 24) >= threshold)
@@ -1837,7 +1846,7 @@ MEW_API void mew_surface_set_position(int x, int y)
         if (!v->used || !v->wl)
             continue;
         /* waiting for the buffer of a new size: the new position goes with it */
-        if (v->margins_stale || v->size_pending) {
+        if (v->margins_stale || v->size_pending || v->size_stale) {
             v->margins_stale = 1;
             continue;
         }
@@ -2050,7 +2059,8 @@ MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, in
     if (!g.s.visible)
         return 0;
     if (width != g.s.width || height != g.s.height) {
-        /* resize: request the new size and wait for the configure before attaching */
+        /* resize: the new size goes with the first buffer of it, in the same commit (on its own, the compositor stretches
+           the old frame to it until that buffer comes) */
         g.s.width = width;
         g.s.height = height;
         /* a position that comes with the resize (e.g. growing upwards): applied with the first buffer of the new size,
@@ -2066,16 +2076,19 @@ MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, in
             struct view *v = &g.s.views[i];
             if (!v->used || !v->layer)
                 continue;
-            zwlr_layer_surface_v1_set_size(v->layer, (uint32_t)width, (uint32_t)height);
             if (moved)
                 v->margins_stale = 1;
-            v->size_pending = 1;
             v->full_damage = 1;
+            if (v->configured && v->mapped) {
+                v->size_stale = 1;
+                continue;
+            }
+            /* nothing of it on screen yet: wait for the configure before attaching */
+            zwlr_layer_surface_v1_set_size(v->layer, (uint32_t)width, (uint32_t)height);
+            v->size_pending = 1;
             wl_surface_commit(v->wl);
         }
         reconcile_views();
-        wl_display_flush(g.display);
-        return 0;
     }
 
     struct frame f = { (const uint8_t *)rgba, stride, rx, ry, rw, rh, flip_y };
@@ -2125,7 +2138,12 @@ static void present(struct view *v, struct shm_buffer *b)
         v->kb_mode = g.s.keyboard;
     }
     /* a position that waited for this size (see mew_surface_set_position_on_resize): in this commit */
-    int moved = v->margins_stale && b->width == g.s.width && b->height == g.s.height;
+    int right_size = b->width == g.s.width && b->height == g.s.height;
+    if (v->size_stale && right_size) {
+        zwlr_layer_surface_v1_set_size(v->layer, (uint32_t)b->width, (uint32_t)b->height);
+        v->size_stale = 0;
+    }
+    int moved = v->margins_stale && right_size;
     if (moved) {
         view_apply_margins(v);
         v->margins_stale = 0;
