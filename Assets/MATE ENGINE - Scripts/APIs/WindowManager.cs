@@ -134,6 +134,9 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     private Vector2 _lastPos;
     private float _nextDragLog;
 
+    /// <summary>Dragging moves the window up and down only (she hides at a side edge).</summary>
+    public bool HoldDragX { get; set; }
+
     private void Update()
     {
         if (NativeWayland.IsSession)
@@ -150,6 +153,9 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
             // height here made it stand up and sit down again over and over, e.g. at the top of the screen.
             if (_sittingOn != IntPtr.Zero)
                 newPos.y = GetWindowPosition().y;
+            // hiding at a side edge: AvatarHideHandler keeps her hand on it
+            if (HoldDragX)
+                newPos.x = GetWindowPosition().x;
             if (WaylandLayerHost.DebugLog && Time.unscaledTime >= _nextDragLog)
             {
                 _nextDragLog = Time.unscaledTime + 0.1f;

@@ -7,9 +7,12 @@ using System;
 /// </summary>
 public class AvatarHideHandler : MonoBehaviour
 {
+    [Tooltip("Dragged with the cursor this close to an outer side edge, she hides there")]
     public int snapThresholdPx = 12;
-    public int unsnapThresholdPx = 24;
-    public int edgeInsetPx = 0;
+    [Tooltip("Dragged this far back in from there, she comes out")]
+    public int releaseDragPx = 90;
+    [Tooltip("How far inside the edge her hands are (1 = her hip height; more shows more of her)")]
+    [Range(-0.5f, 0.5f)] public float gripInset = -0.05f;
     public bool enableSmoothing = true;
     [Range(0.01f, 0.5f)] public float smoothingTime = 0.10f;
     public float smoothingMaxSpeed = 6000f;
@@ -22,6 +25,7 @@ public class AvatarHideHandler : MonoBehaviour
 
     Transform leftHand;
     Transform rightHand;
+    Transform hips;
     Camera cam;
 
     enum Side { None, Left, Right }
@@ -33,6 +37,12 @@ public class AvatarHideHandler : MonoBehaviour
     bool smoothingActive;
     bool wasDragging;
     float snappedAt;
+    int referenceInward;    // how far in the cursor was when she hid, or was taken hold of while hiding
+    bool ignoreHips;        // just dragged out from the edge: her hips swing past it again as the pose changes
+
+    // what is kept on the edge: a point of hers, fixed once she is in the pose (her hands move in the clip, the window doesn't)
+    bool gripFixed;
+    Vector3 grip;
 
     /// <summary>She peeks out from a side edge.</summary>
     public bool Peeking => snappedSide != Side.None;
@@ -51,11 +61,12 @@ public class AvatarHideHandler : MonoBehaviour
     /// </summary>
     public bool PeekFrom(bool left)
     {
-        if (snappedSide != Side.None || animator == null || controller == null || controller.isDragging) return false;
+        if (snappedSide != Side.None || animator == null || controller == null || controller.isDragging || AnyOn(EndsHiding)) return false;
         if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wr)) return false;
         peekedFrom = wr.position;
         comingOut = false;
         snappedSide = left ? Side.Left : Side.Right;
+        gripFixed = false;
         SetHide(left, !left);
         // (the controller enters the hiding states only from Drag: dragged against the edge)
         animator.CrossFadeInFixedTime(left ? HideLeftState : HideRightState, 0.3f);
@@ -77,10 +88,7 @@ public class AvatarHideHandler : MonoBehaviour
         // she was)
         if (!byHerself) return;
         animator.CrossFadeInFixedTime(IdleState, 0.3f);
-        comingOut = true;
-        comingOutSince = Time.unscaledTime;
-        smoothingActive = enableSmoothing;
-        velX = velY = 0;
+        ComeIn();
     }
 
     /// <summary>She is stepping back out from a side edge (peeked by herself).</summary>
@@ -103,6 +111,7 @@ public class AvatarHideHandler : MonoBehaviour
         {
             leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
             rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+            hips = animator.GetBoneTransform(HumanBodyBones.Hips);
         }
         cam = Camera.main;
         if (cam == null) cam = FindObjectOfType<Camera>();
@@ -112,11 +121,80 @@ public class AvatarHideHandler : MonoBehaviour
     {
         SetHide(false, false);
         snappedSide = Side.None;
+        // (the built-in model is only switched off, and comes back with this)
+        PeekingByHerself = comingOut = comeInLater = smoothingActive = gripFixed = ignoreHips = false;
+        HoldDrag(false);
+    }
+
+    // what ends hiding when it starts (and she can't be hidden while it is on)
+    static readonly string[] EndsHiding = { "isBigScreen", "isBigScreenAlarm", "isWindowSit", "isSitting", "IsSleeping", "isCustomDancing", "isWaitingForDancing" };
+    // these put the window back where she hid when they end: she comes in then
+    static readonly string[] BigScreen = { "isBigScreen", "isBigScreenAlarm" };
+    // the controller gets her to these from hiding
+    static readonly string[] Sits = { "isWindowSit", "isSitting" };
+    bool comeInLater;
+
+    bool AnyOn(string[] bools)
+    {
+        foreach (var name in bools)
+            if (animator.GetBool(name)) return true;
+        return false;
+    }
+
+    /// <summary>Something else started while she hides (the big screen, a dance, sleep...): she comes out.</summary>
+    void ReleaseForOthers()
+    {
+        bool big = AnyOn(BigScreen);
+        if (comeInLater && !big)
+        {
+            comeInLater = false;
+            if (!controller.isDragging) ComeIn();
+        }
+        if (snappedSide == Side.None || !big && !AnyOn(EndsHiding)) return;
+        bool left = snappedSide == Side.Left, byHerself = PeekingByHerself;
+        Unsnap();
+        if (controller.isDragging) return;
+        if (!big && !AnyOn(Sits) && !animator.IsInTransition(0)) animator.CrossFadeInFixedTime(IdleState, 0.3f);
+        if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wr)) return;
+        if (!byHerself)
+        {
+            // dragged there: far enough in for all of her to show (from where she stands: hiding, she leans in from there)
+            var head = animator.GetBoneTransform(HumanBodyBones.Head);
+            if (DesktopX(transform.position) is not { } standsX || hips == null || head == null || !GetUnityClientRect(out RectInt client)) return;
+            float px = client.height / Mathf.Max(1f, cam.pixelHeight);
+            int room = Mathf.RoundToInt(Mathf.Abs(cam.WorldToScreenPoint(head.position).y - cam.WorldToScreenPoint(hips.position).y) * px);
+            RectInt mon = GetMonitorFromWindow(unityHWND);
+            peekedFrom = new Vector2Int(wr.x + (left ? mon.x + room : mon.xMax - room) - standsX, wr.y);
+        }
+        if (big) comeInLater = true;
+        else ComeIn();
+    }
+
+    /// <summary>The window slides sideways to peekedFrom.</summary>
+    void ComeIn()
+    {
+        comingOut = true;
+        comingOutSince = Time.unscaledTime;
+        smoothingActive = enableSmoothing;
+        velX = velY = 0;
+    }
+
+    /// <summary>She stops hiding (or coming out), and something else moves the window now.</summary>
+    public void LetGo()
+    {
+        comingOut = comeInLater = false;
+        if (snappedSide != Side.None) Unsnap();
+    }
+
+    static void HoldDrag(bool on)
+    {
+        if (WindowManager.Instance != null) WindowManager.Instance.HoldDragX = on;
     }
 
     void Update()
     {
         if (unityHWND == IntPtr.Zero || animator == null || controller == null) return;
+        ReleaseForOthers();
 
         if (controller.isDragging && !wasDragging)
         {
@@ -129,36 +207,35 @@ public class AvatarHideHandler : MonoBehaviour
                 cursorOffsetY = cp.y - wr.y;
                 smoothingActive = false;
                 velX = velY = 0;
+                if (snappedSide != Side.None) referenceInward = Inward(cp, GetCurrentMonitorRect(cp), snappedSide);
             }
         }
 
         if (controller.isDragging)
         {
             if (!WindowManager.Instance.GetMousePosition(out Vector2Int cp)) { wasDragging = controller.isDragging; return; }
-            if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wrCur)) { wasDragging = controller.isDragging; return; }
             RectInt mon = GetCurrentMonitorRect(cp);
             if (mon.width <= 0 || mon.height <= 0) { wasDragging = controller.isDragging; return; }
 
-            float anchorLeftDesk = GetAnchorDesktopX(Side.Left);
-            float anchorRightDesk = GetAnchorDesktopX(Side.Right);
-            if (anchorLeftDesk < 0) anchorLeftDesk = wrCur.x + Math.Max(1, wrCur.width / 2);
-            if (anchorRightDesk < 0) anchorRightDesk = wrCur.x + Math.Max(1, wrCur.width / 2);
-
-            // only outer edges hide the avatar; between two monitors it just moves on to the next one
-            bool nearLeft = anchorLeftDesk - mon.x <= Math.Max(1, snapThresholdPx) && !HasNeighbour(mon, Side.Left, cp.y);
-            bool nearRight = mon.x + mon.width - anchorRightDesk <= Math.Max(1, snapThresholdPx) && !HasNeighbour(mon, Side.Right, cp.y);
-
+            // the cursor at the edge, or her hips past it.
+            // Only outer edges hide the avatar; between two monitors it just moves on to the next one
+            int? hipsX = DesktopX(hips);
+            if (hipsX > mon.x + releaseDragPx && hipsX < mon.xMax - releaseDragPx) ignoreHips = false;
+            if (ignoreHips) hipsX = null;
+            bool nearLeft = (Inward(cp, mon, Side.Left) <= snapThresholdPx || hipsX < mon.x) && !HasNeighbour(mon, Side.Left, cp.y);
+            bool nearRight = (Inward(cp, mon, Side.Right) <= snapThresholdPx || hipsX > mon.xMax) && !HasNeighbour(mon, Side.Right, cp.y);
             if (snappedSide == Side.None)
             {
-                if (nearLeft) SnapTo(Side.Left, cp, mon);
+                if (AnyOn(EndsHiding)) { } // (not now)
+                else if (nearLeft) SnapTo(Side.Left, cp, mon);
                 else if (nearRight) SnapTo(Side.Right, cp, mon);
             }
             else
             {
-                if (Time.unscaledTime >= snappedAt + unsnapGraceTime)
+                if (Time.unscaledTime >= snappedAt + unsnapGraceTime && Inward(cp, mon, snappedSide) - referenceInward > releaseDragPx)
                 {
-                    if (snappedSide == Side.Left && (cp.x - mon.x) > Math.Max(1, unsnapThresholdPx)) Unsnap();
-                    else if (snappedSide == Side.Right && (mon.x + mon.width - cp.x) > Math.Max(1, unsnapThresholdPx)) Unsnap();
+                    Unsnap();
+                    ignoreHips = true;
                 }
             }
 
@@ -167,12 +244,7 @@ public class AvatarHideHandler : MonoBehaviour
                 if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wr2)) { wasDragging = controller.isDragging; return; }
                 RectInt monNow = GetCurrentMonitorRect(cp);
 
-                int anchorDesk = GetAnchorDesktopX(snappedSide);
-                if (anchorDesk < 0) anchorDesk = wr2.x + Math.Max(1, wr2.width / 2);
-                int anchorWinX = Mathf.Clamp(anchorDesk - wr2.x, 0, Math.Max(1, wr2.width));
-
-                int desiredAnchorDesk = snappedSide == Side.Left ? monNow.x + edgeInsetPx : monNow.x + monNow.width - edgeInsetPx;
-                int tx = desiredAnchorDesk - anchorWinX;
+                int tx = GripAtEdge(wr2, monNow);
 
                 int ty = cp.y - cursorOffsetY;
 
@@ -182,6 +254,7 @@ public class AvatarHideHandler : MonoBehaviour
         }
         else
         {
+            ignoreHips = false;
             if (comingOut && snappedSide == Side.None && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt now))
             {
                 MoveSmooth(now.x, now.y, peekedFrom.x, now.y, now.width, now.height);
@@ -193,12 +266,7 @@ public class AvatarHideHandler : MonoBehaviour
                 if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt wr)) return;
                 RectInt mon = GetMonitorFromWindow(unityHWND);
 
-                int anchorDesk = GetAnchorDesktopX(snappedSide);
-                if (anchorDesk < 0) anchorDesk = wr.x + Math.Max(1, wr.width / 2);
-                int anchorWinX = Mathf.Clamp(anchorDesk - wr.x, 0, Math.Max(1, wr.width));
-
-                int desiredAnchorDesk = snappedSide == Side.Left ? mon.x + edgeInsetPx : mon.x + mon.width - edgeInsetPx;
-                int tx = desiredAnchorDesk - anchorWinX;
+                int tx = GripAtEdge(wr, mon);
 
                 int ty = wr.y;
 
@@ -208,16 +276,41 @@ public class AvatarHideHandler : MonoBehaviour
         }
 
         wasDragging = controller.isDragging;
+        // (this script moves the window sideways then, not the drag)
+        HoldDrag(snappedSide != Side.None);
     }
-    
-    int GetAnchorDesktopX(Side side)
-    {
-        Transform t = side == Side.Left ? leftHand : rightHand;
-        if (t == null || cam == null) return -1;
-        if (!GetUnityClientRect(out RectInt uCli)) return -1;
 
-        Vector3 sp = cam.WorldToScreenPoint(t.position);
-        if (sp.z < 0.01f) return -1;
+    /// <summary>How far in from that side of the monitor the cursor is.</summary>
+    static int Inward(Vector2Int cp, RectInt mon, Side side) => side == Side.Left ? cp.x - mon.x : mon.xMax - 1 - cp.x;
+
+    /// <summary>The window's x that puts what she holds on to on the edge.</summary>
+    int GripAtEdge(RectInt win, RectInt mon)
+    {
+        if (!gripFixed)
+        {
+            // between her hands, wherever they are while she gets into the pose
+            Vector3 hands = leftHand != null && rightHand != null ? (leftHand.position + rightHand.position) * 0.5f
+                : leftHand != null ? leftHand.position : rightHand != null ? rightHand.position : transform.position;
+            float unit = animator.humanScale * Mathf.Abs(transform.lossyScale.x);
+            Vector3 inward = cam != null ? cam.transform.right * (snappedSide == Side.Left ? 1f : -1f) : Vector3.zero;
+            grip = transform.InverseTransformPoint(hands - inward * (gripInset * unit));
+            gripFixed = !animator.IsInTransition(0) &&
+                        animator.GetCurrentAnimatorStateInfo(0).fullPathHash == (snappedSide == Side.Left ? HideLeftState : HideRightState);
+        }
+        int inWindow = DesktopX(transform.TransformPoint(grip)) is { } at ? Mathf.Clamp(at - win.x, 0, Math.Max(1, win.width)) : win.width / 2;
+        return (snappedSide == Side.Left ? mon.x : mon.xMax) - inWindow;
+    }
+
+    int? DesktopX(Transform t) => t != null ? DesktopX(t.position) : null;
+
+    /// <summary>Where it is on the desktop (left of the first monitor: negative), or null when it can't be told.</summary>
+    int? DesktopX(Vector3 world)
+    {
+        if (cam == null) return null;
+        if (!GetUnityClientRect(out RectInt uCli)) return null;
+
+        Vector3 sp = cam.WorldToScreenPoint(world);
+        if (sp.z < 0.01f) return null;
 
         float clientW = Mathf.Max(1f, uCli.x + uCli.width - uCli.x);
         int pxW = Mathf.Max(1, cam.pixelWidth);
@@ -236,17 +329,9 @@ public class AvatarHideHandler : MonoBehaviour
         snappedSide = side;
         SetHide(side == Side.Left, side == Side.Right);
 
-        int anchorDesk = GetAnchorDesktopX(side);
-        if (anchorDesk < 0) anchorDesk = wr.x + Math.Max(1, (wr.width) / 2);
-        int anchorWinX = Mathf.Clamp(anchorDesk - wr.x, 0, Math.Max(1, wr.width));
-
-        int desiredAnchorDesk = side == Side.Left ? mon.x + edgeInsetPx : mon.x + mon.width - edgeInsetPx;
-        int tx = desiredAnchorDesk - anchorWinX;
-
-        int ty = cp.y - cursorOffsetY;
-
-        WindowManager.Instance.SetWindowPosition(tx, ty);
-        WindowManager.Instance.SetWindowSize(windowW, windowH);
+        gripFixed = false;
+        referenceInward = Inward(cp, mon, side);
+        // (the window slides there while she gets into the pose)
         smoothingActive = enableSmoothing;
         velX = velY = 0;
         snappedAt = Time.unscaledTime;
@@ -256,6 +341,7 @@ public class AvatarHideHandler : MonoBehaviour
     void Unsnap()
     {
         snappedSide = Side.None;
+        gripFixed = false;
         PeekingByHerself = false;
         SetHide(false, false);
         smoothingActive = false;

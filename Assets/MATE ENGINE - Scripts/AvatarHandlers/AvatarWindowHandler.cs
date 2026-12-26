@@ -303,7 +303,8 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
         if (controller.isDragging)
         {
-            if (snappedHWND == IntPtr.Zero) { if (_canSitHold && DraggedPastSnapThreshold()) TrySnap(); }
+            // (not while she hides at a side edge)
+            if (snappedHWND == IntPtr.Zero) { if (_canSitHold && DraggedPastSnapThreshold() && Hide is not { Peeking: true }) TrySnap(); }
             else if (!IsStillNearSnappedWindow()) { SetGuardZoneFromCurrent(); ClearSnapAndHide(true); }
             else FollowSnapped(true);
         }

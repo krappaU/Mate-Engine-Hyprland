@@ -49,6 +49,7 @@ public class AvatarBigScreenHandler : MonoBehaviour
     private static readonly int IsBigScreen = Animator.StringToHash("isBigScreen");
 
     public bool IsBigScreenActive => isBigScreenActive;
+    public bool CanStrokeFace => isBigScreenActive && !isFading && !isInDesktopTransition;
 
     void OnEnable()
     {

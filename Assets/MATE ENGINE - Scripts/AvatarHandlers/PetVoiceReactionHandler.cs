@@ -34,6 +34,7 @@ public class PetVoiceReactionHandler : MonoBehaviour
         [HideInInspector] public int faceLayerIndex;
         [HideInInspector] public bool hasHoverBool;
         [HideInInspector] public bool hasFaceBool;
+        [System.NonSerialized] internal AvatarHeartEffects hearts;
 
         [Header("Pat Mode")]
         public bool patMode = false;
@@ -138,7 +139,9 @@ public class PetVoiceReactionHandler : MonoBehaviour
             region.hasHoverBool = !string.IsNullOrEmpty(region.hoverAnimationParameter) && boolParams.Contains(Animator.StringToHash(region.hoverAnimationParameter));
             region.hasFaceBool = !string.IsNullOrEmpty(region.faceAnimationParameter) && boolParams.Contains(Animator.StringToHash(region.faceAnimationParameter));
 
-            if (region.enableHoverObject && region.hoverObject)
+            // the head: hearts, instead of the particles
+            region.hearts = region.enableHoverObject && region.targetBone == HumanBodyBones.Head ? AvatarHeartEffects.Shared : null;
+            if (region.enableHoverObject && region.hoverObject && !region.hearts)
             {
                 var list = new List<HoverInstance>();
                 for (int k = 0; k < 4; k++)
@@ -219,28 +222,14 @@ public class PetVoiceReactionHandler : MonoBehaviour
                         : !string.IsNullOrEmpty(region.hoverAnimationParameter) && region.hoverAnimationParameter.StartsWith("Intim")
                             ? AvatarReactionEvents.LowerBodyHover : region.name);
 
-                    if (GlobalHoverObjectsEnabled && region.enableHoverObject && region.hoverObject != null)
-                    {
-                        var list = pool[region];
-                        HoverInstance chosen = null;
-                        for (int i = 0; i < list.Count; i++)
-                            if (!list[i].obj.activeSelf) { chosen = list[i]; break; }
-                        if (chosen == null)
-                        {
-                            float oldest = float.MaxValue;
-                            for (int i = 0; i < list.Count; i++)
-                                if (list[i].despawnTime < oldest) { oldest = list[i].despawnTime; chosen = list[i]; }
-                        }
-                        if (chosen != null)
-                        {
-                            if (!region.bindHoverObjectToBone)
-                                chosen.obj.transform.position = world;
-                            chosen.obj.SetActive(false);
-                            chosen.obj.SetActive(true);
-                            chosen.despawnTime = Time.time + region.despawnAfterSeconds;
-                        }
-                    }
+                    PlayHoverObject(region, world, cachedCamera, AvatarHeartEffects.Reaction.HeadPat);
                 }
+            }
+            else if (hovering && region.wasHovering && !anyBlocked && genderAllowed && region.patMode && region.hearts &&
+                     (stateOk || avatarAnimator.GetCurrentAnimatorStateInfo(0).IsName("Head Pat")) && ProcessPat(region, screen, mouse))
+            {
+                // patted on: more hearts, without starting the voice and the animation again
+                PlayHoverObject(region, world, cachedCamera, AvatarHeartEffects.Reaction.HeadPat);
             }
             else if ((!hovering || anyBlocked || !genderAllowed) && region.wasHovering)
             {
@@ -265,6 +254,45 @@ public class PetVoiceReactionHandler : MonoBehaviour
                 }
             }
         }
+    }
+
+    /// <summary>Hearts by her head for something other than a head pat (her face stroked on the big screen).</summary>
+    internal void PlayHeadEffect(Camera camera, AvatarHeartEffects.Reaction reaction, int side)
+    {
+        if (!isActiveAndEnabled || !avatarAnimator) return;
+        if (!hasSetup) TrySetup();
+        foreach (var region in regions)
+        {
+            if (!region.hearts) continue;
+            region.hearts.Emit(avatarAnimator, camera, reaction, side);
+            return;
+        }
+    }
+
+    void PlayHoverObject(VoiceRegion region, Vector3 world, Camera camera, AvatarHeartEffects.Reaction reaction)
+    {
+        if (!GlobalHoverObjectsEnabled || !region.enableHoverObject) return;
+        if (region.hearts)
+        {
+            region.hearts.Emit(avatarAnimator, camera, reaction);
+            return;
+        }
+        if (!pool.TryGetValue(region, out var list)) return;
+        HoverInstance chosen = null;
+        for (int i = 0; i < list.Count; i++)
+            if (!list[i].obj.activeSelf) { chosen = list[i]; break; }
+        if (chosen == null)
+        {
+            float oldest = float.MaxValue;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].despawnTime < oldest) { oldest = list[i].despawnTime; chosen = list[i]; }
+        }
+        if (chosen == null) return;
+        if (!region.bindHoverObjectToBone)
+            chosen.obj.transform.position = world;
+        chosen.obj.SetActive(false);
+        chosen.obj.SetActive(true);
+        chosen.despawnTime = Time.time + region.despawnAfterSeconds;
     }
 
     bool ProcessPat(VoiceRegion r, Vector2 center, Vector2 mouse)
@@ -353,7 +381,13 @@ public class PetVoiceReactionHandler : MonoBehaviour
             voiceAudioSource.Play();
         }
         if (region.enableLayeredSound && region.layeredVoiceClips.Count > 0)
-            layeredAudioSource.PlayOneShot(region.layeredVoiceClips[Random.Range(0, region.layeredVoiceClips.Count)]);
+        {
+            var clip = region.layeredVoiceClips[Random.Range(0, region.layeredVoiceClips.Count)];
+            // (the hearts have their own sound: the stock sparkle not on top of it, a voice pack's clips yes)
+            bool popped = region.hearts && AvatarHeartEffects.Allowed;
+            if (clip && !(popped && clip.name.StartsWith("Sparkle_", StringComparison.Ordinal)))
+                layeredAudioSource.PlayOneShot(clip);
+        }
     }
 
     bool IsStateAllowedForRegion(VoiceRegion region)
