@@ -32,6 +32,21 @@ public static class GlbClips
         ("ledge-hang.glb", "Hang_Ledge", true),
     };
 
+    /// <summary>
+    /// Changes to a clip's pose (muscle: value -> value). The ledge hang is made for a realistic body: its head, turned
+    /// to one side between arms straight up, went through the sleeves of anime models (big heads, hair, ears). So she
+    /// looks ahead, her head somewhat forward, her arms a bit further apart and back, her hands turned back by as much.
+    /// </summary>
+    public static float Adjust(string clip, string muscle, float value) => clip != "Hang_Ledge" ? value : muscle switch
+    {
+        "Head Turn Left-Right" => 0f,
+        "Neck Nod Down-Up" => value - 0.4f,
+        "Left Arm Down-Up" or "Right Arm Down-Up" => value - 0.15f,
+        "Left Arm Front-Back" or "Right Arm Front-Back" => value + 0.12f,
+        "Left Hand In-Out" or "Right Hand In-Out" => value - 0.25f,
+        _ => value,
+    };
+
     /// <summary>The skeleton's bones and the humanoid bones they are.</summary>
     static readonly (string node, HumanBodyBones bone)[] Map =
     {
@@ -495,7 +510,7 @@ public static class GlbClips
             for (int i = 0; i < HumanTrait.MuscleCount; i++)
             {
                 int index = i;
-                Curve(CurveName(HumanTrait.MuscleName[i]), f => muscles[f][index]);
+                Curve(CurveName(HumanTrait.MuscleName[i]), f => Adjust(name, HumanTrait.MuscleName[index], muscles[f][index]));
             }
             Curve("RootT.x", f => positions[f].x);
             Curve("RootT.y", f => positions[f].y);

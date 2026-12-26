@@ -199,7 +199,7 @@ public partial class AvatarWindowHandler
         EndTrip(true);
     }
 
-    /// <summary>While she hangs: her hands stay on the edge (the clip sways her body under them).</summary>
+    /// <summary>While she hangs: notices what ends it (<see cref="HoldGrip"/> keeps her hands on the edge).</summary>
     void UpdateHanging()
     {
         bool dragging = controller.isDragging;
@@ -220,12 +220,40 @@ public partial class AvatarWindowHandler
             animator.CrossFadeInFixedTime(idleState, 0.3f);
             return;
         }
-        if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Hang") || animator.IsInTransition(0)) return;
-        if (GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+    }
+
+    // how far she is shifted inside the window (world units) so that her hands stay on the edge
+    Vector3 _gripShift;
+
+    /// <summary>
+    /// After the animation: her hands stay on the bar's edge while the clip sways her body under them. She is shifted
+    /// inside the window (her hips, which the animation places again each frame), by fractions of a pixel: the window
+    /// only moves by whole ones, which made her sway shake. It moves only when she would get far from its middle.
+    /// Let go, the shift fades out.
+    /// </summary>
+    void HoldGrip()
+    {
+        if (boneHips == null || targetCamera == null) return;
+        bool holds = IsHanging && animator.GetCurrentAnimatorStateInfo(0).IsName("Hang") && !animator.IsInTransition(0);
+        float px = holds ? PxPerWorldUnit() : 0f;
+        if (px > 0f && GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
-            var d = Vector2Int.RoundToInt(new Vector2(_hanging.GripX, _hanging.Bar.yMax + GripBelowPx) - grip);
-            if (d.sqrMagnitude > 1) WindowManager.Instance.SetWindowPosition(r.position + d);
+            var d = new Vector2(_hanging.GripX, _hanging.Bar.yMax + GripBelowPx) - grip;
+            if (d.magnitude > Mathf.Max(20f, 0.35f * ArmLengthPx()))
+            {
+                var whole = Vector2Int.RoundToInt(d);
+                WindowManager.Instance.SetWindowPosition(r.position + whole);
+                d -= whole;
+            }
+            var cam = targetCamera.transform;
+            _gripShift = (cam.right * d.x - cam.up * d.y) / px;
         }
+        else if (_gripShift != Vector3.zero)
+        {
+            _gripShift *= Mathf.Exp(-12f * Time.unscaledDeltaTime);
+            if (_gripShift.sqrMagnitude < 1e-8f) _gripShift = Vector3.zero;
+        }
+        if (_gripShift != Vector3.zero) boneHips.position += _gripShift;
     }
 
     /// <summary>

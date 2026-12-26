@@ -341,6 +341,8 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     void LateUpdate()
     {
+        bool ready = WindowManager.Instance != null && unityHWND != IntPtr.Zero && animator != null && controller != null;
+        if (ready) HoldGrip();
         ApplyPoseBlend();
         UpdateOccluderQuadsFrameSync();
     }
