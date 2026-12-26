@@ -137,7 +137,7 @@ namespace ollama
             var messages = new List<ChatMessage>() { system, query };
 
             var request = new Request.Chat(model, messages, false, keep_alive, null);
-            string payload = JsonConvert.SerializeObject(request);
+            string payload = SerializeWithParameters(request);
             var response = await PostRequest<Response.Chat>(payload, Endpoints.CHAT);
             return response.message.content;
         }
@@ -153,7 +153,7 @@ namespace ollama
             var messages = new List<ChatMessage> { system, query };
 
             var request = new Request.Chat(model, messages, true, keep_alive, null);
-            string payload = JsonConvert.SerializeObject(request);
+            string payload = SerializeWithParameters(request);
 
             await PostRequestStream(payload, Endpoints.CHAT, (Response.Chat response) =>
             {

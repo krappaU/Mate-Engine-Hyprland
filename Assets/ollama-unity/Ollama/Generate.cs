@@ -15,7 +15,7 @@ namespace ollama
         {
             var imagesBase64 = EncodeTextures(images);
             var request = new Request.Generate(model, prompt, false, keep_alive, null, imagesBase64);
-            string payload = JsonConvert.SerializeObject(request);
+            string payload = SerializeWithParameters(request);
             var response = await PostRequest<Response.Generate>(payload, Endpoints.GENERATE);
             return response.response;
         }
@@ -30,7 +30,7 @@ namespace ollama
         {
             var imagesBase64 = EncodeTextures(images);
             var request = new Request.Generate(model, prompt, false, keep_alive, "json", imagesBase64);
-            string payload = JsonConvert.SerializeObject(request);
+            string payload = SerializeWithParameters(request);
             var response = await PostRequest<Response.Generate>(payload, Endpoints.GENERATE);
             return JsonConvert.DeserializeObject<T>(response.response);
         }
@@ -43,7 +43,7 @@ namespace ollama
         {
             var imagesBase64 = EncodeTextures(images);
             var request = new Request.Generate(model, prompt, true, keep_alive, null, imagesBase64);
-            string payload = JsonConvert.SerializeObject(request);
+            string payload = SerializeWithParameters(request);
 
             await PostRequestStream(payload, Endpoints.GENERATE, (Response.Generate response) =>
             {

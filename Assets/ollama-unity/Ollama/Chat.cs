@@ -149,7 +149,7 @@ namespace ollama
                 think = await ThinkSetting(model, token).ConfigureAwait(false)
             };
             StringBuilder reply = new StringBuilder();
-            bool ok = await PostRequestStream(JsonConvert.SerializeObject(request), Endpoints.CHAT, (Response.Chat chunk) =>
+            bool ok = await PostRequestStream(SerializeWithParameters(request), Endpoints.CHAT, (Response.Chat chunk) =>
             {
                 if (chunk.message == null) return;
                 if (!string.IsNullOrEmpty(chunk.message.thinking))
@@ -193,7 +193,7 @@ namespace ollama
                 think = await ThinkSetting(model, token).ConfigureAwait(false),
                 options = options
             };
-            var response = await PostRequest<Response.Chat>(JsonConvert.SerializeObject(request), Endpoints.CHAT, token).ConfigureAwait(false);
+            var response = await PostRequest<Response.Chat>(SerializeWithParameters(request), Endpoints.CHAT, token).ConfigureAwait(false);
             return response?.message?.content;
         }
 

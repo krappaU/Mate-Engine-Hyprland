@@ -5,8 +5,9 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Adds rows to the settings' AI section, under "Ollama model": the chat engine, the reactions' text source and the
-/// reactions' model. The section is laid out by hand, so the rows are copies of the Ollama model row and what is
-/// below them moves down to make room.
+/// reactions' model, and below them the field for Ollama's request parameters. The section is laid out by hand, so the
+/// rows are copies of the Ollama model row and what is below them moves down to make room. The system prompt's title,
+/// which the scene has at the top of the section, moves to its field.
 /// </summary>
 public static class AIChatSettingsRows
 {
@@ -17,6 +18,10 @@ public static class AIChatSettingsRows
 
     static TMP_Dropdown engineDropdown, reactionsDropdown, reactionModelDropdown;
     static readonly List<string> reactionModels = new();
+    static InputField parametersField;
+    static TMP_Text parametersHint;
+    const string ParametersHint = "Sent with every request to Ollama, one per line";
+    const string ParametersExample = "keep_alive = 30m\nnum_ctx = 8192";
 
     public static void Install(SettingsHandlerDropdowns handler, TMP_Dropdown ollamaModelRow)
     {
@@ -44,6 +49,7 @@ public static class AIChatSettingsRows
 
         foreach (var rt in below)
             rt.anchoredPosition -= new Vector2(0f, rows * step);
+        float added = rows * step + ArrangePrompt(section);
 
         // under "Delete chat history": the page with the reactions' timings and chances
         float extra = 0f;
@@ -58,7 +64,7 @@ public static class AIChatSettingsRows
             for (Transform t = section; t != null; t = t.parent)
                 if (t.name == "SettingsMenuCanvas") { ReactionSettingsMenu.Install(t); break; }
         }
-        SettingsMenuLayout.MakeRoom(section.parent, (rows * step + extra) * SettingsMenuLayout.ScaleBetween(section, section.parent.parent));
+        SettingsMenuLayout.MakeRoom(section.parent, (added + extra) * SettingsMenuLayout.ScaleBetween(section, section.parent.parent));
 
         engineDropdown.onValueChanged.AddListener(i =>
         {
@@ -74,6 +80,15 @@ public static class AIChatSettingsRows
             SaveLoadHandler.Instance.data.reactionModel = i > 0 && i - 1 < reactionModels.Count ? reactionModels[i - 1] : "";
             SaveLoadHandler.Instance.SaveToDisk();
         });
+        if (parametersField != null)
+        {
+            parametersField.onValueChanged.AddListener(text =>
+            {
+                SaveLoadHandler.Instance.data.ollamaParameters = text;
+                ShowParametersHint();
+            });
+            parametersField.onEndEdit.AddListener(_ => SaveLoadHandler.Instance.SaveToDisk());
+        }
         handler.OllamaModelsChanged += () => FillReactionModels(handler);
         FillReactionModels(handler);
         Refresh();
@@ -91,7 +106,94 @@ public static class AIChatSettingsRows
         engineDropdown.RefreshShownValue();
         reactionsDropdown.RefreshShownValue();
         reactionModelDropdown.RefreshShownValue();
+        if (parametersField != null) parametersField.SetTextWithoutNotify(data.ollamaParameters ?? "");
+        ShowParametersHint();
     }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void ProvideParameters() =>
+        ollama.Ollama.UserParameters = () => SaveLoadHandler.Instance?.data?.ollamaParameters;
+
+    /// <summary>The line under the parameters' title: what the field is for, or what is wrong with its text.</summary>
+    static void ShowParametersHint()
+    {
+        if (parametersHint == null) return;
+        ollama.Ollama.ParseParameters(SaveLoadHandler.Instance.data.ollamaParameters, out string error);
+        parametersHint.text = error ?? ParametersHint;
+        parametersHint.color = error != null ? new Color(1f, 0.55f, 0.5f) : hintColor;
+    }
+
+    static Color hintColor;
+
+    /// <summary>
+    /// Moves the system prompt's title and note from the top of the section to its field, the dropdown rows up into
+    /// their place, and adds the Ollama parameters (title, hint, field) between the rows and the prompt. Returns how
+    /// much further down the prompt field went.
+    /// </summary>
+    static float ArrangePrompt(RectTransform section)
+    {
+        var title = section.Find("Text") as RectTransform;
+        var note = section.Find("Text (1)") as RectTransform;
+        var field = section.Find("AiSystemPrompt") as RectTransform;
+        var firstRow = section.Find("Context Length") as RectTransform;
+        if (title == null || note == null || field == null || firstRow == null)
+        {
+            Debug.LogWarning("[AIChatSettingsRows] AI section not as expected; no Ollama parameters field");
+            return 0f;
+        }
+
+        const float gap = 60f;
+        float titleTop = SettingsMenuLayout.Top(title);
+        // the title and its note, down to the first row
+        float heading = titleTop - SettingsMenuLayout.Top(firstRow);
+        float noteBelowTitle = titleTop - SettingsMenuLayout.Top(note);
+
+        foreach (Transform child in section)
+            if (child is RectTransform rt && child.GetComponent<TMP_Dropdown>() != null)
+                rt.anchoredPosition += new Vector2(0f, heading);
+        float y = float.MaxValue; // the lowest row's bottom
+        foreach (Transform child in section)
+            if (child is RectTransform rt && child.GetComponent<TMP_Dropdown>() != null)
+                y = Mathf.Min(y, SettingsMenuLayout.Top(rt) - rt.rect.height * rt.localScale.y);
+
+        // copies of the prompt's: title, a one-line hint, and a lower field
+        y -= gap;
+        var parametersTitle = SettingsMenuLayout.Copy(title.gameObject, section, "Ollama Parameters Title");
+        parametersTitle.GetComponent<TMP_Text>().text = "OLLAMA PARAMETERS";
+        SetTop((RectTransform)parametersTitle.transform, y);
+        var hint = SettingsMenuLayout.Copy(note.gameObject, section, "Ollama Parameters Hint");
+        parametersHint = hint.GetComponent<TMP_Text>();
+        hintColor = parametersHint.color;
+        parametersHint.margin = Vector4.zero; // (the note's makes room for three lines)
+        SetTop((RectTransform)hint.transform, y - noteBelowTitle);
+        y -= noteBelowTitle + 115f;
+
+        var input = SettingsMenuLayout.Copy(field.gameObject, section, "Ollama Parameters");
+        var inputRect = (RectTransform)input.transform;
+        inputRect.sizeDelta = new Vector2(inputRect.sizeDelta.x, 96f);
+        parametersField = input.GetComponent<InputField>();
+        parametersField.onValueChanged = new InputField.OnChangeEvent();
+        parametersField.onEndEdit = new InputField.EndEditEvent();
+        if (parametersField.placeholder is Text placeholder) placeholder.text = ParametersExample;
+        SetTop(inputRect, y);
+        y -= inputRect.rect.height * inputRect.localScale.y + gap;
+
+        SetTop(title, y);
+        SetTop(note, y - noteBelowTitle);
+        y -= heading;
+
+        float down = SettingsMenuLayout.Top(field) - y;
+        float fieldTop = SettingsMenuLayout.Top(field);
+        foreach (Transform child in section)
+            if (child is RectTransform rt && child != title && child != note && child != inputRect &&
+                child != parametersTitle.transform && child != hint.transform &&
+                child.GetComponent<TMP_Dropdown>() == null && SettingsMenuLayout.Top(rt) <= fieldTop + 1f)
+                rt.anchoredPosition -= new Vector2(0f, down);
+        return down;
+    }
+
+    static void SetTop(RectTransform rt, float top) =>
+        rt.localPosition += new Vector3(0f, top - SettingsMenuLayout.Top(rt), 0f);
 
     static void FillReactionModels(SettingsHandlerDropdowns handler)
     {

@@ -210,6 +210,8 @@ public class SaveLoadHandler : MonoBehaviour
         public bool verboseDiscordRPCLog = false;
         public WindowType windowType = WindowType.Normal;
         public string ollamaModel = string.Empty;
+        // parameters added to the requests to Ollama, one "name = value" per line (Ollama.ParseParameters)
+        public string ollamaParameters = string.Empty;
         // chat engine when the chat opens: "ask", "llmunity" or "ollama" (ChatEngineSelector)
         public string chatEngine = "ask";
         // reactions (AvatarRandomMessages): written by an Ollama model instead of the preset lines
