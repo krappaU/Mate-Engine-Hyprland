@@ -186,7 +186,7 @@ public class PetVoiceReactionHandler : MonoBehaviour
         Vector2 mouse = MEInput.mousePosition;
         bool menuBlocked = MenuActions.IsReactionBlocked();
         bool occluded = blockWhenCovered && IsOccludedByOS();
-        bool anyBlocked = menuBlocked || bigScreenBlocked || occluded;
+        bool anyBlocked = menuBlocked || bigScreenBlocked || occluded || AvatarWindowHandler.BehindWindow;
 
         for (int r = 0; r < regions.Count; r++)
         {

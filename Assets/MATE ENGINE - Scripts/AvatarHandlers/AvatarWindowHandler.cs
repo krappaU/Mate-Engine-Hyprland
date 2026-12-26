@@ -184,6 +184,8 @@ public partial class AvatarWindowHandler : MonoBehaviour
     void OnDisable()
     {
         EndTrip(false);
+        EndPush("she is gone");
+        EndPreview();
         ClearSnapAndHide();
     }
 
@@ -354,6 +356,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         bool ready = WindowManager.Instance != null && unityHWND != IntPtr.Zero && animator != null && controller != null;
         if (ready) HoldGrip();
         ApplyPoseBlend();
+        if (ready) UpdatePush();
         UpdateOccluderQuadsFrameSync();
     }
 
@@ -1311,7 +1314,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     void UpdateOccluderQuadsFrameSync()
     {
-        if (UpdateBarOccluder()) return;
+        if (UpdateCoverOccluder()) return;
         if (_occluderSharedMat == null || targetCamera == null || snappedHWND == IntPtr.Zero) { SetTargetQuadActive(false); SetOtherQuadsActive(0); return; }
         if (!_haveUnityCli && !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt uRect)) { SetTargetQuadActive(false); SetOtherQuadsActive(0); return; }
         if (!_haveUnityCli) _lastUnityCli = RECT.FromRect(WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r) ? r : new RectInt());

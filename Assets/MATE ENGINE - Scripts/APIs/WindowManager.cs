@@ -1502,6 +1502,36 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return bars;
     }
 
+    /// <summary>A floating window of another app that is shown on the avatar's monitor (desktop px).</summary>
+    public struct FloatingWindow
+    {
+        public IntPtr Id;
+        public RectInt Client;  // what MoveOtherWindow places
+        public Rect Frame;      // with its border and title bar
+        public Rect Work;       // its monitor without the space bars reserve
+    }
+
+    /// <summary>Other apps' floating windows can be told apart and moved (native Wayland on Hyprland).</summary>
+    public bool CanMoveOtherWindows => _windowManagerImplementation is APIs.Hyprland.HyprlandManager && APIs.Wayland.WaylandLayerHost.Active;
+
+    /// <summary>Keeps the window list fresh (asked for many times a second) while <paramref name="on"/>.</summary>
+    public void WatchWindows(bool on)
+    {
+        if (_windowManagerImplementation is APIs.Hyprland.HyprlandManager h) h.WatchWindows = on;
+    }
+
+    /// <summary>Changes whenever the window list did.</summary>
+    public int WindowsVersion => _windowManagerImplementation is APIs.Hyprland.HyprlandManager h ? h.WindowsVersion : 0;
+
+    public List<FloatingWindow> GetFloatingWindows() =>
+        _windowManagerImplementation is APIs.Hyprland.HyprlandManager h ? h.GetFloatingWindows() : new List<FloatingWindow>();
+
+    /// <summary>Moves another app's floating window (its client area) to <paramref name="position"/>.</summary>
+    public void MoveOtherWindow(IntPtr window, Vector2Int position)
+    {
+        if (_windowManagerImplementation is APIs.Hyprland.HyprlandManager h) h.MoveFloatingWindow(window, position);
+    }
+
     /// <summary>A panel along the top of <paramref name="monitor"/>: at its top, most of its width, not much of its height.</summary>
     public static bool IsTopBar(RectInt bar, RectInt monitor) =>
         Mathf.Abs(bar.y - monitor.y) <= 2 && bar.height > 0 && bar.height < monitor.height / 4 && bar.width >= monitor.width / 2 &&

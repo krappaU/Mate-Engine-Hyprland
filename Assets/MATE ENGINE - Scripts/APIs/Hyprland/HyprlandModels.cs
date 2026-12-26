@@ -37,6 +37,8 @@ namespace APIs.Hyprland
         public HyprlandWorkspace specialWorkspace;
         // space taken by bars (exclusive layer surfaces): left, top, right, bottom
         public int[] reserved;
+        public float scale = 1f;
+        public int transform;
         public bool disabled;
     }
 

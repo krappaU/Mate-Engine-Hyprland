@@ -192,6 +192,11 @@ public static class SettingsMenuTidy
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",
                 data.allowHyprlandMonitorSitting, v => data.allowHyprlandMonitorSitting = v);
+            if (wayland)
+                Toggle("PUSH WINDOWS OFF HER", "LSS_PUSH_WINDOWS",
+                    "Drop a floating window over her while she stands: she peeks out from behind it, pushes it a little aside and " +
+                    "waves. Tiled windows are never moved.",
+                    data.pushWindows, v => data.pushWindows = v);
             APIs.Hyprland.HyprlandManager.NoBarTagEnabled = data.hyprlandNoBarTag;
             Toggle("NO TITLE BAR ON 'NOBAR' WINDOWS", "LSS_HYPR_NOBAR",
                 "With hyprbars, she sits on a window's title bar. For windows without one (hyprbars turned off for them by a " +

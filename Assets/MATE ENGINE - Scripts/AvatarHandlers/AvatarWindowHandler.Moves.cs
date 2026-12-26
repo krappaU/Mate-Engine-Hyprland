@@ -450,7 +450,7 @@ public partial class AvatarWindowHandler
     /// </summary>
     public bool StartTrip(MoveTarget target)
     {
-        if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing) return false;
+        if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing || Pushing) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
         // (off the bed first: LeaveBed)

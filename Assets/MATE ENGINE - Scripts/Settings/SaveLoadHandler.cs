@@ -255,6 +255,8 @@ public class SaveLoadHandler : MonoBehaviour
         // ... about every this many minutes (each time somewhat more or less): while she sits, and while she stands
         public float autoMoveSittingMinutes = 3.5f;
         public float autoMoveStandingMinutes = 2f;
+        // a floating window dropped over her while she stands: she pushes it aside (Hyprland; AvatarWindowHandler.Push.cs)
+        public bool pushWindows = true;
         // animations turned off, per model (Settings > Window Feature > Animations; AnimationPrefs)
         public List<ModelAnimations> animationsOff = new List<ModelAnimations>();
         // the AI's system prompt, per model (AIPrompt; models without one use ZomeAI_prompt.txt)

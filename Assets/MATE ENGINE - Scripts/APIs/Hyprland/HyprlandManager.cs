@@ -386,6 +386,8 @@ namespace APIs.Hyprland
             }
             host.SetVisible(visible);
             host.SetCovered(covered);
+            // (which windows are around her changed)
+            Interlocked.Increment(ref _WindowsVersion);
         }
 
         /// <summary>
@@ -535,7 +537,7 @@ namespace APIs.Hyprland
                             _LastShowOnAllWorkspaces = ShowOnAllWorkspaces;
                             await RefreshAvatarVisibilityAsync();
                         }
-                        var busy = _ImidiateStopWatch.IsRunning || _MouseOverWindow;
+                        var busy = _ImidiateStopWatch.IsRunning || _MouseOverWindow || WatchWindows;
                         if (_PollClock.ElapsedMilliseconds >= _NextCursorPoll)
                         {
                             _LastCursorPosition = await _HyprlandDispatcher.GetCursorPositionAsync();
@@ -766,6 +768,7 @@ namespace APIs.Hyprland
                 _Clients[client.addressIntPtr] = client;
             }
 
+            Interlocked.Increment(ref _WindowsVersion);
             // layout changed so trigger high polling rates
             TriggerImidiateUpdates();
             // foreach(var client in _Clients)
@@ -1184,6 +1187,68 @@ namespace APIs.Hyprland
             stacking.AddRange(windows.Where(a => !a.Value.floating).Select(a => a.Key));
             stacking.AddRange(windows.Where(a => a.Value.floating).OrderBy(a => a.Value.focusHistoryID).Select(a => a.Key));
             return stacking;
+        }
+
+        /// <summary>Poll the windows fast, whether or not they change. Set on the main thread.</summary>
+        public volatile bool WatchWindows;
+
+        int _WindowsVersion;
+        /// <summary>Counts the changes of the window list.</summary>
+        public int WindowsVersion => Volatile.Read(ref _WindowsVersion);
+
+        /// <summary>
+        /// The floating windows shown on the avatar's monitor that she may move: not fullscreen or maximized ones, and none
+        /// while she isn't shown or a special workspace covers her.
+        /// </summary>
+        public List<WindowManager.FloatingWindow> GetFloatingWindows()
+        {
+            var found = new List<WindowManager.FloatingWindow>();
+            var avatar = Avatar;
+            var monitor = avatar == null ? null : _Monitors?.FirstOrDefault(m => m.id == avatar.monitor);
+            if (monitor == null || avatar.hidden)
+                return found;
+            var special = HasSpecialOpen(monitor);
+            if (special && !SameWorkspace(monitor.specialWorkspace, _AvatarHome))
+                return found;
+            var shown = special ? monitor.specialWorkspace : monitor.activeWorkspace;
+            var reserved = monitor.reserved is { Length: >= 4 } r ? r : new int[4];
+            // (width and height are the mode's: turned and scaled, they are what windows are placed in)
+            bool turned = monitor.transform % 2 != 0;
+            float scale = monitor.scale > 0f ? monitor.scale : 1f;
+            var work = Rect.MinMaxRect(monitor.x + reserved[0], monitor.y + reserved[1],
+                monitor.x + (turned ? monitor.height : monitor.width) / scale - reserved[2],
+                monitor.y + (turned ? monitor.width : monitor.height) / scale - reserved[3]);
+            foreach (var client in _Clients.Values)
+            {
+                if (!client.floating || client.fullscreen != 0 || client.hidden || client.pid == _OwnPid || client.at == null ||
+                    client.size == null || client.monitor != monitor.id || !(client.pinned || SameWorkspace(client.workspace, shown)))
+                    continue;
+                int top = Math.Max(0, client.topDecoration), x = client.at[0], y = client.at[1];
+                found.Add(new WindowManager.FloatingWindow
+                {
+                    Id = client.addressIntPtr,
+                    Client = new RectInt(client.atVector, client.sizeVector),
+                    Frame = Rect.MinMaxRect(x - _BorderSize, y - top, x + client.size[0] + _BorderSize, y + client.size[1] + _BorderSize),
+                    Work = work,
+                });
+            }
+            return found;
+        }
+
+        /// <summary>Moves another app's window, if it still floats. Where it went shows in the next window list.</summary>
+        public async void MoveFloatingWindow(IntPtr window, Vector2Int position)
+        {
+            if (!_Clients.TryGetValue(window, out var client) || !client.floating || client.fullscreen != 0 || client.pid == _OwnPid)
+                return;
+            try
+            {
+                await _HyprlandDispatcher.MoveWindowPixelExactAsync(client.address, position);
+                TriggerImidiateUpdates();
+            }
+            catch (Exception ex)
+            {
+                ShowError(ex.ToString());
+            }
         }
 
         public List<(IntPtr Id, RectInt Rect)> GetAllMonitors()

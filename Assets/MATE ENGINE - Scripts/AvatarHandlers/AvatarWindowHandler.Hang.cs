@@ -257,18 +257,15 @@ public partial class AvatarWindowHandler
     }
 
     /// <summary>
-    /// While she hangs or grabs a bar: the occluder quad covers the bar, so what of her is over it (her fingers) is
-    /// hidden at any depth. False when she doesn't (the sitting occluder is in charge).
+    /// While she hangs or grabs a bar, or a window is dropped over her: the occluder quad covers it, so what of her is
+    /// over it (her fingers) is hidden at any depth. False when there is none (the sitting occluder is in charge).
     /// </summary>
-    bool UpdateBarOccluder()
+    bool UpdateCoverOccluder()
     {
-        RectInt bar;
-        if (_hanging != null) bar = _hanging.Bar;
-        else if (_trip != null && _trip.Phase == 50 && _trip.Target.Hang) bar = _trip.Target.Bar;
-        else return false;
+        if (CoverRect() is not { } cover) return false;
         if (_occluderSharedMat == null || targetCamera == null || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt u)) return false;
         var unityClient = new Rect(u.x, u.y, u.width, u.height);
-        var inter = Intersect(new Rect(bar.x, bar.y, bar.width, bar.height), unityClient);
+        var inter = Intersect(cover, unityClient);
         SetOtherQuadsActive(0);
         if (inter.width <= 0f || inter.height <= 0f)
         {
