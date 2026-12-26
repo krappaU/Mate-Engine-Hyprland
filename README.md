@@ -59,18 +59,22 @@ What she does (the settings are in Window Feature):
     With every jump turned off she floats over instead.
   - Jumps up to a bar along the top of the screen, hangs from it by her hands, and drops again.
   - Hides behind a side edge of the screen and peeks out ("Peek from screen sides").
+  - Lies down on her bed, the giant macaron, and floats slowly somewhere on the screen with it ("Rest on her bed").
 
   She only goes where she can be seen: windows on the workspaces shown, at a spot no other window covers, never
   maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors" is on, and stays put while a
   menu is open or she is talking, dancing or sleeping. Grabbing her ends a trip.
 - **Placing her**: drag her onto a window, a bar or the bottom of the screen to sit; put her down with her feet near the
   bottom of the screen or a window's top edge to stand on it; let go of her just under a bar at the top of the screen to
-  hang from it. She stays on a window that moves, until it is
+  hang from it. Dragged against an outer side of the screen, she hides there and peeks out. She stays on a window that moves, until it is
   closed, hidden, maximized or fullscreen. While she sits, a radial menu item switches to her next pose.
+- **Pushing windows** (Hyprland, native Wayland): drop a floating window over her while she stands, and she peeks out from
+  behind it, pushes it a little aside and waves. Tiled windows are never moved. Turn it off with "Push windows off her".
+- **Hearts**: pat her head for hearts; on the big screen, hold the left button and stroke her face.
 - **Gestures**: she waves when you come back to the computer, with one arm if she is sitting. Standing, she now and then
   bows, calls out, responds, or shows the way to the mouse pointer.
-- **Animations page**: every walk (15 motion-captured styles), run, step, jump, sit pose (17), gesture and idle, and the
-  hang, has a button that plays it on her. Those that don't suit a model can be turned off for that model.
+- **Animations page**: every walk (15 motion-captured styles), run, step, jump, sit pose (18), gesture, idle (55) and
+  dance (17), and the hang, has a button that plays it on her. Those that don't suit a model can be turned off for that model.
 
 Everywhere:
 
@@ -89,7 +93,9 @@ Everywhere:
 - **AI chat**: the engine (LLMUnity, Ollama or ask) is a setting (Settings > AI > Chat engine) instead of a question
   every time. Buttons and commands under the input: Stop (or Esc), Retry, Undo, Clear, and `/help`, `/model`,
   `/engine`; Shift+Enter makes a new line. The Ollama chat says when Ollama can't be reached or a model is
-  missing, turns "thinking" off for models that think, and honors `OLLAMA_HOST`. The system prompt (Settings > AI)
+  missing, turns "thinking" off for models that think, and honors `OLLAMA_HOST`. Settings > AI > Ollama parameters
+  adds [request parameters](https://github.com/ollama/ollama/blob/main/docs/api.md) to the chat and the reactions, one
+  per line (`keep_alive = 30m`, `num_ctx = 8192`, `temperature = 0.7`) or as JSON. The system prompt (Settings > AI)
   is kept per model: each avatar can play its own character. A model without a prompt of its own uses the shared one
   (`ZomeAI_prompt.txt`, the prompt from before); editing the prompt gives the current model its own.
 - **Reactions written by Ollama** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
@@ -162,10 +168,10 @@ Unity's own (hidden) window out of sight.
 | `MATEENGINE_LAYER_FPS` | Unity's frame rate | cap the rate frames are sent to the compositor |
 | `MATEENGINE_LAYER_DEBUG` | off | `1`: log input, presenter, window-sitting and reaction bubble decisions |
 | `MATEENGINE_LAYER_FULL_READBACK` | off | `1`: read back whole frames (if part of a menu ever goes missing) |
-| `MATEENGINE_SIT_POSE` | random | `0`-`21`: always use that window-sit animation |
+| `MATEENGINE_SIT_POSE` | random | `0`-`22`: always use that window-sit animation |
 | `MATEENGINE_WORKSHOP_DIR` | found through Steam | more Workshop folders (`<library>/steamapps/workshop/content/3625270`), `:`-separated |
 
-More of them, for testing (forcing a walk, a jump, hanging or peeking), are in [AGENTS.md](AGENTS.md).
+More of them, for testing (forcing a walk, a jump, hanging, peeking or the bed), are in [AGENTS.md](AGENTS.md).
 
 Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-force-glcore` to use OpenGL instead).
 
@@ -225,4 +231,5 @@ cd packaging/aur && makepkg -fsi -p PKGBUILD.local
   [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 Licensed under the MateEngine Pro License v2.0 (see [LICENSE](LICENSE)): free of charge, source available, no
-selling. Third-party components are listed in [NOTICE.txt](NOTICE.txt) and `Third Party Licenses/`.
+selling. The parts taken from upstream's x5.0 are under its v2.1
+([license](Third%20Party%20Licenses/MateEngine%20x5.0/LICENSE.md)). Third-party components are listed in [NOTICE.txt](NOTICE.txt) and `Third Party Licenses/`.

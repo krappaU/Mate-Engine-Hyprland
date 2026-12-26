@@ -7,7 +7,8 @@ This software includes third-party components:
 
 See Third Party Licenses/Qwen 2.5 1.5b/LICENSE.txt for full license text.
 
-- Walk, run, side step, backwards walk and gesture animations (Assets/MATE ENGINE - Animations/Walks/*.anim,
+- Walk, run, side step, backwards walk and gesture animations (Assets/MATE ENGINE - Animations/Walks/*.anim except
+  Walk_Bouncy.anim,
   Assets/MATE ENGINE - Animations/Gestures/*.anim): converted from the Bandai-Namco-Research-
   Motiondataset-1 by Bandai Namco Research Inc. (CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/)
   Source: https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset
@@ -27,3 +28,12 @@ See Third Party Licenses/Bandai Namco Research Motion Dataset/LICENSE.txt for fu
 - Hang animations (Assets/MATE ENGINE - Animations/Hang/*.anim): Ledge Hang from Mesh2Motion
   (CC0, http://creativecommons.org/publicdomain/zero/1.0/). Source: https://github.com/Mesh2Motion/mesh2motion-app
   (static/assets/human/animations). Changes: converted to Unity humanoid clips (Assets/Editor/GlbClips.cs).
+
+- From MateEngine x5.0 by Johnson Jason / Shiny (MateEngine Pro License v2.1; non-commercial, attribution required).
+  Source: https://github.com/shinyflvre/Mate-Engine, branch x5.0. Animations: Assets/MATE ENGINE - Animations/UPDATE_03,
+  PET_HIDING, PET_IDLE/PET_IDLE_X5_*.anim (PET_IDLE_16-21 there), PET_DANCING/PET_DANCING_14-17.anim,
+  PET_SITTING/ME_02/sit 1.anim and Walks/Walk_Bouncy.anim (Happi Walk L there, turned to face forward); the hearts
+  (Assets/Resources/MateEngineHearts, AvatarHeartEffects.cs); and code based on it, among others for hiding at a screen's
+  side edge and pushing windows.
+
+See Third Party Licenses/MateEngine x5.0/LICENSE.md for full license text.
