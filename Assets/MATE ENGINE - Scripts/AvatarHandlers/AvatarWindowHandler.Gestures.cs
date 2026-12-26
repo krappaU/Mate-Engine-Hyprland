@@ -49,6 +49,7 @@ public partial class AvatarWindowHandler
         animator.SetFloat(gestureIndexParam, gesture.index);
         animator.SetBool(gestureMirrorParam, mirror);
         animator.CrossFadeInFixedTime(gestureState, 0.3f);
+        _gestureFrame = Time.frameCount;
         SitDebug($"gesture: {gesture.clip}{(mirror ? " (mirrored)" : "")}" +
                  (float.IsNaN(towardX) ? "" : $", toward x {towardX:F0} (she is at {hx:F0})"), false);
         return true;
@@ -69,6 +70,7 @@ public partial class AvatarWindowHandler
     const string GestureLayerName = "Gesture Layer";
     const float LayerFadeSeconds = 0.35f;
     Coroutine _sittingWave;
+    int _gestureFrame = -10;
 
     /// <summary>
     /// Waves with her right arm over the sit pose (false: not sitting, a pose that leans on the arms, no such wave, or
@@ -124,7 +126,7 @@ public partial class AvatarWindowHandler
                 _nextIdleGesture = now + (_fastGestures ? UnityEngine.Random.Range(10f, 20f) : UnityEngine.Random.Range(60f, 150f));
             return;
         }
-        if (now < _nextIdleGesture) return;
+        if (now < _nextIdleGesture || controller.Performing || Blending) return;
         _nextIdleGesture = -1f;
         var gesture = PickGesture(IdleKinds);
         if (gesture == null) return;

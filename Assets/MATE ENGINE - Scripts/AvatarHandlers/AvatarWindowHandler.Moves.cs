@@ -696,6 +696,9 @@ public partial class AvatarWindowHandler
     Quaternion GaitRotation(Gait gait, float dir, Quaternion front) =>
         gait == Gait.StepLeft || gait == Gait.StepRight ? front : WalkRotation(gait == Gait.Back ? -dir : dir);
 
+    // clips made in place, with no speed of their own: how fast the foot on the ground goes back in them (units/s)
+    static readonly Dictionary<string, float> InPlaceSpeeds = new Dictionary<string, float> { ["Walk_Bouncy"] = 1.18f };
+
     /// <summary>How fast her walk goes, in desktop px per second (her stride: the walk clip's root speed at her scale).</summary>
     float WalkSpeedPx()
     {
@@ -710,6 +713,7 @@ public partial class AvatarWindowHandler
             var v = clip.averageSpeed;
             float speed = new Vector2(v.x, v.z).magnitude;
             if (speed > 0.05f) units = speed;
+            else if (InPlaceSpeeds.TryGetValue(clip.name, out float known)) units = known;
             SitDebug($"walk: {clip.name} goes {speed:F3} units/s", false);
         }
         return units * animator.humanScale * animator.transform.lossyScale.y * PxPerWorldUnit();

@@ -21,10 +21,10 @@ using UnityEngine;
 ///   it and leaves it (CrossFade). Grabbed: Drag.
 /// - Idle -> WindowSit while "isWindowSit" is on: she sits down where she walked or jumped to (WindowSit was only
 ///   reached from Drag, when put on a window).
-/// - The upstream sit poses and idles the controller didn't use (SitExtras, IdleExtras) at the end of the WindowSit and
-///   the female idle blend trees.
-/// It also writes Assets/Resources/AnimationCatalog.json, which clip each index of the walk, sit pose and idle blend
-/// trees plays (AnimationPrefs: the settings page that turns animations off, and the code that skips them).
+/// - The upstream sit poses, idles and dances the controller didn't use (SitExtras, IdleExtras, IdleExtrasX5,
+///   DanceExtras) at the end of the WindowSit and the female idle and dance blend trees.
+/// It also writes Assets/Resources/AnimationCatalog.json, which clip each index of the walk, sit pose, idle and dance
+/// blend trees plays (AnimationPrefs: the settings page that turns animations off, and the code that skips them).
 /// Run from the menu or in batch mode after the clips change: -executeMethod AddMoveStates.Run. Running it again
 /// changes nothing.
 /// </summary>
@@ -36,19 +36,22 @@ public static class AddMoveStates
         : tree.children.Where(c => c.motion is AnimationClip)
             .Select(c => new AnimationPrefs.Entry { index = Mathf.RoundToInt(c.threshold), clip = c.motion.name }).ToList();
 
-    static void WriteCatalog(AnimationClip[] walks, AnimatorState idle, AnimatorState windowSit,
+    /// <summary>The idle and dance trees hold a female and a male tree (husbando mode).</summary>
+    static BlendTree SubTree(AnimatorState state, string name) =>
+        (state?.motion as BlendTree)?.children.Select(c => c.motion).OfType<BlendTree>().FirstOrDefault(t => t.name == name);
+
+    static void WriteCatalog(AnimationClip[] walks, AnimatorState idle, AnimatorState windowSit, AnimatorState dance,
         System.Collections.Generic.List<AnimationPrefs.JumpEntry> jumps, System.Collections.Generic.List<AnimationPrefs.GestureEntry> gestures,
         AnimationClip[] hangs)
     {
-        // the idle tree holds a female and a male tree (husbando mode)
-        var idleTree = idle.motion as BlendTree;
-        BlendTree Sub(string name) => idleTree?.children.Select(c => c.motion).OfType<BlendTree>().FirstOrDefault(t => t.name == name);
         var catalog = new AnimationPrefs.Catalog
         {
             walks = walks.Select(c => c.name).ToList(),
             sitPoses = Entries(windowSit.motion as BlendTree),
-            idlesFemale = Entries(Sub("Female")),
-            idlesMale = Entries(Sub("Male")),
+            idlesFemale = Entries(SubTree(idle, "Female")),
+            idlesMale = Entries(SubTree(idle, "Male")),
+            dancesFemale = Entries(SubTree(dance, "Female")),
+            dancesMale = Entries(SubTree(dance, "Male")),
             jumps = jumps,
             gestures = gestures,
             hangs = hangs.Select(c => c.name).ToList(),
@@ -57,7 +60,7 @@ public static class AddMoveStates
         System.IO.File.WriteAllText(CatalogPath, Newtonsoft.Json.JsonConvert.SerializeObject(catalog, Newtonsoft.Json.Formatting.Indented) + "\n");
         AssetDatabase.ImportAsset(CatalogPath);
         Debug.Log($"[AddMoveStates] {CatalogPath}: {catalog.walks.Count} walks, {catalog.sitPoses.Count} sit pose entries, " +
-                  $"{catalog.idlesFemale.Count}+{catalog.idlesMale.Count} idle entries, jumps: {string.Join(", ", jumps.Select(j => j.name))}, {gestures.Count} gestures, {catalog.hangs.Count} hangs");
+                  $"{catalog.idlesFemale.Count}+{catalog.idlesMale.Count} idle entries, {catalog.dancesFemale.Count}+{catalog.dancesMale.Count} dances, jumps: {string.Join(", ", jumps.Select(j => j.name))}, {gestures.Count} gestures, {catalog.hangs.Count} hangs");
     }
     const string ControllerPath = "Assets/MATE ENGINE - Animations/AvatarAnimatorControllerV2 1.controller";
     const string WalksDir = "Assets/MATE ENGINE - Animations/Walks";
@@ -73,11 +76,16 @@ public static class AddMoveStates
     static readonly string[] SitExtras =
     {
         "PET_SIT_04", "PET_SIT_SMOOTHIE_01", "suwari1", "suwari3", "WINDOW_LAY_8", "WINDOW_LAY_9", "WINDOW_LAY_10",
-        "BETA_PET_WINDOW_LAY_2", "BETA_PET_WINDOW_LAY_3", "BETA_PET_WINDOW_LAY_4",
+        "BETA_PET_WINDOW_LAY_2", "BETA_PET_WINDOW_LAY_3", "BETA_PET_WINDOW_LAY_4", "sit 1",
     };
     // upstream sit poses that came out broken on every model: taken out of the tree if an earlier run added them
     static readonly string[] SitDropped = { "sippose39", "sipposeC06", "BETA_PET_WINDOW_LAY_5", "BETA_PET_WINDOW_LAY_6", "BETA_PET_WINDOW_LAY_7" };
-    static readonly string[] IdleExtras = { "PET_IDLE_16", "PET_IDLE_17", "PET_IDLE_19", "PET_IDLE_20", "PET_IDLE_21", "PET_IDLE_22" };
+    static readonly string[] IdleExtras = { "PET_IDLE_16", "PET_IDLE_17", "PET_IDLE_19", "PET_IDLE_20", "PET_IDLE_21", "PET_IDLE_22" }; // (the ME_02 ones)
+    // upstream X4/X5's idles and dances: UPDATE_03 (05-28), PET_IDLE_16-21 (renamed PET_IDLE_X5_*: ME_02 has other
+    // clips of those names, and everything goes by name), PET_DANCING_14-17
+    static readonly string[] IdleExtrasX5 = Enumerable.Range(5, 24).Select(i => $"PET_IDLE_UPDATE3_{i:00}")
+        .Concat(Enumerable.Range(16, 6).Select(i => $"PET_IDLE_X5_{i}")).ToArray();
+    static readonly string[] DanceExtras = { "PET_DANCING_14", "PET_DANCING_15", "PET_DANCING_16", "PET_DANCING_17" };
 
     static AnimationClip ClipNamed(string name) => AssetDatabase.FindAssets($"{name} t:AnimationClip", new[] { "Assets/MATE ENGINE - Animations" })
         .Select(g => AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(g))).FirstOrDefault(c => c != null && c.name == name);
@@ -126,6 +134,55 @@ public static class AddMoveStates
     const string GestureLayer = "Gesture Layer";
     const string MaskPath = "Assets/MATE ENGINE - Animations/RightArmMask.mask";
     const string IndexParameter = "WalkIndex";
+
+    /// <summary>
+    /// Pushing a window that was dropped over her (AvatarWindowHandler.Push.cs; upstream's x5.0 clips, states and times):
+    /// peeking out from behind its left or right side, then pushing it away and waving; one clip each, mirrored for the left.
+    /// </summary>
+    static void AddPushStates(AnimatorController controller, AnimatorStateMachine machine, AnimatorState idle, AnimatorState drag)
+    {
+        var peekClip = ClipNamed("PET_WINDOW_PEEK");
+        var pushClip = ClipNamed("PET_WINDOW_PUSH_WAVE");
+        if (peekClip == null || pushClip == null) { Debug.LogWarning("[AddMoveStates] no window peek or push clip: no push states"); return; }
+        foreach (var name in new[] { "WindowPeekLeft", "WindowPeekRight", "WindowPush" })
+            if (controller.parameters.All(p => p.name != name)) controller.AddParameter(name, AnimatorControllerParameterType.Bool);
+        var at = machine.states.First(s => s.state == idle).position + new Vector3(-240f, 240f, 0f);
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            string bySide = "WindowPeek" + side;
+            AnimatorState State(string name, Motion motion, Vector3 offset)
+            {
+                var state = machine.states.Select(s => s.state).FirstOrDefault(s => s.name == name) ?? machine.AddState(name, at + offset);
+                state.motion = motion;
+                state.mirror = side == "Left";
+                state.writeDefaultValues = idle.writeDefaultValues;
+                return state;
+            }
+            var row = new Vector3(0f, side == "Left" ? 0f : 80f, 0f);
+            var peek = State("Window Peek " + side, peekClip, row);
+            var push = State("Window Push " + side, pushClip, row + new Vector3(-240f, 0f, 0f));
+            // (exitTime < 0: right away. Two ways back to Idle from pushing: at its end, and when it is called off)
+            void Go(AnimatorState from, AnimatorState to, float duration, float exitTime, params (AnimatorConditionMode mode, string name)[] conditions)
+            {
+                bool timed = exitTime >= 0f;
+                var t = from.transitions.FirstOrDefault(x => x.destinationState == to && x.hasExitTime == timed) ?? from.AddTransition(to);
+                t.hasExitTime = timed;
+                t.exitTime = Mathf.Max(0f, exitTime);
+                t.hasFixedDuration = true;
+                t.duration = duration;
+                t.canTransitionToSelf = false;
+                t.interruptionSource = timed ? TransitionInterruptionSource.Source : TransitionInterruptionSource.None;
+                t.conditions = conditions.Select(c => new AnimatorCondition { mode = c.mode, parameter = c.name }).ToArray();
+            }
+            const AnimatorConditionMode on = AnimatorConditionMode.If, off = AnimatorConditionMode.IfNot;
+            Go(idle, peek, 0.16f, -1f, (on, bySide), (off, "isDragging"), (off, "isDancing"));
+            Go(peek, idle, 0.17f, -1f, (off, bySide));
+            Go(peek, push, 0.057f, -1f, (on, bySide), (on, "WindowPush"));
+            Go(push, drag, 0.25f, -1f, (on, "isDragging"));
+            Go(push, idle, 0.22f, -1f, (off, bySide));
+            Go(push, idle, 0.8f, 0.8f, (on, bySide), (on, "WindowPush"));
+        }
+    }
 
     [MenuItem("MateEngine/Add Move States")]
     public static void Run()
@@ -339,7 +396,10 @@ public static class AddMoveStates
         // the upstream extras
         Remove(windowSit.motion as BlendTree, SitDropped);
         Append(windowSit.motion as BlendTree, SitExtras);
-        Append((idle.motion as BlendTree)?.children.Select(c => c.motion).OfType<BlendTree>().FirstOrDefault(t => t.name == "Female"), IdleExtras);
+        Append(SubTree(idle, "Female"), IdleExtras.Concat(IdleExtrasX5).ToArray());
+        var dance = Find("Dance");
+        if (dance != null) Append(SubTree(dance, "Female"), DanceExtras);
+        else Debug.LogWarning("[AddMoveStates] no Dance state: no more dances");
 
         // hanging by the hands from the bottom edge of a bar (GlbClips): started and left by the code, one clip per
         // HangIndex (whole numbers, like the walks)
@@ -367,7 +427,19 @@ public static class AddMoveStates
         }
         else Debug.LogWarning($"[AddMoveStates] no Hang_* clips in {HangDir}: no Hang state");
 
-        WriteCatalog(clips, idle, windowSit, jumps, gestures, hangClips);
+        // hiding at a side edge: upstream's peeking loop (x5.0; one clip, mirrored for the left side)
+        var peek = ClipNamed("PET_HIDE_SHOW_LOOP_RIGHT");
+        foreach (var name in new[] { "Hide Left", "Hide Right" })
+        {
+            var hide = Find(name);
+            if (hide == null || peek == null) { Debug.LogWarning($"[AddMoveStates] no {name} state or no clip for it"); continue; }
+            hide.motion = peek;
+            hide.mirror = name == "Hide Left";
+        }
+
+        AddPushStates(controller, machine, idle, drag);
+
+        WriteCatalog(clips, idle, windowSit, dance, jumps, gestures, hangClips);
 
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();

@@ -192,6 +192,18 @@ public static class AnimationSettingsMenu
                     () => ActiveController() is { } c && c.PreviewIdle(index) ? null : WhyNot(true));
             }
         }
+        var dances = AnimationPrefs.Dances(male);
+        if (dances.Count > 0)
+        {
+            Subtitle(male ? "DANCES (HUSBANDO)" : "DANCES");
+            int danceNumber = 0;
+            foreach (var clip in AnimationPrefs.Clips(dances))
+            {
+                int index = dances.Find(e => e.clip == clip).index;
+                Row(clip, $"DANCE {++danceNumber}", "What she dances to music. " + onTip, "Plays it on her now, for a few seconds (while she stands by herself).",
+                    () => AvatarWindowHandler.Active is { } h && h.PreviewDance(index) ? null : WhyNot(true));
+            }
+        }
         page.FitContent(y);
     }
 

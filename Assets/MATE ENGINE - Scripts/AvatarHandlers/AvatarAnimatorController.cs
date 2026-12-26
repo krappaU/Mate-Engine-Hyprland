@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using APIs.Wayland;
 using PulseAudio;
 using UnityEngine;
 using Random = UnityEngine.Random;
@@ -30,7 +31,7 @@ public class AvatarAnimatorController : MonoBehaviour
     private static readonly int isDancingParam = Animator.StringToHash("isDancing");
     private static readonly int idleIndexParam = Animator.StringToHash("IdleIndex");
     
-    private Coroutine soundCheckCoroutine, idleTransitionCoroutine, danceTransitionCoroutine;
+    private Coroutine soundCheckCoroutine, danceTransitionCoroutine;
     private float lastSoundCheckTime, idleTimer, danceTimer;
     private int idleState, danceState;
     private float dragLockTimer;
@@ -92,10 +93,15 @@ public class AvatarAnimatorController : MonoBehaviour
     {
         isDancing = true;
         danceTimer = 0f;
-        danceState = Random.Range(0, DANCE_CLIP_COUNT);
+        // (one of the dances that are on for this model: Settings > Animations)
+        var on = AnimationPrefs.OnIndices(Dances, DanceCount);
+        danceState = on[Random.Range(0, on.Count)];
         animator.SetBool(isDancingParam, true);
         animator.SetFloat(danceIndexParam, danceState);
     }
+    List<AnimationPrefs.Entry> Dances => AnimationPrefs.Dances(enableHusbandoMode);
+    int DanceCount => AnimationPrefs.Count(Dances, Dances.Count > 0 ? 1 : DANCE_CLIP_COUNT);
+
     void SetDancing(bool value)
     {
         isDancing = value;
@@ -180,21 +186,7 @@ public class AvatarAnimatorController : MonoBehaviour
         }
         else if (!mouseHeld && isDragging) SetDragging(false);
 
-        idleTimer += Time.deltaTime;
-        if (idleTimer > IDLE_SWITCH_TIME)
-        {
-            idleTimer = 0f;
-            // (the next idle that is on for this model: Settings > Animations)
-            int next = AnimationPrefs.NextIdle(idleState, AnimationPrefs.Count(AnimationPrefs.Idles(enableHusbandoMode), totalIdleAnimations), enableHusbandoMode);
-            // (back to the start: straight there, not through all the others)
-            if (next <= idleState) animator.SetFloat(idleIndexParam, next);
-            else
-            {
-                if (idleTransitionCoroutine != null) StopCoroutine(idleTransitionCoroutine);
-                idleTransitionCoroutine = StartCoroutine(SmoothIdleTransition(next));
-            }
-            idleState = next;
-        }
+        UpdateIdleSwitch();
         UpdateIdleStatus();
 
         if (isDancing && enableDanceSwitch)
@@ -203,12 +195,15 @@ public class AvatarAnimatorController : MonoBehaviour
             if (danceTimer > DANCE_SWITCH_TIME)
             {
                 danceTimer = 0f;
-                int nextDance = (danceState + 1) % DANCE_CLIP_COUNT;
-                if (nextDance == 0) animator.SetFloat(danceIndexParam, 0);
-                else
+                int nextDance = AnimationPrefs.Next(Dances, danceState, DanceCount);
+                if (danceTransitionCoroutine != null) StopCoroutine(danceTransitionCoroutine);
+                danceTransitionCoroutine = null;
+                if (nextDance == danceState + 1) danceTransitionCoroutine = StartCoroutine(SmoothDanceTransition(nextDance));
+                // (not the next one in the blend tree: straight there, not through all the others)
+                else if (nextDance != danceState)
                 {
-                    if (danceTransitionCoroutine != null) StopCoroutine(danceTransitionCoroutine);
-                    danceTransitionCoroutine = StartCoroutine(SmoothDanceTransition(nextDance));
+                    BlendFromPose(Mathf.Min(DANCE_TRANSITION_TIME, 0.8f));
+                    animator.SetFloat(danceIndexParam, nextDance);
                 }
                 danceState = nextDance;
             }
@@ -263,12 +258,98 @@ public class AvatarAnimatorController : MonoBehaviour
     {
         if (animator == null || isDragging || isDancing || animator.IsInTransition(0) ||
             !animator.GetCurrentAnimatorStateInfo(0).IsName("Idle")) return false;
-        if (idleTransitionCoroutine != null) StopCoroutine(idleTransitionCoroutine);
-        idleTransitionCoroutine = null;
+        PlayIdle(index);
+        return true;
+    }
+
+    // the idles still to come, in a random order: each clip that is on once, then again
+    private readonly List<int> idleBag = new();
+    private bool idleBagMale;
+    private AvatarWindowHandler windowHandler;
+    private static readonly int idleStateHash = Animator.StringToHash("Base Layer.Idle");
+
+    // MATEENGINE_IDLE=<part of a clip name>: only the idles with it in their name, in order (for trying them out)
+    private static readonly string onlyIdles = Environment.GetEnvironmentVariable("MATEENGINE_IDLE");
+
+    private int NextIdle()
+    {
+        var idles = AnimationPrefs.Idles(enableHusbandoMode);
+        if (!string.IsNullOrEmpty(onlyIdles))
+        {
+            var these = idles.Where(e => e.clip.Contains(onlyIdles)).Select(e => e.index).OrderBy(i => i).ToList();
+            if (these.Count > 0) return these.Any(i => i > idleState) ? these.First(i => i > idleState) : these[0];
+        }
+        var on = AnimationPrefs.OnIndices(idles, AnimationPrefs.Count(idles, totalIdleAnimations));
+        if (idleBagMale != enableHusbandoMode) idleBag.Clear();
+        idleBagMale = enableHusbandoMode;
+        // (turned off since)
+        idleBag.RemoveAll(i => !on.Contains(i));
+        // (the blend tree has some clips more than once)
+        string now = AnimationPrefs.ClipAt(idles, idleState);
+        if (idleBag.Count == 0)
+            idleBag.AddRange(on.Where(i => AnimationPrefs.ClipAt(idles, i) is var clip && (clip == null ? i != idleState : clip != now))
+                .GroupBy(i => AnimationPrefs.ClipAt(idles, i) ?? i.ToString()).Select(g => g.First()).OrderBy(_ => Random.value));
+        // (only this one is on)
+        if (idleBag.Count == 0) return on.Contains(idleState) ? idleState : on[0];
+        int next = idleBag[idleBag.Count - 1];
+        idleBag.RemoveAt(idleBag.Count - 1);
+        return next;
+    }
+
+    /// <summary>She is in the middle of an idle that shouldn't be cut off (a turn, a jump, a small performance).</summary>
+    public bool Performing
+    {
+        get
+        {
+            if (animator == null) return false;
+            var state = animator.GetCurrentAnimatorStateInfo(0);
+            if (state.fullPathHash != idleStateHash) return false;
+            if (!AnimationPrefs.Performance(AnimationPrefs.ClipAt(AnimationPrefs.Idles(enableHusbandoMode), idleState), out float from, out float to)) return false;
+            float at = Mathf.Repeat(state.normalizedTime, 1f);
+            return at > from && at < to;
+        }
+    }
+
+    void UpdateIdleSwitch()
+    {
+        bool blending = animator.IsInTransition(0);
+        if (animator.GetCurrentAnimatorStateInfo(0).fullPathHash != idleStateHash)
+        {
+            // doing something else: another idle when she comes back to it
+            if (!blending && idleTimer > 0f)
+            {
+                idleState = NextIdle();
+                animator.SetFloat(idleIndexParam, idleState);
+                idleTimer = 0f;
+            }
+            return;
+        }
+        idleTimer += Time.deltaTime;
+        if (idleTimer <= IDLE_SWITCH_TIME || blending || Performing) return;
+        if (windowHandler == null) windowHandler = GetComponent<AvatarWindowHandler>();
+        if (windowHandler != null && windowHandler.Occupied) return;
+        int next = NextIdle();
+        var idles = AnimationPrefs.Idles(enableHusbandoMode);
+        if (next != idleState && (AnimationPrefs.ClipAt(idles, next) is not { } clip || clip != AnimationPrefs.ClipAt(idles, idleState))) PlayIdle(next);
+        idleTimer = 0f;
+    }
+
+    /// <summary>Idle <paramref name="index"/> from its start, from the pose she has now.</summary>
+    void PlayIdle(int index)
+    {
+        BlendFromPose(Mathf.Clamp(IDLE_TRANSITION_TIME, 0.2f, 2f));
         idleState = index;
         idleTimer = 0f;
         animator.SetFloat(idleIndexParam, index);
-        return true;
+        animator.Play(idleStateHash, 0, 0f);
+        if (WaylandLayerHost.DebugLog)
+            WaylandLayerHost.Log($"idle {index}: {AnimationPrefs.ClipAt(AnimationPrefs.Idles(enableHusbandoMode), index)}");
+    }
+
+    void BlendFromPose(float seconds)
+    {
+        if (windowHandler == null) windowHandler = GetComponent<AvatarWindowHandler>();
+        if (windowHandler != null) windowHandler.BlendFromPose(seconds);
     }
 
     void UpdateIdleStatus()
@@ -279,18 +360,6 @@ public class AvatarAnimatorController : MonoBehaviour
             isIdle = inIdle;
             animator.SetBool(isIdleParam, isIdle);
         }
-    }
-
-    IEnumerator SmoothIdleTransition(int newIdle)
-    {
-        float elapsed = 0f, start = animator.GetFloat(idleIndexParam);
-        while (elapsed < IDLE_TRANSITION_TIME)
-        {
-            elapsed += Time.deltaTime;
-            animator.SetFloat(idleIndexParam, Mathf.Lerp(start, newIdle, elapsed / IDLE_TRANSITION_TIME));
-            yield return null;
-        }
-        animator.SetFloat(idleIndexParam, newIdle);
     }
 
     IEnumerator SmoothDanceTransition(int newDance)
@@ -310,7 +379,6 @@ public class AvatarAnimatorController : MonoBehaviour
     void CleanupAudioResources()
     {
         if (soundCheckCoroutine != null) { StopCoroutine(soundCheckCoroutine); soundCheckCoroutine = null; }
-        if (idleTransitionCoroutine != null) { StopCoroutine(idleTransitionCoroutine); idleTransitionCoroutine = null; }
         if (danceTransitionCoroutine != null) { StopCoroutine(danceTransitionCoroutine); danceTransitionCoroutine = null; }
     }
 }

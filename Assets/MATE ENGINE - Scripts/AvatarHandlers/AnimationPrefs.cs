@@ -26,6 +26,8 @@ public static class AnimationPrefs
         public List<Entry> sitPoses = new List<Entry>();       // WindowSitIndex -> clip
         public List<Entry> idlesFemale = new List<Entry>();    // IdleIndex -> clip
         public List<Entry> idlesMale = new List<Entry>();      // the same, in husbando mode
+        public List<Entry> dancesFemale = new List<Entry>();   // DanceIndex -> clip
+        public List<Entry> dancesMale = new List<Entry>();
         public List<JumpEntry> jumps = new List<JumpEntry>();
         public List<GestureEntry> gestures = new List<GestureEntry>(); // GestureIndex -> clip
         public List<string> hangs = new List<string>();        // HangIndex order
@@ -145,10 +147,29 @@ public static class AnimationPrefs
 
     public static List<Entry> Idles(bool male) => male ? Animations.idlesMale : Animations.idlesFemale;
 
-    /// <summary>The idle after <paramref name="current"/> in the cycle, skipping the ones turned off.</summary>
-    public static int NextIdle(int current, int total, bool male)
+    public static List<Entry> Dances(bool male) => male ? Animations.dancesMale : Animations.dancesFemale;
+
+    /// <summary>
+    /// The part of an idle (of its length, 0..1) she shouldn't be interrupted in: turning all the way around, or a small
+    /// performance (the UPDATE3 clips stand still before and after it). None: false.
+    /// </summary>
+    public static bool Performance(string clip, out float from, out float to)
     {
-        var on = OnIndices(Idles(male), total);
+        (from, to) = clip switch
+        {
+            null => (0f, 0f),
+            "PET_IDLE_21" => (0.20f, 0.33f),
+            "PET_IDLE_22" => (0.20f, 0.90f),
+            _ when clip.StartsWith("PET_IDLE_UPDATE3_") => (0.14f, 0.86f),
+            _ => (0f, 0f),
+        };
+        return to > from;
+    }
+
+    /// <summary>The next index of <paramref name="entries"/> after <paramref name="current"/> that is on (around to the first).</summary>
+    public static int Next(List<Entry> entries, int current, int total)
+    {
+        var on = OnIndices(entries, total);
         foreach (int i in on)
             if (i > current) return i;
         return on[0];

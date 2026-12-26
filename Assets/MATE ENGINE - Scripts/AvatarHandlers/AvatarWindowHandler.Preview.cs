@@ -11,6 +11,8 @@ using UnityEngine;
 public partial class AvatarWindowHandler
 {
     Coroutine _preview;
+    // a walk preview: which way she faced
+    Quaternion? _previewFront;
     static readonly int windowSitState = Animator.StringToHash("Base Layer.WindowSit");
     const float SitPreviewSeconds = 3.5f;
 
@@ -25,6 +27,23 @@ public partial class AvatarWindowHandler
     /// <summary>She sits, and a pose can be switched to.</summary>
     public bool CanPreviewSitPose => IsSitting && _poseSwitch == null && !animator.IsInTransition(0);
 
+    /// <summary>Doing something from the Idle state (or about to: the animator shows it a frame later): not the time for another idle.</summary>
+    public bool Occupied => _trip != null || _preview != null || Gesturing || Time.frameCount - _gestureFrame <= 1;
+
+    /// <summary>The model is switched off: that stops the coroutines without their ends.</summary>
+    void EndPreview()
+    {
+        _sittingWave = null;
+        if (_preview == null) return;
+        StopCoroutine(_preview);
+        _preview = null;
+        if (animator == null) return;
+        if (_previewFront is { } front) animator.transform.rotation = front;
+        _previewFront = null;
+        animator.SetBool(isWalkingParam, false);
+        if (controller == null || !controller.isDancing) animator.SetBool("isDancing", false);
+    }
+
     public bool PreviewWalk(string clip)
     {
         if (!CanPreviewStanding || !HasWalk) return false;
@@ -37,6 +56,7 @@ public partial class AvatarWindowHandler
     IEnumerator WalkPreview(int index)
     {
         var front = animator.transform.rotation;
+        _previewFront = front;
         // turned as on a trip to the right (steps to the side: facing the user)
         var side = GaitRotation(GaitOf(WalkNames()[index]), 1f, front);
         animator.SetFloat(walkIndexParam, index);
@@ -53,6 +73,7 @@ public partial class AvatarWindowHandler
         }
         animator.SetBool(isWalkingParam, false);
         animator.transform.rotation = front;
+        _previewFront = null;
         _preview = null;
     }
 
@@ -107,6 +128,29 @@ public partial class AvatarWindowHandler
         var gesture = AnimationPrefs.Animations.gestures.Find(g => g.clip == clip);
         // (sitting: the one-handed waves, with her right arm)
         return IsSitting ? gesture != null && SittingWaveKinds.Contains(gesture.kind) && WaveSitting(gesture) : PlayGesture(gesture);
+    }
+
+    static readonly int danceState = Animator.StringToHash("Base Layer.Dance");
+    const float DancePreviewSeconds = 6f;
+
+    /// <summary>Dance <paramref name="index"/> (a DanceIndex) where she stands, for a few seconds.</summary>
+    public bool PreviewDance(int index)
+    {
+        if (!CanPreviewStanding || controller.isDancing) return false;
+        _preview = StartCoroutine(DancePreview(index));
+        return true;
+    }
+
+    IEnumerator DancePreview(int index)
+    {
+        // (Dance goes back to Idle as soon as isDancing is off)
+        animator.SetFloat("DanceIndex", index);
+        animator.SetBool("isDancing", true);
+        animator.CrossFadeInFixedTime(danceState, 0.3f, 0, 0f);
+        for (float t = 0f; t < DancePreviewSeconds && !controller.isDragging && !controller.isDancing && _trip == null; t += Time.unscaledDeltaTime)
+            yield return null;
+        if (!controller.isDancing) animator.SetBool("isDancing", false);
+        _preview = null;
     }
 
     /// <summary>Jump <paramref name="name"/> (a JumpEntry's name) where she stands.</summary>

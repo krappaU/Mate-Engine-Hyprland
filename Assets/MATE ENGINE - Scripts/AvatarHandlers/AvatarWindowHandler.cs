@@ -376,6 +376,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
     HumanPose _poseFrom, _poseNow;
     float _poseBlendStart = -1f; // < 0: no blend; infinity: holding the old pose
     const float PoseBlendSeconds = 0.6f;
+    float _poseBlendSeconds = PoseBlendSeconds;
 
     /// <summary>She sits on a window, a bar or the screen's edge, and isn't being dragged.</summary>
     public bool IsSitting => snappedHWND != IntPtr.Zero && animator != null && controller != null && !controller.isDragging &&
@@ -469,6 +470,9 @@ public partial class AvatarWindowHandler : MonoBehaviour
         _seatSettleAt = Time.unscaledTime + Mathf.Max(seatSettleSeconds, PoseBlendSeconds + 0.2f);
     }
 
+    /// <summary>Her pose is blending into another one.</summary>
+    public bool Blending => _poseBlendStart >= 0f;
+
     void BeginPoseBlend()
     {
         if (!animator.isHuman || animator.avatar == null) return;
@@ -480,13 +484,26 @@ public partial class AvatarWindowHandler : MonoBehaviour
         }
         _poseHandler.GetHumanPose(ref _poseFrom);
         _poseBlendStart = float.PositiveInfinity;
+        _poseBlendSeconds = PoseBlendSeconds;
+    }
+
+    /// <summary>
+    /// The animation is about to change at once (another clip of a blend tree): she goes over to it from the pose she
+    /// has now, in <paramref name="seconds"/>.
+    /// </summary>
+    public void BlendFromPose(float seconds)
+    {
+        if (_poseSwitch != null || animator == null) return;
+        BeginPoseBlend();
+        if (float.IsInfinity(_poseBlendStart)) _poseBlendStart = Time.unscaledTime;
+        _poseBlendSeconds = Mathf.Max(0.05f, seconds);
     }
 
     /// <summary>After the animator: her pose between the old pose and the animator's (a crossfade the blend tree can't do).</summary>
     void ApplyPoseBlend()
     {
         if (_poseBlendStart < 0f || _poseHandler == null || _poseHandlerAvatar != animator.avatar) { _poseBlendStart = -1f; return; }
-        float t = float.IsInfinity(_poseBlendStart) ? 0f : (Time.unscaledTime - _poseBlendStart) / PoseBlendSeconds;
+        float t = float.IsInfinity(_poseBlendStart) ? 0f : (Time.unscaledTime - _poseBlendStart) / _poseBlendSeconds;
         if (t >= 1f) { _poseBlendStart = -1f; return; }
         t = t * t * (3f - 2f * t);
         _poseHandler.GetHumanPose(ref _poseNow);
@@ -932,6 +949,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             // the upstream poses AddMoveStates adds
             { "PET_SIT_04", sitting },
             { "PET_SIT_SMOOTHIE_01", sitting },
+            { "sit 1", sitting },
             { "WINDOW_LAY_10", sitting },
             { "WINDOW_LAY_9", new SeatRule { Contact = legsAlong, Face = legsAlong } },
             { "BETA_PET_WINDOW_LAY_2", new SeatRule { Contact = flat, Face = flat } },

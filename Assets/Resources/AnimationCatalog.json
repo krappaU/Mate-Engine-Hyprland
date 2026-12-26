@@ -19,6 +19,7 @@
     "StepRight_Normal",
     "Walk_Active",
     "Walk_Angry",
+    "Walk_Bouncy",
     "Walk_Childish",
     "Walk_Chimpira",
     "Walk_Feminine",
@@ -121,6 +122,10 @@
     {
       "index": 21,
       "clip": "BETA_PET_WINDOW_LAY_4"
+    },
+    {
+      "index": 22,
+      "clip": "sit 1"
     }
   ],
   "idlesFemale": [
@@ -227,6 +232,126 @@
     {
       "index": 25,
       "clip": "PET_IDLE_22"
+    },
+    {
+      "index": 26,
+      "clip": "PET_IDLE_UPDATE3_05"
+    },
+    {
+      "index": 27,
+      "clip": "PET_IDLE_UPDATE3_06"
+    },
+    {
+      "index": 28,
+      "clip": "PET_IDLE_UPDATE3_07"
+    },
+    {
+      "index": 29,
+      "clip": "PET_IDLE_UPDATE3_08"
+    },
+    {
+      "index": 30,
+      "clip": "PET_IDLE_UPDATE3_09"
+    },
+    {
+      "index": 31,
+      "clip": "PET_IDLE_UPDATE3_10"
+    },
+    {
+      "index": 32,
+      "clip": "PET_IDLE_UPDATE3_11"
+    },
+    {
+      "index": 33,
+      "clip": "PET_IDLE_UPDATE3_12"
+    },
+    {
+      "index": 34,
+      "clip": "PET_IDLE_UPDATE3_13"
+    },
+    {
+      "index": 35,
+      "clip": "PET_IDLE_UPDATE3_14"
+    },
+    {
+      "index": 36,
+      "clip": "PET_IDLE_UPDATE3_15"
+    },
+    {
+      "index": 37,
+      "clip": "PET_IDLE_UPDATE3_16"
+    },
+    {
+      "index": 38,
+      "clip": "PET_IDLE_UPDATE3_17"
+    },
+    {
+      "index": 39,
+      "clip": "PET_IDLE_UPDATE3_18"
+    },
+    {
+      "index": 40,
+      "clip": "PET_IDLE_UPDATE3_19"
+    },
+    {
+      "index": 41,
+      "clip": "PET_IDLE_UPDATE3_20"
+    },
+    {
+      "index": 42,
+      "clip": "PET_IDLE_UPDATE3_21"
+    },
+    {
+      "index": 43,
+      "clip": "PET_IDLE_UPDATE3_22"
+    },
+    {
+      "index": 44,
+      "clip": "PET_IDLE_UPDATE3_23"
+    },
+    {
+      "index": 45,
+      "clip": "PET_IDLE_UPDATE3_24"
+    },
+    {
+      "index": 46,
+      "clip": "PET_IDLE_UPDATE3_25"
+    },
+    {
+      "index": 47,
+      "clip": "PET_IDLE_UPDATE3_26"
+    },
+    {
+      "index": 48,
+      "clip": "PET_IDLE_UPDATE3_27"
+    },
+    {
+      "index": 49,
+      "clip": "PET_IDLE_UPDATE3_28"
+    },
+    {
+      "index": 50,
+      "clip": "PET_IDLE_X5_16"
+    },
+    {
+      "index": 51,
+      "clip": "PET_IDLE_X5_17"
+    },
+    {
+      "index": 52,
+      "clip": "PET_IDLE_X5_18"
+    },
+    {
+      "index": 53,
+      "clip": "PET_IDLE_X5_19"
+    },
+    {
+      "index": 54,
+      "clip": "PET_IDLE_X5_20"
+    },
+    {
+      "index": 55,
+      "clip": "PET_IDLE_X5_21"
     }
   ],
   "idlesMale": [
@@ -309,6 +434,138 @@
     {
       "index": 19,
       "clip": "HUS_IDLE01"
+    }
+  ],
+  "dancesFemale": [
+    {
+      "index": 0,
+      "clip": "PET_DANCING"
+    },
+    {
+      "index": 1,
+      "clip": "PET_DANCING_2"
+    },
+    {
+      "index": 2,
+      "clip": "PET_DANCING_3"
+    },
+    {
+      "index": 3,
+      "clip": "PET_DANCING_4"
+    },
+    {
+      "index": 4,
+      "clip": "PET_DANCING_5"
+    },
+    {
+      "index": 5,
+      "clip": "PET_DANCING_6"
+    },
+    {
+      "index": 6,
+      "clip": "PET_DANCING_7"
+    },
+    {
+      "index": 7,
+      "clip": "PET_DANCING_8"
+    },
+    {
+      "index": 8,
+      "clip": "PET_DANCING_9"
+    },
+    {
+      "index": 9,
+      "clip": "PET_DANCING_10"
+    },
+    {
+      "index": 10,
+      "clip": "PET_DANCING_11"
+    },
+    {
+      "index": 11,
+      "clip": "PET_DANCING_12"
+    },
+    {
+      "index": 12,
+      "clip": "PET_DANCING_13"
+    },
+    {
+      "index": 13,
+      "clip": "PET_DANCING"
+    },
+    {
+      "index": 14,
+      "clip": "PET_DANCING_14"
+    },
+    {
+      "index": 15,
+      "clip": "PET_DANCING_15"
+    },
+    {
+      "index": 16,
+      "clip": "PET_DANCING_16"
+    },
+    {
+      "index": 17,
+      "clip": "PET_DANCING_17"
+    }
+  ],
+  "dancesMale": [
+    {
+      "index": 0,
+      "clip": "HUS_DANCE_01"
+    },
+    {
+      "index": 1,
+      "clip": "HUS_DANCE_02"
+    },
+    {
+      "index": 2,
+      "clip": "HUS_DANCE_03"
+    },
+    {
+      "index": 3,
+      "clip": "HUS_DANCE_04"
+    },
+    {
+      "index": 4,
+      "clip": "HUS_DANCE_01"
+    },
+    {
+      "index": 5,
+      "clip": "HUS_DANCE_02"
+    },
+    {
+      "index": 6,
+      "clip": "HUS_DANCE_03"
+    },
+    {
+      "index": 7,
+      "clip": "HUS_DANCE_04"
+    },
+    {
+      "index": 8,
+      "clip": "HUS_DANCE_01"
+    },
+    {
+      "index": 9,
+      "clip": "HUS_DANCE_02"
+    },
+    {
+      "index": 10,
+      "clip": "HUS_DANCE_03"
+    },
+    {
+      "index": 11,
+      "clip": "HUS_DANCE_04"
+    },
+    {
+      "index": 12,
+      "clip": "HUS_DANCE_02"
+    },
+    {
+      "index": 13,
+      "clip": "HUS_DANCE_01"
     }
   ],
   "jumps": [
