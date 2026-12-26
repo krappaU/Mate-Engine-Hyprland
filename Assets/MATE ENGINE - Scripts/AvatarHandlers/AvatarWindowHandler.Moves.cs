@@ -1,3 +1,4 @@
+using APIs.Wayland;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -116,9 +117,11 @@ public partial class AvatarWindowHandler
         var targets = new List<MoveTarget>();
         var wm = WindowManager.Instance;
         if (wm == null || animator == null || !ComputeZoneDesktop(out float hx, out float hy)) return targets;
+        // not shown yet (just started): where she is and how big isn't settled
+        if (WaylandLayerHost.Active && !WaylandLayerHost.Instance.SurfaceCreated) return targets;
         var monitors = wm.GetAllMonitors().Values.ToList();
         if (monitors.Count == 0) return targets;
-        var here = MonitorAt(monitors, hx, hy) ?? monitors[0];
+        var here = NearestMonitor(monitors, hx, hy);
         bool Allowed(RectInt m) => otherMonitors || m.Equals(here);
 
         float pxPerUnit = PxPerWorldUnit();
@@ -201,6 +204,10 @@ public partial class AvatarWindowHandler
         SitDebug($"places to go: {string.Join(", ", targets.Select(t => $"{(t.Along ? "along to " : "")}{t.Name} {t.Spot.x:F0},{t.Spot.y:F0}"))}", false);
         return targets;
     }
+
+    /// <summary>The monitor she is on, or the nearest one when her hips are off the screen (carried partly below its bottom).</summary>
+    static RectInt NearestMonitor(List<RectInt> monitors, float x, float y) =>
+        monitors.OrderBy(m => new Vector2(x - Mathf.Clamp(x, m.x, m.xMax - 1), y - Mathf.Clamp(y, m.y, m.yMax - 1)).sqrMagnitude).First();
 
     static RectInt? MonitorAt(List<RectInt> monitors, float x, float y)
     {

@@ -324,6 +324,17 @@ namespace APIs.Wayland
 
         (Vector2Int size, Vector2Int move, float at)? _resizeMove;
 
+        /// <summary>It is known where the surface goes (at first: which monitor it starts on).</summary>
+        public bool PositionKnown
+        {
+            get { lock (_lock) return _positionKnown; }
+        }
+
+        bool _placementDone;
+
+        /// <summary>She is where she starts (AvatarWindowHandler.Spawn.cs): the surface may show.</summary>
+        public void PlacementDone() => _placementDone = true;
+
         /// <summary>Places the surface centered on a monitor unless something already chose a position.</summary>
         public void SetInitialMonitor(RectInt monitor)
         {
@@ -686,7 +697,8 @@ namespace APIs.Wayland
             lock (_lock)
             {
                 // give the window manager integration a moment to say which monitor to start on
-                if (!_positionKnown && Time.realtimeSinceStartup < _waitForPlacementUntil)
+                // (and the avatar to go to where she starts on it)
+                if ((!_positionKnown || !_placementDone) && Time.realtimeSinceStartup < _waitForPlacementUntil)
                     return false;
                 if (!_positionKnown && _outputs.Count > 0)
                 {
