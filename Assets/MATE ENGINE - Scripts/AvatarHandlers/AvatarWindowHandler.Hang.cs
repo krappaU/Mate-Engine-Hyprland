@@ -68,6 +68,7 @@ public partial class AvatarWindowHandler
         public RectInt Bar;
         public float GripX;     // where along the bar her hands hold (desktop x)
         public bool Upside;     // upside down, her hips at the edge
+        public bool OnBigScreen; // the big screen was opened meanwhile
     }
 
     Hanging _hanging;
@@ -355,15 +356,43 @@ public partial class AvatarWindowHandler
             _hanging = null;
             if (BeginFall("the bar is gone")) return;
             animator.CrossFadeInFixedTime(idleState, 0.3f);
-            // (upside down her model's ground is just under the edge: standing there, she'd be out of the screen from her hips up)
-            if (was.Upside && !(BigScreen != null && BigScreen.IsBigScreenActive) && ComputeDesktopFromWorld(animator.transform.position, out float gx, out _))
-                MoveRootTo(new Vector2(gx, was.Bar.yMax + 1.9f * StandingHipHeightPx()));
+            if (was.Upside) ComeDownFrom(was.Bar);
+            return;
+        }
+        // (the big screen has the window now, and gives it back where it was; upside down she stands for it, and hangs again after it)
+        if (BigScreen != null && BigScreen.IsBigScreenActive)
+        {
+            if (_hanging.Upside && !_hanging.OnBigScreen) animator.CrossFadeInFixedTime(idleState, 0.3f);
+            _hanging.OnBigScreen = true;
+            return;
+        }
+        if (_hanging.OnBigScreen)
+        {
+            _hanging.OnBigScreen = false;
+            if (_hanging.Upside) animator.Play(upsideState, 0, 0f);
             return;
         }
         // (upside down she sways as the clip has it; only when her size changes is she put back at the edge)
         if (_hanging.Upside && !animator.IsInTransition(0) && UpsideHipsPx(out float hips) &&
             ComputeDesktopFromWorld(animator.transform.position, out float rx, out float ry) && Mathf.Abs(ry - hips - _hanging.Bar.yMax) > 0.25f * PushUnitPx())
             MoveRootTo(new Vector2(rx, _hanging.Bar.yMax + hips));
+    }
+
+    /// <summary>Upside down her model's ground is just under the edge: standing there, she'd be out of the screen from her hips up.</summary>
+    void ComeDownFrom(RectInt bar)
+    {
+        if (!(BigScreen != null && BigScreen.IsBigScreenActive) && ComputeDesktopFromWorld(animator.transform.position, out float x, out _))
+            MoveRootTo(new Vector2(x, bar.yMax + 1.9f * StandingHipHeightPx()));
+    }
+
+    /// <summary>Her model is switched off or replaced while she hangs: it (or the next one) stands when it is back.</summary>
+    void EndHanging()
+    {
+        var was = _hanging;
+        _hanging = null;
+        _hangWasDragging = false;
+        _gripShift = Vector3.zero;
+        if (was is { Upside: true } && WindowManager.Instance != null && animator != null && targetCamera != null) ComeDownFrom(was.Bar);
     }
 
     // how far she is shifted inside the window (world units) so that her hands stay on the edge
@@ -379,7 +408,8 @@ public partial class AvatarWindowHandler
     {
         if (boneHips == null || targetCamera == null) return;
         var state = animator.GetCurrentAnimatorStateInfo(0);
-        bool holds = IsHanging && !_hanging.Upside && state.IsName("Hang") && !animator.IsInTransition(0);
+        bool holds = IsHanging && !_hanging.Upside && state.IsName("Hang") && !animator.IsInTransition(0) &&
+                     !(BigScreen != null && BigScreen.IsBigScreenActive);
         float px = holds ? PxPerWorldUnit() : 0f;
         if (px > 0f && GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {

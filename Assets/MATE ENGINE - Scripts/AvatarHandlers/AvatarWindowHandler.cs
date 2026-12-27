@@ -192,6 +192,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         EndLean("she is gone");
         EndFollow("she is gone");
         EndSqueeze("she is gone");
+        EndHanging();
         RestoreScale();
         _squish = 1f;
         _squishVel = 0f;
