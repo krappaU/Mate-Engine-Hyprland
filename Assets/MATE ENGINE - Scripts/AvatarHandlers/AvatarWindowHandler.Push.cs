@@ -387,7 +387,7 @@ public partial class AvatarWindowHandler
         if (_push != null) return _push.Frame;
         RectInt bar;
         if (_hanging != null) bar = _hanging.Bar;
-        else if (_trip != null && _trip.Phase == 50 && _trip.Target.Hang) bar = _trip.Target.Bar;
+        else if (_trip != null && _trip.Target.Hang && (_trip.Phase == 50 || _trip.Target.Upside && !_trip.FromHang)) bar = _trip.Target.Bar;
         else return null;
         // (and all above it: while the window moves, a few px of her soles would show between the bar and the screen's top)
         const float above = 5000f;

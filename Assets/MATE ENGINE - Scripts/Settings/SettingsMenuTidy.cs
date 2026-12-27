@@ -199,7 +199,7 @@ public static class SettingsMenuTidy
                 data.windowSqueezing, v => data.windowSqueezing = v);
         if (AvatarWindowHandler.UpsideClips)
             Toggle("HANG UPSIDE DOWN", "LSS_UPSIDE",
-                "Drag her to the top of the screen and let go: she hangs there by her feet. With Move on her own she also goes " +
+                "Drag her to the top of the screen and let go: she jumps out of it and peeks in from above, upside down. With Move on her own she also goes " +
                 "there by herself now and then.",
                 data.screenHanging, v => data.screenHanging = v);
         Toggle("FALL OFF WINDOWS", "LSS_FALL",

@@ -81,7 +81,8 @@ What she does (the settings are in Window Feature):
 - **Following windows**: drag a window past her while she stands at the bottom of the screen, and now and then she runs after it.
   Hold it still for a moment and she jumps onto it, even before you let go.
 - **Getting squeezed**\*: slide two windows together with her between them; she braces against both and gets narrower.
-- **Hanging upside down**\*: drag her to the top of the screen and let go. She also goes there by herself.
+- **Hanging upside down**\*: drag her to the top of the screen and let go; she jumps out of it and peeks in
+  from above. She also goes there by herself.
 - **Leaping**\* straight from her seat onto another window.
 
   \* These, and leaning, need animations of the Steam version that may not be published: a released build doesn't have them, and

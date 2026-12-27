@@ -133,7 +133,8 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   `-executeMethod GlbClips.Run -glbDir <its folder>` and `AddMoveStates.Run`. The window keeps her palms on the bar's
   edge while the clip plays.
   Only bars that reserve space count (`HyprlandManager._TopBars`): an auto-hiding one's layer keeps its size while it is
-  hidden, so Hyprland can't tell whether it shows.
+  hidden, so Hyprland can't tell whether it shows. Upside down (phases 51-53) she jumps out of the screen, turns over out of
+  sight and comes down to her hips, as in the Steam version.
 - Hiding at a side edge (`AvatarHideHandler`): the Hide Left and Hide Right states play one clip of upstream's (x5.0),
   `PET_HIDE_SHOW_LOOP_RIGHT`, mirrored for the left (`AddMoveStates`); don't add its left twin (20 MB of the same
   curves). Her hands move in it: the point of hers kept on the edge is fixed once she is in the pose, so the window

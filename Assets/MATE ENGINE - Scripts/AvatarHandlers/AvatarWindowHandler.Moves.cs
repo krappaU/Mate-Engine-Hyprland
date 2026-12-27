@@ -31,7 +31,7 @@ public partial class AvatarWindowHandler
         public string Name;     // for logs
         public bool Along;      // on the surface she is on: she walks there
         public bool Hang;       // hanging under Bar (a bar along the top of Monitor), at Spot (on its bottom edge)
-        public bool Upside;     // ... upside down, by her feet; Bar may be the top of the screen then (no height)
+        public bool Upside;     // ... upside down; Bar may be the top of the screen then (no height)
         public RectInt Bar;
         public bool Peek;       // standing on the bottom of Monitor by its side edge, then hiding behind that edge
         public bool PeekLeft;
@@ -239,11 +239,20 @@ public partial class AvatarWindowHandler
     /// <summary>Desktop pixels per world unit, at her hips.</summary>
     float PxPerWorldUnit()
     {
-        if (boneHips == null) return 0f;
         const float step = 0.05f;
-        if (!ComputeDesktopFromWorld(boneHips.position, out _, out float y0) ||
-            !ComputeDesktopFromWorld(boneHips.position + Vector3.up * step, out _, out float y1)) return 0f;
-        return Mathf.Abs(y0 - y1) / step;
+        return boneHips != null && HeightPx(boneHips.position, boneHips.position + Vector3.up * step, out float px) ? Mathf.Abs(px) / step : 0f;
+    }
+
+    /// <summary>How far <paramref name="b"/> is above <paramref name="a"/> on screen, px; also outside her window, where
+    /// <see cref="ComputeDesktopFromWorld"/> stops at its edge.</summary>
+    bool HeightPx(Vector3 a, Vector3 b, out float px)
+    {
+        px = 0f;
+        if (targetCamera == null || !DrawnWindowRect(out RectInt r)) return false;
+        Vector3 pa = targetCamera.WorldToScreenPoint(a), pb = targetCamera.WorldToScreenPoint(b);
+        if (pa.z < 0.01f || pb.z < 0.01f) return false;
+        px = (pb.y - pa.y) * r.height / Mathf.Max(1, targetCamera.pixelHeight);
+        return true;
     }
 
     /// <summary>How high her hips are above her soles when she stands, px (from the leg bones).</summary>
@@ -441,7 +450,7 @@ public partial class AvatarWindowHandler
     Vector2? JumpLanding(Trip trip)
     {
         var t = trip.Target;
-        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx(t.Upside));
+        if (t.Hang) return new Vector2(t.Spot.x, HangSolesY(t));
         if (t.Stands) return new Vector2(t.Spot.x, t.Monitor.yMax);
         if (!WindowManager.Instance.GetWindowRect(t.Window, out RectInt r)) return null;
         return new Vector2(r.x + t.Fraction * r.width, r.y);
@@ -757,7 +766,7 @@ public partial class AvatarWindowHandler
     Vector2? TripDestination(Trip trip)
     {
         var t = trip.Target;
-        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx(t.Upside) - trip.HipHeight);
+        if (t.Hang) return new Vector2(t.Spot.x, HangSolesY(t) - trip.HipHeight);
         if (t.Stands) return new Vector2(t.Spot.x, t.Monitor.yMax - trip.HipHeight);
         if (!WindowManager.Instance.GetWindowRect(t.Window, out RectInt r)) return null;
         return new Vector2(r.x + t.Fraction * r.width, r.y + seatOffsetPx);
@@ -783,6 +792,8 @@ public partial class AvatarWindowHandler
             return;
         }
         float t = Time.unscaledTime - trip.PhaseStart;
+        // (in a jump, or out of the screen and back, she moves in the window faster than a partial readback allows for)
+        if (trip.Jump && trip.Phase >= 41 || trip.Phase is >= 51 and <= 53) APIs.Wayland.WaylandLayerHost.RequestFullReadback();
         switch (trip.Phase)
         {
             case 20: // getting up onto the surface: her soles stay on it while the sit pose gives way to standing
@@ -819,6 +830,11 @@ public partial class AvatarWindowHandler
                 return;
             case 50: // grabbing a bar (AvatarWindowHandler.Hang.cs)
                 UpdateGrab(trip, t);
+                return;
+            case 51: // up and out of the screen, to hang upside down
+            case 52:
+            case 53:
+                UpdateUpside(trip, t);
                 return;
             case 40: // turning to where she jumps
             {
@@ -862,7 +878,7 @@ public partial class AvatarWindowHandler
                 if (mon != null && trip.HipHeight > 0f)
                     trip.Arc = Mathf.Max(Mathf.Min(trip.Arc, higher - trip.HipHeight * 1.9f - mon.Value.y - 20f), least);
                 // up to a bar: just enough to come up under it; dropping from one: hardly any
-                if (trip.Target.Hang) trip.Arc = 30f;
+                if (trip.Target.Hang) trip.Arc = trip.Target.Upside ? 0f : 30f;
                 if (trip.FromHang) trip.Arc = 15f;
                 trip.Phase = 42;
                 trip.PhaseStart = Time.unscaledTime;
@@ -1153,7 +1169,7 @@ public partial class AvatarWindowHandler
         // (not grabbed: out of the carried pose)
         else if (animator != null && controller != null && !controller.isDragging) animator.SetBool(isDraggingParam, false);
         // (stopped while grabbing a bar, not grabbed: back to standing)
-        if (_trip.Phase == 50 && !arrived && animator != null && controller != null && !controller.isDragging)
+        if (_trip.Phase is >= 50 and <= 53 && !arrived && animator != null && controller != null && !controller.isDragging)
             animator.CrossFadeInFixedTime(idleState, 0.3f);
         var target = _trip.Target;
         bool chased = _trip.Chase != IntPtr.Zero;

@@ -12,27 +12,35 @@ using UnityEngine;
 /// Carried up to a bar and let go there (her head an arm's length under its edge, or up in it), she grabs it too.
 /// Her thumbs (across, under her curled fingers in the clip) are kept along the edge, under it, and what of her is
 /// over the bar is hidden (the sitting occluder's quad): her fingers go over the edge to the far side, as in a grip.
-/// With the Steam version's clips (<see cref="PrivateClips"/>) she also hangs upside down, by her feet, also from the top
-/// of the screen where there is no bar: she reaches up, jumps and turns over; let go of her up there to put her there.
+/// With the Steam version's clips (<see cref="PrivateClips"/>) she also hangs upside down, also from the top of the screen
+/// where there is no bar: she reaches up, jumps out of sight, and comes down head first, down to her hips, to peek in. Let
+/// go of her up there to put her there.
 /// </summary>
 public partial class AvatarWindowHandler
 {
     static readonly int upsideState = Animator.StringToHash("Base Layer.Screen Hang");
     static readonly int reachState = Animator.StringToHash("Base Layer.Screen ReachStart");
-    // the jump up to it: only its start is a clip, she turns over at its top
+    // the jump up to it: only its start is a clip, she turns over out of sight
     static readonly AnimationPrefs.JumpEntry ReachJump = new AnimationPrefs.JumpEntry { name = "Screen Reach", takeOff = 0.52f, airLoops = true };
-    // from her ankles down to her model's ground, upside down, in her size; turning over takes this long
-    const float UpsideDrop = 1.82f, TurnOverSeconds = 0.6f;
-    // put down with her head this near under the edge (in arm lengths: about where the top of her head touches it)
-    const float FeetReach = 0.8f;
+    // in her size: she jumps up until her soles are this far over the edge, waits there upside down this far up (long hair
+    // hangs down from her head), and how fast she goes up when put down there
+    const float OutAbove = 0.08f, HiddenAbove = 0.6f, UpSpeed = 6f;
+    // out of sight, and coming down
+    const float HiddenSeconds = 0.5f, PeekSeconds = 0.55f;
+    // put down with her head this near under the edge (in arm lengths: the top of her head a little under it)
+    const float FeetReach = 1.1f;
+
+    // how far she is lifted inside the window, px. Up and down through the edge she moves in the window, not with it: the
+    // picture of her follows the window a few frames late, and what hides her over the edge would be off meanwhile.
+    float _lift, _liftApplied;
 
     /// <summary>This build has the clips for hanging upside down.</summary>
     public static bool UpsideClips => PrivateClips.Has("SCREEN_HANG") && PrivateClips.Has("SCREEN_REACH");
 
     bool UpsideOn => UpsideClips && SaveLoadHandler.Instance.data.screenHanging && animator.HasState(0, upsideState) && animator.HasState(0, reachState);
 
-    /// <summary>She hangs by her feet (or turns over to).</summary>
-    public bool IsUpside => _hanging is { Upside: true } || _trip is { Phase: 50, Target: { Upside: true } };
+    /// <summary>She hangs upside down (or is about to, out of sight).</summary>
+    public bool IsUpside => _hanging is { Upside: true } || _trip is { Phase: 52 or 53 };
 
     /// <summary>The base layer's state is one she only looks around in: her body stays as the clip has it.</summary>
     public static bool KeepsBody(AnimatorStateInfo state) => IsLeanState(state) || state.fullPathHash == braceState || state.fullPathHash == upsideState;
@@ -48,18 +56,6 @@ public partial class AvatarWindowHandler
     static bool StillThere(RectInt bar) => bar.height > 0 ? WindowManager.Instance.GetTopBars().Any(b => b.Equals(bar))
         : WindowManager.Instance.GetAllMonitors().Values.Any(m => m.x == bar.x && m.y == bar.y && m.width == bar.width);
 
-    /// <summary>Between her ankles (desktop px; the higher one's height): what goes on the edge upside down.</summary>
-    bool AnklesDesktop(out Vector2 at)
-    {
-        at = default;
-        if (boneLFoot == null || boneRFoot == null || !ComputeDesktopFromWorld(boneLFoot.position, out float lx, out float ly) ||
-            !ComputeDesktopFromWorld(boneRFoot.position, out float rx, out float ry)) return false;
-        at = new Vector2((lx + rx) / 2f, Mathf.Min(ly, ry));
-        return true;
-    }
-
-    bool HoldDesktop(bool upside, out Vector2 at) => upside ? AnklesDesktop(out at) : GripDesktop(out at);
-
     static readonly int hangState = Animator.StringToHash("Base Layer.Hang");
     static readonly int hangIndexParam = Animator.StringToHash("HangIndex");
     // the top of her thumbs this far under the bar's bottom edge: the fingers above them are over the edge, out of sight
@@ -71,7 +67,7 @@ public partial class AvatarWindowHandler
     {
         public RectInt Bar;
         public float GripX;     // where along the bar her hands hold (desktop x)
-        public bool Upside;     // by her feet
+        public bool Upside;     // upside down, her hips at the edge
     }
 
     Hanging _hanging;
@@ -145,10 +141,12 @@ public partial class AvatarWindowHandler
         return (Vector3.Distance(upperArm.position, lowerArm.position) + Vector3.Distance(lowerArm.position, hand.position)) * px;
     }
 
+    /// <summary>Where her soles are when she gets to where she hangs (desktop y); upside down: over the edge, out of sight.</summary>
+    float HangSolesY(MoveTarget t) => t.Bar.yMax + (t.Upside ? -OutAbove * PushUnitPx() : HangDropPx());
+
     /// <summary>How far below her hands her soles are when she hangs, px (from the bones: legs, body, arms up).</summary>
-    float HangDropPx(bool upside = false)
+    float HangDropPx()
     {
-        if (upside) return UpsideDrop * PushUnitPx() + _soleBelowGround;
         float legs = StandingHipHeightPx(), arm = ArmLengthPx();
         var upperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
         float px = PxPerWorldUnit();
@@ -195,11 +193,18 @@ public partial class AvatarWindowHandler
             Hang = true, Upside = feet, Bar = found, Monitor = monitor.Value, Name = found.height > 0 ? "a bar" : "the top of the screen",
             Spot = new Vector2(Mathf.Clamp(hx, found.x + 20f, found.xMax - 20f), found.yMax),
         };
-        // a trip of its own: just the grab (phase 50)
+        // a trip of its own: just the grab (phase 50), or up and out of the screen (51)
         _trip = new Trip { Target = target, PhaseStart = Time.unscaledTime, HipHeight = StandingHipHeightPx(), BaseRotation = animator.transform.rotation };
         _traveler = this;
         WindowManager.Instance.SetMovedByCode(true);
         SitDebug($"put down under {target.Name} ({hy - found.yMax:F0} px under its edge)", false);
+        if (feet)
+        {
+            animator.SetBool(isDraggingParam, false);
+            animator.CrossFadeInFixedTime(reachState, 0.15f, 0, 0f);
+            _trip.Phase = 51;
+            return;
+        }
         BeginHang(_trip);
     }
 
@@ -217,8 +222,9 @@ public partial class AvatarWindowHandler
         {
             var mon = MonitorAt(monitors, bar.center.x, bar.y + 1);
             bool feet = upside && (!byHands || bar.height == 0 || UnityEngine.Random.value < 0.5f);
-            float drop = HangDropPx(feet);
-            if (mon == null || drop <= 0f || !allowed(mon.Value) || bar.yMax + drop > mon.Value.yMax) continue;
+            if (mon == null || !allowed(mon.Value)) continue;
+            float drop = feet ? 0f : HangDropPx();
+            if (!feet && (drop <= 0f || bar.yMax + drop > mon.Value.yMax)) continue;
             // (under the bar she hangs from: somewhere else along it)
             bool mine = _hanging != null && _hanging.Bar.Equals(bar);
             var spots = Enumerable.Range(1, 7).Select(k => bar.x + bar.width * k / 8f)
@@ -233,43 +239,99 @@ public partial class AvatarWindowHandler
         }
     }
 
-    /// <summary>A trip got her to the bar (the jump's top, or floated there): she grabs it.</summary>
+    /// <summary>A trip got her to the bar (the jump's top, or floated there): she grabs it, or is out of sight over it.</summary>
     void BeginHang(Trip trip)
     {
         animator.SetBool(isDraggingParam, false);
-        if (trip.Target.Upside) animator.CrossFadeInFixedTime(upsideState, TurnOverSeconds * 0.8f, 0, 0f);
-        else
-        {
-            PickHang();
-            animator.CrossFadeInFixedTime(hangState, 0.15f);
-        }
-        // (turned back to the user while she grabs)
+        // (turned back to the user meanwhile)
         if (trip.Walk || trip.Jump) animator.transform.rotation = trip.BaseRotation;
-        trip.Phase = 50;
         trip.PhaseStart = Time.unscaledTime;
         trip.LandVel = 0f;
-        SitDebug($"{(trip.Target.Upside ? "turns over at" : "grabs the bar at")} {trip.Target.Spot.x:F0},{trip.Target.Bar.yMax}", false);
+        if (trip.Target.Upside)
+        {
+            trip.Phase = 52;
+            _lift = 3f * PushUnitPx();
+            animator.Play(upsideState, 0, 0f);
+            SitDebug($"out of the screen at {trip.Target.Spot.x:F0},{trip.Target.Bar.yMax}: turns over", false);
+            return;
+        }
+        PickHang();
+        animator.CrossFadeInFixedTime(hangState, 0.15f);
+        trip.Phase = 50;
+        SitDebug($"grabs the bar at {trip.Target.Spot.x:F0},{trip.Target.Bar.yMax}", false);
     }
 
     /// <summary>Phase 50: while the Hang pose blends in, the window takes her hands to the bar's edge; then she hangs.</summary>
     void UpdateGrab(Trip trip, float t)
     {
-        bool feet = trip.Target.Upside;
-        float seconds = feet ? TurnOverSeconds : GrabSeconds;
-        var target = new Vector2(trip.Target.Spot.x, trip.Target.Bar.yMax + (feet ? 0f : GripBelowPx));
-        // (turning over, her feet come up only at the end: before that they would take the window with them)
-        if ((!feet || t > seconds * 0.8f) && HoldDesktop(feet, out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+        var target = new Vector2(trip.Target.Spot.x, trip.Target.Bar.yMax + GripBelowPx);
+        if (GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
             // (gradually at first: the pose and the window move together)
-            float u = Mathf.Clamp01(t / seconds);
-            var step = (target - grip) * (feet ? 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime) : t >= seconds ? 1f : Mathf.Lerp(0.25f, 1f, u));
+            float u = Mathf.Clamp01(t / GrabSeconds);
+            var step = (target - grip) * (t >= GrabSeconds ? 1f : Mathf.Lerp(0.25f, 1f, u));
             var d = Vector2Int.RoundToInt(step);
             if (d != Vector2Int.zero) WindowManager.Instance.SetWindowPosition(r.position + d);
         }
-        if (t < seconds + (feet ? 0.35f : 0.15f)) return;
-        _hanging = new Hanging { Bar = trip.Target.Bar, GripX = target.x, Upside = feet };
-        SitDebug($"hangs {(feet ? "upside down" : "under the bar")} at {target.x:F0}", false);
+        if (t < GrabSeconds + 0.15f) return;
+        _hanging = new Hanging { Bar = trip.Target.Bar, GripX = target.x };
+        SitDebug($"hangs under the bar at {target.x:F0}", false);
         EndTrip(true);
+    }
+
+    /// <summary>
+    /// Going upside down: 51 reaching up and jumping out of the screen (put down at its top; else the trip's jump or flight
+    /// brought her there), 52 turned over out of sight, 53 coming down head first until her hips are at the edge.
+    /// </summary>
+    void UpdateUpside(Trip trip, float t)
+    {
+        float unit = PushUnitPx(), edge = trip.Target.Bar.yMax, x = trip.Target.Spot.x;
+        if (unit <= 0f || !ComputeDesktopFromWorld(animator.transform.position, out float rootX, out float rootY)) return;
+        switch (trip.Phase)
+        {
+            case 51:
+            {
+                if (t < ReachJump.takeOff)
+                {
+                    trip.Root0 = new Vector2(rootX, rootY);
+                    return;
+                }
+                float up = trip.Root0.y + Mathf.Max(0f, _soleBelowGround) - edge + OutAbove * unit;
+                float u = Mathf.Clamp01((t - ReachJump.takeOff) / Mathf.Max(0.2f, up / (UpSpeed * unit)));
+                _lift = Mathf.Max(0f, up) * u * (0.5f + 0.5f * u);
+                if (u >= 1f) BeginHang(trip);
+                return;
+            }
+            case 52:
+                // (her window goes where it will stay, once she is in the pose)
+                if (t < 0.1f || !UpsideHipsPx(out float over)) return;
+                MoveRootTo(new Vector2(x, edge + over));
+                _lift = over + HiddenAbove * unit;
+                trip.Arc = _lift;
+                if (t < HiddenSeconds) return;
+                trip.Phase = 53;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            default:
+            {
+                float v = 1f - Mathf.Clamp01(t / PeekSeconds);
+                _lift = trip.Arc * v * v * v;
+                if (t < PeekSeconds) return;
+                _hanging = new Hanging { Bar = trip.Target.Bar, GripX = x, Upside = true };
+                SitDebug($"hangs upside down at {x:F0}", false);
+                EndTrip(true);
+                return;
+            }
+        }
+    }
+
+    /// <summary>How far her hips are above her model's ground on screen, in the pose she is in, px.</summary>
+    bool UpsideHipsPx(out float px)
+    {
+        px = 0f;
+        if (boneHips == null || !HeightPx(animator.transform.position, boneHips.position, out px)) return false;
+        px -= _liftApplied;
+        return px > 0f;
     }
 
     /// <summary>While she hangs: notices what ends it (<see cref="HoldGrip"/> keeps her hands on the edge).</summary>
@@ -293,6 +355,10 @@ public partial class AvatarWindowHandler
             if (!BeginFall("the bar is gone")) animator.CrossFadeInFixedTime(idleState, 0.3f);
             return;
         }
+        // (upside down she sways as the clip has it; only when her size changes is she put back at the edge)
+        if (_hanging.Upside && !animator.IsInTransition(0) && UpsideHipsPx(out float hips) &&
+            ComputeDesktopFromWorld(animator.transform.position, out float rx, out float ry) && Mathf.Abs(ry - hips - _hanging.Bar.yMax) > 0.25f * PushUnitPx())
+            MoveRootTo(new Vector2(rx, _hanging.Bar.yMax + hips));
     }
 
     // how far she is shifted inside the window (world units) so that her hands stay on the edge
@@ -308,11 +374,11 @@ public partial class AvatarWindowHandler
     {
         if (boneHips == null || targetCamera == null) return;
         var state = animator.GetCurrentAnimatorStateInfo(0);
-        bool holds = IsHanging && (_hanging.Upside ? state.fullPathHash == upsideState : state.IsName("Hang")) && !animator.IsInTransition(0);
+        bool holds = IsHanging && !_hanging.Upside && state.IsName("Hang") && !animator.IsInTransition(0);
         float px = holds ? PxPerWorldUnit() : 0f;
-        if (px > 0f && HoldDesktop(_hanging.Upside, out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+        if (px > 0f && GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
-            var d = new Vector2(_hanging.GripX, _hanging.Bar.yMax + (_hanging.Upside ? 0f : GripBelowPx)) - grip;
+            var d = new Vector2(_hanging.GripX, _hanging.Bar.yMax + GripBelowPx) - grip;
             if (d.magnitude > Mathf.Max(20f, 0.35f * ArmLengthPx()))
             {
                 var whole = Vector2Int.RoundToInt(d);
@@ -328,6 +394,10 @@ public partial class AvatarWindowHandler
             if (_gripShift.sqrMagnitude < 1e-8f) _gripShift = Vector3.zero;
         }
         if (_gripShift != Vector3.zero) boneHips.position += _gripShift;
+        if (_trip is not { Phase: >= 51 and <= 53 }) _lift = 0f;
+        float scale = _lift != 0f ? PxPerWorldUnit() : 0f;
+        _liftApplied = scale > 0f ? _lift : 0f;
+        if (scale > 0f) boneHips.position += targetCamera.transform.up * (_lift / scale);
     }
 
     /// <summary>

@@ -171,7 +171,7 @@ public static class OllamaReactions
                         _ => "You just floated over there by yourself and settled down on top of one of the user's open windows.",
                     };
             case "Hang": return "You just jumped up and grabbed the bar at the top of the user's screen: you hang from it by your hands.";
-            case "Screen Hang": return "You just turned over to hang upside down by your feet from the top of the user's screen.";
+            case "Screen Hang": return "You just jumped out of the top of the user's screen and came back down upside down: you peek in from above.";
             case "Window Brace": return "The user just slid two windows together with you in between: you are squeezed and brace against both.";
             case "Sitting": return "You just sat down to rest.";
             case "Sleeping": return "You are getting sleepy and lying down for a nap.";
@@ -321,7 +321,7 @@ public static class OllamaReactions
         if (info.IsName("Hide Right") || info.IsName("Hidden Right")) return "You are peeking out from the right edge of the screen.";
         if (info.IsName("Big Screen")) return "You are shown big, filling the user's screen.";
         if (info.IsName("Eat") || info.IsName("Drink")) return "You are having a snack the user gave you.";
-        if (info.IsName("Screen Hang")) return "You are hanging upside down by your feet from the top of the user's screen.";
+        if (info.IsName("Screen Hang")) return "You are hanging upside down from the top of the user's screen, peeking in from above.";
         if (info.IsName("Window Brace")) return "You are squeezed between two windows on the user's desktop, bracing against both.";
         if (info.IsName("Hang")) return "You are hanging by your hands from the bar at the top of the user's screen.";
         if (info.IsName("Sitting")) return "You are sitting on the user's desktop.";
