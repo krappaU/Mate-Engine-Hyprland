@@ -3,8 +3,8 @@ using System.Linq;
 using UnityEngine;
 
 /// <summary>
-/// Squeezing: two windows close in on her from both sides while she stands. She braces against both, gets narrower (and
-/// a little taller) as they come closer, and wobbles back into shape when there is room again. The clips are the Steam
+/// Squeezing: two windows close in on her from both sides while she stands. She braces against both, gets narrower as they
+/// come closer, and wobbles back into shape when there is room again. The clips are the Steam
 /// version's: without them (<see cref="PrivateClips"/>) this is off. The windows are never touched.
 /// </summary>
 public partial class AvatarWindowHandler
@@ -23,7 +23,7 @@ public partial class AvatarWindowHandler
     static readonly int braceState = Animator.StringToHash("Base Layer.Window Brace");
     static readonly int recoverState = Animator.StringToHash("Base Layer.Window Recover");
     // in her size: the least room she can still stand in, and how narrow she gets
-    const float SqueezeLeast = 0.4f, SqueezeNarrowest = 0.45f;
+    const float SqueezeLeast = 0.4f, SqueezeNarrowest = 0.3f;
     const float SqueezeInSeconds = 0.25f;
 
     Squeezed _squeeze;
@@ -198,12 +198,11 @@ public partial class AvatarWindowHandler
         for (int i = 0; i < 4; i++)
         {
             _squishVel += (stiff * stiff * (to - _squish) - 2f * damp * stiff * _squishVel) * dt / 4f;
-            _squish = Mathf.Clamp(_squish + _squishVel * dt / 4f, 0.35f, 1.35f);
+            _squish = Mathf.Clamp(_squish + _squishVel * dt / 4f, 0.25f, 1.35f);
         }
         var t = animator.transform;
         _scaleOwn = t.localScale;
-        // (what she loses in width she gains in height, partly)
-        _scaleGiven = Vector3.Scale(_scaleOwn, new Vector3(_squish, 1f + (1f - _squish) * 0.22f, 1f));
+        _scaleGiven = Vector3.Scale(_scaleOwn, new Vector3(_squish, 1f, 1f));
         t.localScale = _scaleGiven;
         _scaled = true;
     }
