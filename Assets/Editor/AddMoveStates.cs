@@ -243,6 +243,58 @@ public static class AddMoveStates
         }
     }
 
+    /// <summary>
+    /// What the windows around her do to her, and hanging upside down: falling, leaping from window to window, being squeezed
+    /// between two (AvatarWindowHandler.Fall.cs, .Leap.cs, .Squeeze.cs, .Hang.cs). Started by the code; most end by
+    /// themselves. The clips that go somewhere are mirrored for the left.
+    /// </summary>
+    static void AddDesktopStates(AnimatorController controller, AnimatorStateMachine machine, AnimatorState idle, AnimatorState drag, AnimatorState windowSit)
+    {
+        if (controller.parameters.All(p => p.name != AirSpeedParameter))
+            controller.AddParameter(new AnimatorControllerParameter { name = AirSpeedParameter, type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
+        var at = machine.states.First(s => s.state == idle).position + new Vector3(-240f, 620f, 0f);
+        int row = 0;
+        // (timed: its speed is JumpAirSpeed, to be where it should when she lands)
+        AnimatorState State(string name, string slot, bool timed = false, bool mirror = false)
+        {
+            var state = machine.states.Select(s => s.state).FirstOrDefault(s => s.name == name) ?? machine.AddState(name, at + new Vector3(-240f * (row / 6), 70f * (row % 6), 0f));
+            row++;
+            state.motion = SlotClip(slot);
+            state.mirror = mirror;
+            state.speedParameterActive = timed;
+            state.speedParameter = timed ? AirSpeedParameter : "";
+            state.writeDefaultValues = idle.writeDefaultValues;
+            Go(state, drag, 0.2f, -1f, (AnimatorConditionMode.If, "isDragging"));
+            return state;
+        }
+        void Go(AnimatorState from, AnimatorState to, float duration, float exitTime, params (AnimatorConditionMode mode, string name)[] conditions)
+        {
+            var t = from.transitions.FirstOrDefault(x => x.destinationState == to) ?? from.AddTransition(to);
+            t.hasExitTime = exitTime >= 0f;
+            t.exitTime = Mathf.Max(0f, exitTime);
+            t.hasFixedDuration = true;
+            t.duration = duration;
+            t.canTransitionToSelf = false;
+            t.conditions = conditions.Select(c => new AnimatorCondition { mode = c.mode, parameter = c.name }).ToArray();
+        }
+        State("Window Fall", "WINDOW_FALL", timed: true);
+        var floor = State("Floor Land", "FLOOR_LAND");
+        Go(floor, idle, 0.2f, 0.82f);
+        var land = State("Window Land", "WINDOW_LAND");
+        Go(land, windowSit, 0.35f, 0.5f, (AnimatorConditionMode.If, "isWindowSit"));
+        Go(land, idle, 0.35f, 0.5f, (AnimatorConditionMode.IfNot, "isWindowSit"));
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            State("Window Hop " + side, "WINDOW_HOP", timed: true, mirror: side == "Left");
+            State("Window Jump " + side, "WINDOW_JUMP", timed: true, mirror: side == "Left");
+        }
+        State("Window Brace", "WINDOW_BRACE");
+        var recover = State("Window Recover", "WINDOW_RECOVER");
+        Go(recover, idle, 0.2f, 0.88f);
+        State("Screen ReachStart", "SCREEN_REACH");
+        State("Screen Hang", "SCREEN_HANG");
+    }
+
     [MenuItem("MateEngine/Add Move States")]
     public static void Run()
     {
@@ -498,6 +550,7 @@ public static class AddMoveStates
 
         AddPushStates(controller, machine, idle, drag);
         AddLeanStates(controller, machine, idle, drag);
+        AddDesktopStates(controller, machine, idle, drag, windowSit);
 
         WriteCatalog(clips, idle, windowSit, dance, jumps, gestures, hangClips);
 
