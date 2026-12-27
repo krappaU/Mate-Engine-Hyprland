@@ -189,7 +189,7 @@ public static class SettingsMenuTidy
             data.autoMoveBed, v => data.autoMoveBed = v);
         if (AvatarWindowHandler.LeanClips)
             Toggle("LEAN ON WINDOWS", "LSS_LEAN",
-                "Put her down standing beside a window: she leans on its side. Pull the window away and she stumbles. " +
+                "Put her down standing beside a window, or bring a window's side to her: she leans on it. Pull it away and she stumbles. " +
                 "With Move on her own she also goes there by herself now and then.",
                 data.windowLeaning, v => data.windowLeaning = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);

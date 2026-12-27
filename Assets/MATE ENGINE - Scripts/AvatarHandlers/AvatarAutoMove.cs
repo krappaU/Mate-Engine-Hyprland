@@ -150,8 +150,9 @@ public class AvatarAutoMove : MonoBehaviour
         {
             return Go(handler, peeks);
         }
-        // to a window's side, to lean on it (MATEENGINE_LEAN=1: whenever there is one)
-        if (leans.Count > 0 && (ForceLean || special >= 0.24f && special < 0.34f))
+        // to a window's side, to lean on it (MATEENGINE_LEAN=1: whenever there is one). More often than the others: with
+        // tiled windows it is what there always is to go to
+        if (leans.Count > 0 && (ForceLean || special >= 0.24f && special < 0.49f))
         {
             return Go(handler, leans);
         }

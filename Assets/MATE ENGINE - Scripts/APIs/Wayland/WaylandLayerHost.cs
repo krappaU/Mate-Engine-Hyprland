@@ -287,6 +287,12 @@ namespace APIs.Wayland
             get { lock (_lock) return _visible; }
         }
 
+        /// <summary>A special workspace is open over her.</summary>
+        public bool Covered
+        {
+            get { lock (_lock) return _covered; }
+        }
+
         public bool Topmost
         {
             get { lock (_lock) return _topmost; }

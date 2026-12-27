@@ -70,7 +70,8 @@ What she does (the settings are in Window Feature):
   closed, hidden, maximized or fullscreen. While she sits, a radial menu item switches to her next pose.
 - **Pushing windows** (Hyprland, native Wayland): drop a floating window over her while she stands, and she peeks out from
   behind it, pushes it a little aside and waves. Tiled windows are never moved. Turn it off with "Push windows off her".
-- **Leaning on windows**: put her down standing beside a window, and she leans on its side; pull it away and she stumbles.
+- **Leaning on windows**, tiled ones too: put her down standing beside a window, or move or resize one so that its side
+  ends up near her, and she leans on it; pull it away and she stumbles. With "Move on her own" she also goes there herself.
   Only in builds with two animations of MateEngine's Steam version, which may not be published: the releases don't have it.
 - **Hearts**: pat her head for hearts; on the big screen, hold the left button and stroke her face.
 - **Gestures**: she waves when you come back to the computer, with one arm if she is sitting. Standing, she now and then

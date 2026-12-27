@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using APIs.Wayland;
 using UnityEngine;
 
 /// <summary>
-/// Leaning against a window's side: put down standing next to one (or gone there by herself, see AvatarAutoMove), she
-/// leans against it with her back, arms crossed. Pulled away (or closed), she stumbles and catches herself. The window is
-/// never touched, so tiled ones do too. Head pats don't interrupt it.
+/// Leaning against a window's side: put down standing next to one, when one's side comes to her (a window moved, resized,
+/// opened or retiled), or gone there by herself (AvatarAutoMove), she leans against it with her back, arms crossed. Pulled
+/// away (or closed), she stumbles and catches herself. The window is never touched, so tiled ones do too. Head pats don't
+/// interrupt it.
 /// The two clips are the Steam version's, which may not be published: without them (<see cref="PrivateClips"/>) this is off.
 /// </summary>
 public partial class AvatarWindowHandler
@@ -30,6 +32,9 @@ public partial class AvatarWindowHandler
 
     // after the drop: how long she looks for a window beside her (she steps onto an edge first)
     const float LeanLookSeconds = 3.5f;
+    // a window's side came near: how long it must stay put, how long she remembers it while she can't lean yet, how near
+    // (in her size; further than a slide she walks there)
+    const float LeanSettleSeconds = 0.4f, LeanRememberSeconds = 20f, LeanComeNear = 1f;
     const float LeanInSeconds = 0.35f, LeanMeasureEvery = 0.4f, LeanMeasureSeconds = 2.5f;
     // the stumble's end blends into Idle
     const float StumbleEnd = 0.86f;
@@ -58,6 +63,11 @@ public partial class AvatarWindowHandler
     float _leanReach = 0.28f;
     bool _leanMeasured;
     float _nextLeanWindows;
+    // the windows' rects at the last look; the sides (of a window to her right: +1) that came or moved since, and when
+    readonly Dictionary<IntPtr, RectInt> _leanSeen = new Dictionary<IntPtr, RectInt>(), _leanSeenNow = new Dictionary<IntPtr, RectInt>();
+    readonly HashSet<(IntPtr Window, int Side)> _leanMoved = new HashSet<(IntPtr, int)>(), _leanMovedNow = new HashSet<(IntPtr, int)>();
+    bool _leanMovedAll;
+    float _leanMovedAt, _leanMovedUntil, _nextLeanWatch;
     bool? _hasLean;
     int[] _leanBlockers, _pointerReactions;
 
@@ -75,7 +85,11 @@ public partial class AvatarWindowHandler
     static bool IsLeanOrStumble(AnimatorStateInfo state) =>
         IsLeanState(state) || state.fullPathHash == stumbleStates[0] || state.fullPathHash == stumbleStates[1];
 
-    public void StopLeaning() => EndLean("goes on");
+    public void StopLeaning()
+    {
+        EndLean("goes on");
+        _leanMoved.Clear();
+    }
 
     void UpdateLean()
     {
@@ -83,9 +97,12 @@ public partial class AvatarWindowHandler
         {
             EndLean("turned off");
             _leanLookFrom = -1f;
+            _leanMoved.Clear();
+            _leanSeen.Clear();
             return;
         }
         float now = Time.unscaledTime;
+        WatchLeanWindows(now);
         if (controller.isDragging != _leanWasDragging)
         {
             _leanWasDragging = controller.isDragging;
@@ -93,7 +110,7 @@ public partial class AvatarWindowHandler
         }
         if (_lean == null)
         {
-            if (_leanLookFrom < 0f) return;
+            if (_leanLookFrom < 0f) { LeanOnMoved(now); return; }
             // (the pointer rests where she was grabbed, and she reacts to that: once it is gone)
             if (ReactsToPointer()) _leanLookFrom = now;
             if (now - _leanLookFrom > LeanLookSeconds) { _leanLookFrom = -1f; return; }
@@ -223,31 +240,114 @@ public partial class AvatarWindowHandler
                !IsOccludedByHigherWindowsAtPoint(window, inside, Mathf.RoundToInt(ground - LeanBottom * unit) - 1, stacking);
     }
 
+    /// <summary>
+    /// Notes the window sides that may have come to her: moved, new, or now reaching beside her. Not what happened while
+    /// she was carried, sat, went somewhere or wasn't shown.
+    /// </summary>
+    void WatchLeanWindows(float now)
+    {
+        if (now < _nextLeanWatch) return;
+        _nextLeanWatch = now + 0.1f;
+        RefreshLeanWindows(now);
+        float unit = PushUnitPx();
+        if (unit < 12f || !ComputeDesktopFromWorld(animator.transform.position, out _, out float ground)) return;
+        bool Beside(RectInt r) => r.y <= ground - LeanTop * unit && r.yMax >= ground - LeanBottom * unit;
+        _leanSeenNow.Clear();
+        _leanMovedNow.Clear();
+        bool known = false;
+        int fresh = 0;
+        foreach (var w in cachedWindows)
+        {
+            if (w.isTaskbar || !WindowManager.Instance.GetFullWindowRect(w.hwnd, out RectInt r)) continue;
+            _leanSeenNow[w.hwnd] = r;
+            bool seen = _leanSeen.TryGetValue(w.hwnd, out var before);
+            known |= seen;
+            if (!seen) fresh++;
+            bool reaches = !seen || Beside(r) && !Beside(before);
+            if (reaches || r.xMin != before.xMin) _leanMovedNow.Add((w.hwnd, 1));
+            if (reaches || r.xMax != before.xMax) _leanMovedNow.Add((w.hwnd, -1));
+        }
+        _leanSeen.Clear();
+        foreach (var s in _leanSeenNow) _leanSeen[s.Key] = s.Value;
+
+        var host = WaylandLayerHost.Active ? WaylandLayerHost.Instance : null;
+        if (controller.isDragging || snappedHWND != IntPtr.Zero || _hanging != null || OnBed || Pushing ||
+            _trip != null && _trip.Target.LeanOn == IntPtr.Zero || host != null && (!host.Visible || host.Covered))
+        {
+            _leanMoved.Clear();
+            return;
+        }
+        if (_leanMovedNow.Count == 0) return;
+        // (all of them at once: she was just started, or another workspace is shown. She only leans on what is right beside her)
+        bool all = !known || fresh > 1;
+        if (all || _leanMovedAll) _leanMoved.Clear();
+        _leanMovedAll = all;
+        _leanMoved.UnionWith(_leanMovedNow);
+        _leanMovedAt = now;
+        _leanMovedUntil = now + LeanRememberSeconds;
+    }
+
+    /// <summary>A window's side came near her and stays there: she leans on it, a few steps away she goes there first.</summary>
+    void LeanOnMoved(float now)
+    {
+        if (_leanMoved.Count == 0 || now - _leanMovedAt < LeanSettleSeconds) return;
+        // (the pointer that resized it may be on her: once it is gone)
+        if (ReactsToPointer()) _leanMovedUntil = Mathf.Max(_leanMovedUntil, now + 2f);
+        if (now > _leanMovedUntil) { _leanMoved.Clear(); return; }
+        if (_droppedAt >= 0f || !CanLean(true) || !SizeSettled || controller.Performing || Blending || Gesturing || MenuActions.IsAnyMenuOpen()) return;
+        float unit = PushUnitPx();
+        var found = NearestLean(_leanMovedAll ? LeanSlide(unit) : unit * LeanComeNear, _leanMoved, out float distance);
+        _leanMoved.Clear();
+        if (found is not { } target) return;
+        if (distance < LeanSlide(unit)) BeginLean(target.LeanOn, target.LeanSide);
+        else if (OnMySurface(target, out _, out _)) StartTrip(target);
+    }
+
     /// <summary>Put down: the nearest window side within reach.</summary>
     void LookForLean()
     {
-        if (!ComputeDesktopFromWorld(animator.transform.position, out float x, out float ground)) return;
-        float unit = PushUnitPx();
-        if (unit < 12f || MonitorAt(WindowManager.Instance.GetAllMonitors().Values.ToList(), x, ground - unit) is not { } monitor) return;
         if (!SaveLoadHandler.Instance.data.enableWindowSitting) UpdateCachedWindows();
-        float best = Mathf.Clamp(unit * 0.35f, 24f, 90f);
+        if (NearestLean(LeanSlide(PushUnitPx()), null, out _) is { } target) BeginLean(target.LeanOn, target.LeanSide);
+    }
+
+    /// <summary>How far she slides over to lean, without walking (px).</summary>
+    static float LeanSlide(float unit) => Mathf.Clamp(unit * 0.35f, 24f, 90f);
+
+    /// <summary>
+    /// The window side nearest to her, less than <paramref name="best"/> px from where she would lean on it (of
+    /// <paramref name="only"/>, or null: any).
+    /// </summary>
+    MoveTarget? NearestLean(float best, HashSet<(IntPtr, int)> only, out float distance)
+    {
+        distance = best;
+        if (!ComputeDesktopFromWorld(animator.transform.position, out float x, out float ground)) return null;
+        float unit = PushUnitPx();
+        if (unit < 12f || MonitorAt(WindowManager.Instance.GetAllMonitors().Values.ToList(), x, ground - unit) is not { } monitor) return null;
         IntPtr found = IntPtr.Zero;
         int foundSide = 0;
+        float foundX = 0f;
         foreach (var w in cachedWindows)
         {
             if (_stand != null && w.hwnd == _stand.Window) continue;
             foreach (int side in new[] { -1, 1 })
             {
-                if (!CanLeanOn(w.hwnd, side, ground, unit, monitor, out float edge)) continue;
-                float d = Mathf.Abs(edge - side * _leanReach * unit - x);
-                if (d >= best || !StaysOn(edge - side * _leanReach * unit)) continue;
-                best = d;
+                if (only != null && !only.Contains((w.hwnd, side)) || !CanLeanOn(w.hwnd, side, ground, unit, monitor, out float edge)) continue;
+                float to = edge - side * _leanReach * unit, d = Mathf.Abs(to - x);
+                if (d >= distance || !StaysOn(to)) continue;
+                distance = d;
                 found = w.hwnd;
                 foundSide = side;
+                foundX = to;
             }
         }
-        if (found != IntPtr.Zero) BeginLean(found, foundSide);
+        return found == IntPtr.Zero ? null : LeanTarget(found, foundSide, foundX, monitor);
     }
+
+    static MoveTarget LeanTarget(IntPtr window, int side, float x, RectInt monitor) => new MoveTarget
+    {
+        Spot = new Vector2(x, monitor.yMax), Monitor = monitor, LeanOn = window, LeanSide = side,
+        Name = $"the {(side > 0 ? "left" : "right")} side of {WindowManager.Instance.GetClassName(window)}, to lean on it",
+    };
 
     /// <summary>At that x she is still on the window she stands on (if she does).</summary>
     bool StaysOn(float x) => _stand == null || !WindowManager.Instance.GetWindowRect(_stand.Window, out RectInt r) || x >= r.x && x <= r.xMax;
@@ -347,11 +447,7 @@ public partial class AvatarWindowHandler
                     if (!CanLeanOn(w.hwnd, side, m.yMax, unit, m, out float edge, windows, stacking)) continue;
                     float x = edge - side * _leanReach * unit;
                     if (Mathf.Abs(x - hx) < away) continue;
-                    targets.Add(new MoveTarget
-                    {
-                        Spot = new Vector2(x, m.yMax), Monitor = m, LeanOn = w.hwnd, LeanSide = side,
-                        Name = $"the {(side > 0 ? "left" : "right")} side of {WindowManager.Instance.GetClassName(w.hwnd)}, to lean on it",
-                    });
+                    targets.Add(LeanTarget(w.hwnd, side, x, m));
                 }
         }
     }

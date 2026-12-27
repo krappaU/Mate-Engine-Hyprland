@@ -1140,7 +1140,10 @@ namespace APIs.Hyprland
             if (_Window == null)
                 return null;
             var windows = new Dictionary<IntPtr, HyprlandClient>();
-            var workspace = Avatar.workspace;
+            // (shown on all workspaces and not sitting on a window: the windows around her are those of the workspace shown,
+            // not of the one she was put down on)
+            var workspace = (LayerMode && ShowOnAllWorkspaces && _SnappedWindow == null && !IsSpecial(_AvatarHome)
+                ? AvatarMonitorWorkspace() : null) ?? Avatar.workspace;
             foreach (var client in _Clients.ToList())
             {
                 if (SameWorkspace(client.Value.workspace, workspace) || client.Value.pinned)

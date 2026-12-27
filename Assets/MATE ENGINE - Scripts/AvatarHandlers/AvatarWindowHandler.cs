@@ -190,6 +190,8 @@ public partial class AvatarWindowHandler : MonoBehaviour
         EndTrip(false);
         EndPush("she is gone");
         EndLean("she is gone");
+        _leanSeen.Clear();
+        _leanMoved.Clear();
         EndPreview();
         ClearSnapAndHide();
     }
