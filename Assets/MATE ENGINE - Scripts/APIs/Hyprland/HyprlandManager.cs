@@ -780,6 +780,7 @@ namespace APIs.Hyprland
         // the hyprbars plugin, a title bar (unless a rule turns it off for that window, which can't be queried).
         volatile bool _DecorationsKnown;
         int _BorderSize;
+        public int BorderSize => _BorderSize;
         int _BarHeight;
 
         /// <summary>

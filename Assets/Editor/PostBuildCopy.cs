@@ -18,6 +18,15 @@ public abstract class PostBuildCopy
         
         if (buildDir != null)
         {
+            // clips that may not be published (PrivateClips) are in this build: packaging/build-packages.sh refuses it
+            string marker = Path.Combine(buildDir, "PRIVATE_CLIPS_DO_NOT_PUBLISH");
+            if (AssetDatabase.IsValidFolder("Assets/Private"))
+            {
+                File.WriteAllText(marker, "This build has animations that may not be published (Assets/Private): for your own use only.\n");
+                Debug.LogWarning("This build has the clips in Assets/Private: don't publish it.");
+            }
+            else if (File.Exists(marker)) File.Delete(marker);
+
             string scriptDestination = Path.Combine(buildDir, "launch.sh");
             
             // building into the project folder: copying a file onto itself empties it

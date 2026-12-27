@@ -32,11 +32,15 @@ Unity Hub and update the `UNITY_LICENSE` secret.
 
 From a local build instead:
 
+0. Not with `Assets/Private` in the project: its animations may not be published, and every build includes them (it
+   then has a file `PRIVATE_CLIPS_DO_NOT_PUBLISH` next to the executable, which the command in step 2 and
+   `build-packages.sh` refuse). Build from a clean clone, or move that folder away first.
 1. Build (see the main README, "Building from source") into `<dir>/MateEngineX/Payload/MateEngineX.x86_64`; the
    build puts `launch.sh` next to it and `install.sh` in `<dir>/MateEngineX`.
 2. Copy `LICENSE`, `NOTICE.txt`, `README.md` and `Third Party Licenses/` into `<dir>/MateEngineX`, then:
    ```bash
-   tar -C <dir> -czf MateEngineX-Hyprland_<version>.tar.gz MateEngineX
+   test ! -e <dir>/MateEngineX/Payload/PRIVATE_CLIPS_DO_NOT_PUBLISH &&
+   tar -C <dir> -czf MateEngineX-Hyprland_<version>.tar.gz MateEngineX &&
    sha256sum MateEngineX-Hyprland_<version>.tar.gz > MateEngineX-Hyprland_<version>.tar.gz.sha256
    ```
 3. Publish a GitHub release (tag `X<version>`) with the archive and its `.sha256`. The Release packages workflow

@@ -20,6 +20,7 @@ public class AvatarAutoMove : MonoBehaviour
 
     float nextCheck;
     float nextMoveAt = -1f;
+    bool wasLeaning;
     bool leftBed; // she just got off her bed: not back onto it
 
     public static bool Enabled => SaveLoadHandler.Instance != null && SaveLoadHandler.Instance.data.enableAutoMove;
@@ -51,10 +52,14 @@ public class AvatarAutoMove : MonoBehaviour
         if (handler == null || controller == null || AvatarWindowHandler.Traveling || controller.isDragging || MEInput.GetMouseButton(0))
         {
             nextMoveAt = -1f;
+            wasLeaning = false;
             return;
         }
-        // (on her bed she rests as long as on a seat)
-        bool sitting = handler.IsSitting || handler.OnBed;
+        // (on her bed, or leaning on a window, she rests as long as on a seat)
+        bool sitting = handler.IsSitting || handler.OnBed || handler.Leaning;
+        // (she leans a moment after she was put down)
+        if (handler.Leaning && !wasLeaning) nextMoveAt = -1f;
+        wasLeaning = handler.Leaning;
         if (nextMoveAt < 0f) nextMoveAt = Time.unscaledTime + Interval(sitting);
         if (Time.unscaledTime < nextMoveAt) return;
         // peeking from a side edge by herself: she comes out first, and goes on a moment later
@@ -91,6 +96,14 @@ public class AvatarAutoMove : MonoBehaviour
             nextMoveAt = Time.unscaledTime + 1.2f;
             return;
         }
+        // leaning on a window: she stands up straight, and goes on a moment later
+        if (handler.Leaning)
+        {
+            handler.StopLeaning();
+            Debug.Log("[AutoMove] she stops leaning");
+            nextMoveAt = Time.unscaledTime + 1.2f;
+            return;
+        }
         // (what she is doing first: a turn, a jump, going over to another idle)
         if (controller.Performing || handler.Blending || handler.Pushing) return;
         Act(handler, sitting, !leftBed);
@@ -103,12 +116,13 @@ public class AvatarAutoMove : MonoBehaviour
         var data = SaveLoadHandler.Instance.data;
         var targets = handler.FindMoveTargets(data.autoMoveOtherMonitors);
         var seats = data.enableWindowSitting ? targets.FindAll(t => !t.Stands && !t.Hang && !t.Bed) : new List<AvatarWindowHandler.MoveTarget>();
-        var stands = targets.FindAll(t => t.Stands && !t.Peek);
+        var stands = targets.FindAll(t => t.Stands && !t.Peek && t.LeanOn == IntPtr.Zero);
         var hangs = targets.FindAll(t => t.Hang);
         var peeks = targets.FindAll(t => t.Peek);
+        var leans = targets.FindAll(t => t.LeanOn != IntPtr.Zero);
         var beds = mayLieDown ? targets.FindAll(t => t.Bed) : new List<AvatarWindowHandler.MoveTarget>();
         // along what she sits or stands on: she walks there (seats on it only if she may sit)
-        var along = targets.FindAll(t => t.Along && !t.Peek && (t.Stands || data.enableWindowSitting));
+        var along = targets.FindAll(t => t.Along && !t.Peek && t.LeanOn == IntPtr.Zero && (t.Stands || data.enableWindowSitting));
         var elsewhere = seats.FindAll(t => !t.Along);
         float roll = Random.value;
         // hanging: she lets go, onto a seat mostly, or down to the bottom of the monitor
@@ -135,6 +149,11 @@ public class AvatarAutoMove : MonoBehaviour
         if (peeks.Count > 0 && (ForcePeek || special >= 0.14f && special < 0.24f))
         {
             return Go(handler, peeks);
+        }
+        // to a window's side, to lean on it (MATEENGINE_LEAN=1: whenever there is one)
+        if (leans.Count > 0 && (ForceLean || special >= 0.24f && special < 0.34f))
+        {
+            return Go(handler, leans);
         }
         if (sitting)
         {
@@ -189,6 +208,7 @@ public class AvatarAutoMove : MonoBehaviour
 
     static readonly bool ForceHang = Environment.GetEnvironmentVariable("MATEENGINE_HANG") == "1";
     static readonly bool ForceBed = Environment.GetEnvironmentVariable("MATEENGINE_BED") == "1";
+    static readonly bool ForceLean = Environment.GetEnvironmentVariable("MATEENGINE_LEAN") == "1";
     static readonly bool ForcePeek = Environment.GetEnvironmentVariable("MATEENGINE_PEEK") == "1";
 
     static bool Busy(Animator animator)

@@ -1511,6 +1511,9 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         public Rect Work;       // its monitor without the space bars reserve
     }
 
+    /// <summary>How wide the border around windows is (Hyprland; their rectangles are without it).</summary>
+    public int WindowBorder => _windowManagerImplementation is APIs.Hyprland.HyprlandManager hyprland ? hyprland.BorderSize : 0;
+
     /// <summary>Other apps' floating windows can be told apart and moved (native Wayland on Hyprland).</summary>
     public bool CanMoveOtherWindows => _windowManagerImplementation is APIs.Hyprland.HyprlandManager && APIs.Wayland.WaylandLayerHost.Active;
 

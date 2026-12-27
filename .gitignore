@@ -108,3 +108,7 @@ uWindowCapture.log
 
 # External native libraries - build them by yourself
 Assets/MATE\ ENGINE\ -\ Packages/StandaloneFileBrowser/Plugins/Linux/
+
+# Animations from the Steam version (their author doesn't allow publishing them): only in one's own builds. Never commit
+Assets/Private/
+Assets/Private.meta

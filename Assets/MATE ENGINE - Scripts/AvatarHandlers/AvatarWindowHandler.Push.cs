@@ -124,7 +124,7 @@ public partial class AvatarWindowHandler
             var near = p.Frame;
             near.xMin -= 60f; near.yMin -= 60f; near.xMax += 60f; near.yMax += 60f;
             p.WithPointer |= near.Contains(pointer) && (pointer - p.PointerFrom).sqrMagnitude > 16;
-            if (now - p.MovedAt < DropSeconds) return;
+            if (now - p.MovedAt < DropSeconds || !SizeSettled) return;
             string why = PlanPush(p);
             if (why != null) { EndPush(why); return; }
             p.Phase = PushPhase.Released;
@@ -153,7 +153,11 @@ public partial class AvatarWindowHandler
         // (she goes with the window she stands on)
         if (p.StoodOn != IntPtr.Zero && (_stand == null || _stand.Window != p.StoodOn || !wm.GetWindowRect(p.StoodOn, out RectInt under) ||
                                          under.position != p.StoodOnAt)) { EndPush("what she stands on moved"); return; }
-        if (Mathf.Abs(PushUnitPx() - p.Unit) > p.Unit * 0.05f) { EndPush("her size changed"); return; }
+        if (SizeDiffers(p.Unit, out bool changed))
+        {
+            if (changed) EndPush("her size changed");
+            return;
+        }
 
         if (p.Phase == PushPhase.Released)
         {
@@ -190,7 +194,7 @@ public partial class AvatarWindowHandler
     bool CanPush(PushPhase phase, bool goingBack = false)
     {
         if (animator == null || controller == null || targetCamera == null || _occluderSharedMat == null || unityHWND == IntPtr.Zero) return false;
-        if (_trip != null || Traveling || _preview != null || _hanging != null || OnBed || snappedHWND != IntPtr.Zero || _spawnSettle ||
+        if (_trip != null || Traveling || _preview != null || _hanging != null || _lean != null || OnBed || snappedHWND != IntPtr.Zero || _spawnSettle ||
             _stand is { Settled: false } || controller.isDragging || controller.BlockDraggingOverride ||
             BigScreen != null && BigScreen.IsBigScreenActive || Hide is { Peeking: true } or { ComingOut: true } ||
             MenuActions.IsMovementBlocked() || MenuActions.IsAnyMenuOpen()) return false;
@@ -206,6 +210,33 @@ public partial class AvatarWindowHandler
 
     /// <summary>Her size in px, what upstream's distances are measured in.</summary>
     float PushUnitPx() => animator.humanScale * Mathf.Abs(animator.transform.lossyScale.y) * PxPerWorldUnit();
+
+    float _sizeDiffersSince = -1f, _sizeSeen, _sizeSeenSince;
+
+    void TrackSize()
+    {
+        float unit = PushUnitPx();
+        if (Mathf.Abs(unit - _sizeSeen) <= unit * 0.01f) return;
+        _sizeSeen = unit;
+        _sizeSeenSince = Time.unscaledTime;
+    }
+
+    /// <summary>Her size on screen has been the same for a moment: it can be taken for her size (see <see cref="SizeDiffers"/>).</summary>
+    bool SizeSettled => Time.unscaledTime - _sizeSeenSince > 0.2f;
+
+    /// <summary>
+    /// Her size on screen isn't <paramref name="unit"/>. For a moment that happens while her window grows or shrinks
+    /// (WindowRoom: the window and the camera change a frame apart): nothing measured then is right.
+    /// <paramref name="lasting"/>: it stays so, her size was changed.
+    /// </summary>
+    bool SizeDiffers(float unit, out bool lasting)
+    {
+        bool differs = Mathf.Abs(PushUnitPx() - unit) > unit * 0.02f;
+        if (!differs) _sizeDiffersSince = -1f;
+        else if (_sizeDiffersSince < 0f) _sizeDiffersSince = Time.unscaledTime;
+        lasting = differs && Time.unscaledTime - _sizeDiffersSince > 1f;
+        return differs;
+    }
 
     /// <summary>The window was dropped: is it over her, and which way does she push it? What is in the way, or null.</summary>
     string PlanPush(PushedWindow p)

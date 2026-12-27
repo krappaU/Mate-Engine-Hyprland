@@ -1,6 +1,7 @@
 ﻿using UnityEngine;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 public partial class AvatarWindowHandler : MonoBehaviour
 {
@@ -148,6 +149,9 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     struct WindowEntry { public IntPtr hwnd; public RECT rect; public bool isTaskbar; }
 
+    // (before anything plays: this resets the animator)
+    void Awake() => PrivateClips.FillSlots(GetComponent<Animator>());
+
     void Start()
     {
         unityHWND = WindowManager.Instance.UnityWindow;
@@ -185,6 +189,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
     {
         EndTrip(false);
         EndPush("she is gone");
+        EndLean("she is gone");
         EndPreview();
         ClearSnapAndHide();
     }
@@ -218,11 +223,13 @@ public partial class AvatarWindowHandler : MonoBehaviour
     void Update()
     {
         if (WindowManager.Instance == null || unityHWND == IntPtr.Zero || animator == null || controller == null) return;
+        TrackSize();
         UpdateSpawn();
         UpdateTrip();
         UpdateStand();
         UpdateGround();
         UpdateHanging();
+        UpdateLean();
         UpdateIdleGestures();
         
         if (snappedHWND != IntPtr.Zero)
@@ -895,6 +902,13 @@ public partial class AvatarWindowHandler : MonoBehaviour
     public float seatSettleSeconds = 0.5f;
     float _seatSettleAt = -1f;
 
+    // what leaning touches the window with (AvatarWindowHandler.Lean.cs); not her forearms: they are in front of her
+    static readonly HumanBodyBones[] LeanContact =
+    {
+        HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest, HumanBodyBones.LeftShoulder, HumanBodyBones.RightShoulder,
+        HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+    };
+
     enum SeatContact { Pelvis, Torso, Thighs, Shins, Feet, Arms }
 
     static readonly HumanBodyBones[][] _contactBones =
@@ -1015,22 +1029,32 @@ public partial class AvatarWindowHandler : MonoBehaviour
     /// <param name="backDepth">camera distance of the parts' point furthest from the camera</param>
     bool LowestContactDesktopY(SeatContact[] parts, out float desktopY, out float frontDepth, out float backDepth)
     {
-        desktopY = 0f;
-        frontDepth = float.PositiveInfinity;
-        backDepth = float.NegativeInfinity;
+        bool found = ContactExtent(parts.SelectMany(p => _contactBones[(int)p]), out var extent);
+        desktopY = extent.Bottom;
+        frontDepth = extent.Front;
+        backDepth = extent.Back;
+        return found;
+    }
+
+    /// <summary>Where a part of her mesh is on screen: desktop px, and distances from the camera.</summary>
+    struct Extent { public float Left, Right, Bottom, Front, Back; }
+
+    /// <summary>How far the mesh skinned (mostly) to these bones reaches.</summary>
+    bool ContactExtent(IEnumerable<HumanBodyBones> humanBones, out Extent extent)
+    {
+        extent = new Extent { Front = float.PositiveInfinity, Back = float.NegativeInfinity };
         if (targetCamera == null || animator == null || !animator.isHuman) return false;
         if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt uRect)) return false;
         var bones = new HashSet<Transform>();
-        foreach (var part in parts)
-            foreach (var hb in _contactBones[(int)part])
-            {
-                var t = animator.GetBoneTransform(hb);
-                if (t != null) bones.Add(t);
-            }
+        foreach (var hb in humanBones)
+        {
+            var t = animator.GetBoneTransform(hb);
+            if (t != null) bones.Add(t);
+        }
         if (bones.Count == 0) return false;
         if (!_skinnedCached || skinned == null) { skinned = GetComponentsInChildren<SkinnedMeshRenderer>(true); _skinnedCached = true; }
 
-        float lowestScreenY = float.PositiveInfinity;
+        float lowestScreenY = float.PositiveInfinity, leftScreenX = float.PositiveInfinity, rightScreenX = float.NegativeInfinity;
         foreach (var smr in skinned)
         {
             if (smr == null || !smr.enabled || !smr.gameObject.activeInHierarchy) continue;
@@ -1069,13 +1093,18 @@ public partial class AvatarWindowHandler : MonoBehaviour
                 Vector3 sp = targetCamera.WorldToScreenPoint(world);
                 if (sp.z < 0.01f) continue;
                 if (sp.y < lowestScreenY) lowestScreenY = sp.y;
-                if (sp.z < frontDepth) frontDepth = sp.z;
-                if (sp.z > backDepth) backDepth = sp.z;
+                if (sp.x < leftScreenX) leftScreenX = sp.x;
+                if (sp.x > rightScreenX) rightScreenX = sp.x;
+                if (sp.z < extent.Front) extent.Front = sp.z;
+                if (sp.z > extent.Back) extent.Back = sp.z;
             }
         }
         if (float.IsPositiveInfinity(lowestScreenY)) return false;
         float clientH = Mathf.Max(1f, uRect.height);
-        desktopY = uRect.y + (targetCamera.pixelHeight - lowestScreenY) * (clientH / Mathf.Max(1, targetCamera.pixelHeight));
+        extent.Bottom = uRect.y + (targetCamera.pixelHeight - lowestScreenY) * (clientH / Mathf.Max(1, targetCamera.pixelHeight));
+        float perPixel = Mathf.Max(1f, uRect.width) / Mathf.Max(1, targetCamera.pixelWidth);
+        extent.Left = uRect.x + leftScreenX * perPixel;
+        extent.Right = uRect.x + rightScreenX * perPixel;
         return true;
     }
 

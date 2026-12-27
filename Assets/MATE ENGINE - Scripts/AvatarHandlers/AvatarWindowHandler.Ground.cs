@@ -4,8 +4,8 @@ using System.Linq;
 using UnityEngine;
 
 /// <summary>
-/// Keeping her soles on what she stands on (the bottom of a monitor, or a window's top edge) while she stands idle or
-/// gestures: her idles and gestures don't all have their feet at the same height (up to ~4 px between idles, ~16 px in
+/// Keeping her soles on what she stands on (the bottom of a monitor, or a window's top edge) while she stands idle,
+/// gestures or leans on a window: her idles and gestures don't all have their feet at the same height (up to ~4 px between idles, ~16 px in
 /// the bow), and a walk keeps the height it starts at. The window follows, a pixel at a time.
 /// </summary>
 public partial class AvatarWindowHandler
@@ -41,13 +41,13 @@ public partial class AvatarWindowHandler
         var state = animator.GetCurrentAnimatorStateInfo(0);
         bool stands = _trip == null && _preview == null && !controller.isDragging && snappedHWND == IntPtr.Zero && _hanging == null &&
                       (_stand == null || _stand.Settled) && !_spawnSettle && !OnBed &&
-                      (state.IsName("Idle") || state.fullPathHash == gestureState) &&
+                      (state.IsName("Idle") || state.fullPathHash == gestureState || IsLeanOrStumble(state)) &&
                       !(BigScreen != null && BigScreen.IsBigScreenActive);
         // (blending into something else than idling or gesturing: her feet are leaving)
         if (stands && animator.IsInTransition(0))
         {
             var next = animator.GetNextAnimatorStateInfo(0);
-            stands = next.IsName("Idle") || next.fullPathHash == gestureState;
+            stands = next.IsName("Idle") || next.fullPathHash == gestureState || IsLeanOrStumble(next);
         }
         var wm = WindowManager.Instance;
         if (!stands || !wm.GetWindowRect(unityHWND, out RectInt win))

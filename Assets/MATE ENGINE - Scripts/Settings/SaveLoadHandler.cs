@@ -257,6 +257,8 @@ public class SaveLoadHandler : MonoBehaviour
         public float autoMoveStandingMinutes = 2f;
         // a floating window dropped over her while she stands: she pushes it aside (Hyprland; AvatarWindowHandler.Push.cs)
         public bool pushWindows = true;
+        // put down (or gone by herself) beside a window's side, she leans on it (needs clips that aren't published: PrivateClips)
+        public bool windowLeaning = true;
         // animations turned off, per model (Settings > Window Feature > Animations; AnimationPrefs)
         public List<ModelAnimations> animationsOff = new List<ModelAnimations>();
         // the AI's system prompt, per model (AIPrompt; models without one use ZomeAI_prompt.txt)

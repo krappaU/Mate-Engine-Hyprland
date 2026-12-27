@@ -184,6 +184,65 @@ public static class AddMoveStates
         }
     }
 
+    const string SlotsDir = "Assets/MATE ENGINE - Animations/Slots";
+
+    /// <summary>An empty clip for one that isn't published (<c>PrivateClips</c> puts the real one in its place, if there is one).</summary>
+    static AnimationClip SlotClip(string name)
+    {
+        name = PrivateClips.Slot + name;
+        string path = $"{SlotsDir}/{name}.anim";
+        var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+        if (clip != null) return clip;
+        if (!AssetDatabase.IsValidFolder(SlotsDir)) AssetDatabase.CreateFolder("Assets/MATE ENGINE - Animations", "Slots");
+        clip = new AnimationClip { name = name };
+        AssetDatabase.CreateAsset(clip, path);
+        return clip;
+    }
+
+    /// <summary>
+    /// Leaning on a window to her left or right on the screen, and stumbling when it goes away (AvatarWindowHandler.Lean.cs);
+    /// one clip each, mirrored for a window on the left.
+    /// </summary>
+    static void AddLeanStates(AnimatorController controller, AnimatorStateMachine machine, AnimatorState idle, AnimatorState drag)
+    {
+        var leanClip = SlotClip("WINDOW_LEAN");
+        var stumbleClip = SlotClip("WINDOW_STUMBLE");
+        foreach (var name in new[] { "WindowLeanLeft", "WindowLeanRight", "WindowStumble" })
+            if (controller.parameters.All(p => p.name != name)) controller.AddParameter(name, AnimatorControllerParameterType.Bool);
+        var at = machine.states.First(s => s.state == idle).position + new Vector3(-240f, 420f, 0f);
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            string bySide = "WindowLean" + side;
+            var row = new Vector3(0f, side == "Left" ? 0f : 80f, 0f);
+            AnimatorState State(string name, Motion motion, Vector3 offset)
+            {
+                var state = machine.states.Select(s => s.state).FirstOrDefault(s => s.name == name) ?? machine.AddState(name, at + offset);
+                state.motion = motion;
+                state.mirror = side == "Left";
+                state.writeDefaultValues = idle.writeDefaultValues;
+                return state;
+            }
+            void Go(AnimatorState from, AnimatorState to, float duration, params (AnimatorConditionMode mode, string name)[] conditions)
+            {
+                var t = from.transitions.FirstOrDefault(x => x.destinationState == to) ?? from.AddTransition(to);
+                t.hasExitTime = false;
+                t.hasFixedDuration = true;
+                t.duration = duration;
+                t.canTransitionToSelf = false;
+                t.conditions = conditions.Select(c => new AnimatorCondition { mode = c.mode, parameter = c.name }).ToArray();
+            }
+            var lean = State("Window Lean " + side, leanClip, row);
+            var stumble = State("Window Stumble " + side, stumbleClip, row + new Vector3(-240f, 0f, 0f));
+            const AnimatorConditionMode on = AnimatorConditionMode.If, off = AnimatorConditionMode.IfNot;
+            Go(idle, lean, 0.35f, (on, bySide), (off, "isDragging"), (off, "isDancing"));
+            Go(lean, drag, 0.2f, (on, "isDragging"));
+            Go(lean, stumble, 0.06f, (on, "WindowStumble"));
+            Go(lean, idle, 0.35f, (off, bySide));
+            Go(stumble, drag, 0.2f, (on, "isDragging"));
+            Go(stumble, idle, 0.2f, (off, bySide));
+        }
+    }
+
     [MenuItem("MateEngine/Add Move States")]
     public static void Run()
     {
@@ -438,6 +497,7 @@ public static class AddMoveStates
         }
 
         AddPushStates(controller, machine, idle, drag);
+        AddLeanStates(controller, machine, idle, drag);
 
         WriteCatalog(clips, idle, windowSit, dance, jumps, gestures, hangClips);
 

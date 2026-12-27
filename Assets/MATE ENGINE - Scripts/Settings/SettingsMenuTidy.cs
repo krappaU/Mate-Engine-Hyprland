@@ -187,6 +187,11 @@ public static class SettingsMenuTidy
             "With Move on her own: now and then she lies down on her giant macaron, and it slowly floats somewhere on the " +
             "screen with her. Otherwise she only lies on it when you turn it on in the radial menu.",
             data.autoMoveBed, v => data.autoMoveBed = v);
+        if (AvatarWindowHandler.LeanClips)
+            Toggle("LEAN ON WINDOWS", "LSS_LEAN",
+                "Put her down standing beside a window: she leans on its side. Pull the window away and she stumbles. " +
+                "With Move on her own she also goes there by herself now and then.",
+                data.windowLeaning, v => data.windowLeaning = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
         if (NativeWayland.IsHyprland)
         {

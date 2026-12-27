@@ -35,6 +35,8 @@ public partial class AvatarWindowHandler
         public bool Peek;       // standing on the bottom of Monitor by its side edge, then hiding behind that edge
         public bool PeekLeft;
 
+        public IntPtr LeanOn;   // standing on the bottom of Monitor beside this window, then leaning on it (zero: not)
+        public int LeanSide;    // ... which is to her right (+1) or left (-1) on the screen
         public bool Bed;        // on her bed (AvatarWindowHandler.Bed.cs), anywhere on Monitor: Fraction and FractionY of the room it has
         public float FractionY;
         public bool Here;       // the bed: where she is, only moved onto the screen
@@ -135,6 +137,8 @@ public partial class AvatarWindowHandler
             : 300f;
         float width = Mathf.Max(120f, headroom * 0.6f);
 
+        // (kept up every frame only while sitting on windows is on)
+        if (!otherMonitors && !SaveLoadHandler.Instance.data.enableWindowSitting) UpdateCachedWindows();
         // the windows that show, bottom to top: on her workspace (the list for sitting), or on all workspaces shown
         var stacking = otherMonitors ? wm.GetVisibleStackingList() : _currentStackingList;
         var windows = cachedWindows;
@@ -201,6 +205,7 @@ public partial class AvatarWindowHandler
         }
         AddHangTargets(targets, monitors, m => Allowed(m), hx);
         AddBedTargets(targets, monitors, Allowed);
+        AddLeanTargets(targets, windows, stacking, monitors, Allowed, hx, away);
         for (int i = 0; i < targets.Count; i++)
         {
             var t = targets[i];
@@ -450,7 +455,7 @@ public partial class AvatarWindowHandler
     /// </summary>
     public bool StartTrip(MoveTarget target)
     {
-        if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing || Pushing) return false;
+        if (_trip != null || Traveling || animator == null || controller == null || controller.isDragging || _preview != null || Gesturing || Pushing || Leaning) return false;
         float hipHeight = StandingHipHeightPx();
         if (target.Stands && hipHeight <= 0f) return false;
         // (off the bed first: LeaveBed)
@@ -1133,6 +1138,7 @@ public partial class AvatarWindowHandler
             ArrivedBy = by;
             // by a side edge: she hides behind it, peeking out
             if (target.Peek && Hide != null && Hide.PeekFrom(target.PeekLeft)) SitDebug($"peeks out from {target.Name}", false);
+            if (target.LeanOn != IntPtr.Zero) BeginLean(target.LeanOn, target.LeanSide);
         }
     }
 }

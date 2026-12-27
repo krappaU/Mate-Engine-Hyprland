@@ -29,6 +29,10 @@ if [[ ! "$release" =~ ^[0-9][0-9._]*-hyprland[0-9]+$ ]]; then
     echo "Can't read the version from '$(basename "$archive")' (expected MateEngineX-Hyprland_<x.y.z_n>-hyprland<n>.tar.gz)" >&2
     exit 1
 fi
+if tar -tzf "$archive" | grep 'PRIVATE_CLIPS_DO_NOT_PUBLISH$' >/dev/null; then
+    echo "This build has animations that may not be published (Assets/Private): build without that folder." >&2
+    exit 1
+fi
 version="${release//_/.}"
 version="${version/-/+}"
 pkgrel="${PKGREL:-1}"

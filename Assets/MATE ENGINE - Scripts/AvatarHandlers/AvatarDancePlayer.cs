@@ -696,7 +696,7 @@ namespace CustomDancePlayer
 
             if (overrideController == null && defaultController != null)
             {
-                overrideController = new AnimatorOverrideController(defaultController);
+                overrideController = PrivateClips.Override(defaultController);
                 animator.runtimeAnimatorController = overrideController;
             }
 
@@ -713,7 +713,7 @@ namespace CustomDancePlayer
         AnimationClip FindPlaceholderClip(RuntimeAnimatorController ctrl, string name)
         {
             if (ctrl == null) return null;
-            var aocProbe = new AnimatorOverrideController(ctrl);
+            var aocProbe = PrivateClips.Override(ctrl);
             var clips = aocProbe.animationClips;
             return clips.FirstOrDefault(c => c != null && c.name == name);
         }
