@@ -887,16 +887,16 @@ namespace APIs.Hyprland
                     // check if the mouse is roughly over the avatar
                     var correction = SaveLoadHandler.Instance.data.avatarSize - 0.10F;
                     var avatarScale = SaveLoadHandler.Instance.data.avatarSize - (0.28F * correction);
-                    // (the window's extra height, WindowRoom, is room above the avatar: not part of her size)
+                    // (the window's extra height, WindowRoom, is room above and below the avatar: not part of her size)
                     var avatarHeight = (_Window.sizeVector.y - WindowRoom.ExtraHeight) * avatarScale;
                     var avatarWidth = avatarHeight / 4.5625F;
-                    var verticalOffset = _Window.sizeVector.y - avatarHeight;
+                    var verticalOffset = _Window.sizeVector.y - WindowRoom.Below - avatarHeight;
                     var horizontalOffset = (_Window.sizeVector.x - avatarWidth) / 2;
 
                     var avatarRectX = _Window.atVector.x + horizontalOffset;
                     var avatarRectY = _Window.atVector.y + verticalOffset;
                     var avatarRectWidth =  _Window.sizeVector.x - horizontalOffset * 2;
-                    var avatarRectHeight = _Window.sizeVector.y - verticalOffset;
+                    var avatarRectHeight = avatarHeight;
 
                     var monitor = _Monitors[_Window.monitor];
                     if(avatarRectX < monitor.position.x)

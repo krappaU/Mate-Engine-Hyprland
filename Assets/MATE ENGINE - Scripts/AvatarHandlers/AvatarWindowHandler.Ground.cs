@@ -86,11 +86,13 @@ public partial class AvatarWindowHandler
             _groundVel = _groundRest = 0f;
             return;
         }
-        _soleHeights.Enqueue((now, soleY - win.yMax));
+        // (from the size setting's bottom: the window may grow below it meanwhile, WindowRoom)
+        int bottom = win.yMax - (targetCamera != null && win.height != targetCamera.pixelHeight ? WindowRoom.BelowBefore : WindowRoom.Below);
+        _soleHeights.Enqueue((now, soleY - bottom));
         while (_soleHeights.Peek().At < now - GroundHopSeconds) _soleHeights.Dequeue();
         float lowest = float.MinValue;
         foreach (var h in _soleHeights) lowest = Mathf.Max(lowest, h.Y);
-        float error = top - (win.yMax + lowest);
+        float error = top - (bottom + lowest);
         // (small swaying doesn't move the window back and forth)
         if (Mathf.Abs(error) < (_groundMoving ? 0.6f : 1.5f))
         {

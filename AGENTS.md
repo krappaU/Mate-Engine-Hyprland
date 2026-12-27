@@ -86,8 +86,9 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
 - Layer surfaces show only on their own output: the plugin keeps one per output the avatar overlaps.
 - The avatar's Unity window is 1536x1024 (by default); UI must fit inside it, or it gets cut off. `APIs/WindowRoom.cs`
   grows it upwards (bottom in place, camera and canvases compensated so nothing zooms) for a tall avatar or an open
-  menu that doesn't fit on screen: don't size the window, the camera's ortho size or CanvasScaler references
-  elsewhere without it in mind. The window size setting (Normal, Big, Small) is a zoom.
+  menu that doesn't fit on screen, and downwards (`WindowRoom.Below`) when a menu finds no room above, as while she
+  hangs: don't size the window, the camera's ortho size or CanvasScaler references elsewhere without it in mind, and
+  don't take the window's bottom for a fixed point. The window size setting (Normal, Big, Small) is a zoom.
 - Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
 - The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
   `AvatarAnimatorControllerV2.controller`. Its Walk and jump states come from `Assets/Editor/AddMoveStates.cs`

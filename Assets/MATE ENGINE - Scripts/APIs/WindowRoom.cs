@@ -10,13 +10,18 @@ using UnityEngine.UI;
 ///
 /// The window's size setting (Normal, Big, Small) is a zoom: the camera and the menus scale with the window. The extra
 /// height here is not: the camera's view grows with it (same pixels per unit, bottom edge in place) and the menu
-/// canvases keep their scale. The window's bottom stays where it is on screen.
+/// canvases keep their scale. The window's bottom stays where it is on screen, unless a menu needs the room below it: she
+/// hangs from the top of the screen, most of the window is over it. Then the window grows downwards, as far as needed.
 /// </summary>
 [DefaultExecutionOrder(-500)]
 public class WindowRoom : MonoBehaviour
 {
     /// <summary>The window's extra height in effect (pixels above the size setting's height). Any thread.</summary>
     public static volatile int ExtraHeight;
+    /// <summary>How much of <see cref="ExtraHeight"/> is below the size setting's window. Any thread.</summary>
+    public static volatile int Below;
+    /// <summary><see cref="Below"/> before it last changed: what the window on screen still has until its new size is there.</summary>
+    public static int BelowBefore { get; private set; }
 
     /// <summary>Room kept above the avatar's top (her bubble, a halo).</summary>
     const int AvatarMargin = 140;
@@ -26,7 +31,8 @@ public class WindowRoom : MonoBehaviour
     const int Step = 32;
     const int MaxExtra = 2560;
 
-    int requestedExtra;
+    int requestedExtra; // all of it, and how much of that is below
+    int requestedBelow;
     Vector2Int requestedFor;
     float requestedAt = -10f;
     int expectedBottom = int.MinValue; // the window's bottom after a move of its own (X11), to wait for
@@ -34,12 +40,15 @@ public class WindowRoom : MonoBehaviour
     float menusClosedSince = -1f;
     // shrinking waits until the need has stayed lower for a while (her measured top sways with her animation)
     float lowerSince = -1f;
-    int lowerMax;
+    int lowerMax; // (above)
     static readonly bool Debug = System.Environment.GetEnvironmentVariable("MATEENGINE_LAYER_DEBUG") == "1";
 
     // compensation in effect
     int appliedExtra;
+    int appliedBelow;
     float appliedOrthoDelta;
+    float appliedCameraShift;
+    int canvasExtra; // the extra height the canvases are scaled for
     float appliedWide = 1f; // big screen mode's window: how many times wider than the size setting's
     readonly Dictionary<CanvasScaler, Vector2> baseReferences = new();
     float nextScalerScan;
@@ -67,7 +76,7 @@ public class WindowRoom : MonoBehaviour
     static bool BigScreenActive()
     {
         foreach (var h in AvatarBigScreenHandler.ActiveHandlers)
-            if (h != null && h.IsBigScreenActive) return true;
+            if (h != null && h.HasCamera) return true;
         return false;
     }
 
@@ -78,7 +87,8 @@ public class WindowRoom : MonoBehaviour
         if (BigScreenActive())
         {
             float wide = Mathf.Max(1f, Screen.width / (float)BaseSize().x);
-            if (!Mathf.Approximately(wide, appliedWide)) ScaleCanvases(appliedExtra, wide);
+            int tall = Mathf.Max(0, Screen.height - BaseSize().y);
+            if (!Mathf.Approximately(wide, appliedWide) || tall != canvasExtra) ScaleCanvases(tall, wide);
             return;
         }
         Compensate();
@@ -100,17 +110,21 @@ public class WindowRoom : MonoBehaviour
         // (another width: the size setting is changing, a zoom; no extra room then)
         int extra = w == b.x && h > b.y ? h - b.y : 0;
         bool rescan = Time.unscaledTime >= nextScalerScan;
-        if (extra == appliedExtra && appliedWide == 1f && !rescan) return;
+        // (each request is another height: at that height, it is there)
+        int below = extra == requestedExtra && requestedFor == b ? requestedBelow : Mathf.Min(appliedBelow, extra);
+        if (extra == appliedExtra && below == appliedBelow && appliedWide == 1f && canvasExtra == extra && !rescan) return;
 
         var cam = Camera.main;
         if (cam != null && cam.orthographic)
         {
-            // same pixels per unit: the view grows by the extra height, upwards (its bottom stays)
+            // same pixels per unit: the view grows by the extra height, upwards (its bottom stays) and by what is below downwards
             float orthoBase = cam.orthographicSize - appliedOrthoDelta;
             float delta = orthoBase * extra / b.y;
             cam.orthographicSize = orthoBase + delta;
-            cam.transform.position += cam.transform.up * (delta - appliedOrthoDelta);
+            float shift = delta - 2f * orthoBase * below / b.y;
+            cam.transform.position += cam.transform.up * (shift - appliedCameraShift);
             appliedOrthoDelta = delta;
+            appliedCameraShift = shift;
         }
 
         if (rescan)
@@ -125,8 +139,11 @@ public class WindowRoom : MonoBehaviour
         }
         ScaleCanvases(extra, 1f);
 
+        if (below != appliedBelow || extra != appliedExtra) BelowBefore = appliedBelow;
         appliedExtra = extra;
+        appliedBelow = below;
         ExtraHeight = extra;
+        Below = below;
     }
 
     /// <summary>
@@ -139,6 +156,7 @@ public class WindowRoom : MonoBehaviour
         foreach (var kv in baseReferences)
             if (kv.Key != null) kv.Key.referenceResolution = new Vector2(kv.Value.x * wide, kv.Value.y * tall);
         appliedWide = wide;
+        canvasExtra = extra;
     }
 
     void Decide()
@@ -156,7 +174,7 @@ public class WindowRoom : MonoBehaviour
         if (requestedFor != b)
         {
             requestedFor = b;
-            requestedExtra = 0;
+            requestedExtra = requestedBelow = 0;
         }
         // not while she is being moved (the drag keeps the window's top-left under the pointer)
         if (MEInput.GetMouseButton(0) || IsDragging()) return;
@@ -166,19 +184,26 @@ public class WindowRoom : MonoBehaviour
                        (expectedBottom != int.MinValue && win.y + win.height != expectedBottom);
         if (pending && Time.unscaledTime - requestedAt < 3f) return;
         expectedBottom = int.MinValue;
-        if (win.width == b.x) requestedExtra = Mathf.Max(0, win.height - b.y);
+        if (win.width == b.x)
+        {
+            requestedExtra = Mathf.Max(0, win.height - b.y);
+            requestedBelow = Mathf.Min(appliedBelow, requestedExtra); // (as it is shown: the last request may be lost)
+        }
 
-        int target = Mathf.Max(AvatarNeed(b), MenuNeed(win, b));
+        int above = requestedExtra - requestedBelow;
+        var (menuAbove, menuBelow) = MenuNeed(win, b);
+        int target = Mathf.Max(AvatarNeed(b), menuAbove);
         target = Mathf.Clamp((target + Step - 1) / Step * Step, 0, MaxExtra);
+        int targetBelow = Mathf.Clamp((menuBelow + Step - 1) / Step * Step, 0, MaxExtra);
 
-        if (target > requestedExtra)
+        if (target > above || targetBelow > requestedBelow)
         {
             lowerSince = -1f;
-            Request(b, target, win);
+            Request(b, Mathf.Max(target, above), Mathf.Max(targetBelow, requestedBelow), win);
         }
         // shrinking: once the need has stayed lower for a few seconds (to the most it was meanwhile), and the menus
         // have been closed for a moment (they open and close often)
-        else if (target < requestedExtra - Step)
+        else if (target < above - Step || targetBelow < requestedBelow)
         {
             if (lowerSince < 0f)
             {
@@ -187,11 +212,11 @@ public class WindowRoom : MonoBehaviour
             }
             lowerMax = Mathf.Max(lowerMax, target);
             // (with a step to spare: her top sways by about that much)
-            int to = Mathf.Min(requestedExtra, lowerMax + Step);
+            int to = Mathf.Min(above, lowerMax + Step);
             if (Time.unscaledTime - lowerSince > 4f && menusClosedSince >= 0f && Time.unscaledTime - menusClosedSince > 1.5f)
             {
                 lowerSince = -1f;
-                if (to < requestedExtra) Request(b, to, win);
+                if (to < above || targetBelow < requestedBelow) Request(b, to, targetBelow, win);
             }
         }
         else
@@ -207,10 +232,14 @@ public class WindowRoom : MonoBehaviour
         return false;
     }
 
-    /// <summary>Resizes the window to the size setting plus <paramref name="extra"/>, keeping its bottom on screen.</summary>
-    void Request(Vector2Int b, int extra, RectInt win)
+    /// <summary>
+    /// Resizes the window to the size setting plus <paramref name="above"/> and <paramref name="below"/>, the size setting's
+    /// part staying where it is on screen.
+    /// </summary>
+    void Request(Vector2Int b, int above, int below, RectInt win)
     {
-        int grow = extra - (win.height - b.y);
+        int extra = above + below;
+        int grow = above - (win.height - b.y - requestedBelow); // (upwards)
         var size = new Vector2Int(b.x, b.y + extra);
         if (WaylandLayerHost.Instance is { } host && LayerInput.Active)
         {
@@ -223,11 +252,12 @@ public class WindowRoom : MonoBehaviour
             // (two requests: the window may show its new size at the old position for a frame)
             WindowManager.Instance.SetWindowSize(size);
             WindowManager.Instance.SetWindowPosition(new Vector2Int(win.x, win.y - grow));
-            expectedBottom = win.y + win.height;
+            expectedBottom = win.y - grow + size.y;
         }
         if (Debug)
-            UnityEngine.Debug.Log($"WindowRoom: {win.height - b.y} -> {extra} px above the size setting's {b}");
+            UnityEngine.Debug.Log($"WindowRoom: {win.height - b.y} -> {extra} px more than the size setting's {b}, {below} of them below");
         requestedExtra = extra;
+        requestedBelow = below;
         requestedAt = Time.unscaledTime;
     }
 
@@ -255,15 +285,16 @@ public class WindowRoom : MonoBehaviour
                 top = Mathf.Max(top, cam.WorldToScreenPoint(c).y);
             }
         }
-        // (screen y counts from the window's bottom, which stays in place: the same with any extra height)
-        return float.IsInfinity(top) ? 0 : Mathf.Max(0, Mathf.CeilToInt(top) + AvatarMargin - b.y);
+        // (screen y counts from the window's bottom: without what is below, the same with any extra height)
+        return float.IsInfinity(top) ? 0 : Mathf.Max(0, Mathf.CeilToInt(top) - appliedBelow + AvatarMargin - b.y);
     }
 
     /// <summary>
     /// Extra height for open menus: the part of the window on screen must be as tall as the tallest one. Growing helps
-    /// until the window's top reaches the monitor's.
+    /// until the window's top reaches the monitor's (or the bar's there); what is still missing then goes below, down to the
+    /// monitor's bottom.
     /// </summary>
-    int MenuNeed(RectInt win, Vector2Int b)
+    (int above, int below) MenuNeed(RectInt win, Vector2Int b)
     {
         float tallest = 0f;
         foreach (var menu in MenuActions.OpenMenus())
@@ -276,17 +307,18 @@ public class WindowRoom : MonoBehaviour
         if (tallest <= 0f)
         {
             if (menusClosedSince < 0f) menusClosedSince = Time.unscaledTime;
-            return 0;
+            return (0, 0);
         }
         menusClosedSince = -1f;
-        int extraNow = Mathf.Max(0, win.height - b.y);
-        if (!SettingsMenuPosition.MonitorOf(win, out var monitor)) return extraNow;
-        // in pixels from the window's bottom: what of it is on the monitor
-        int winBottom = win.y + win.height;
+        int extraNow = requestedExtra - requestedBelow;
+        if (!SettingsMenuPosition.MonitorOf(win, out var monitor)) return (extraNow, requestedBelow);
+        // in pixels from the window's bottom (without what is below): what of it is on the monitor
+        int winBottom = win.y + win.height - requestedBelow;
         int visibleFrom = Mathf.Max(0, winBottom - (monitor.y + monitor.height));
-        int topLimit = winBottom - monitor.y; // the window's top at the monitor's top
+        int topLimit = winBottom - SettingsMenuPosition.UnderBars(monitor).y; // the window's top at the monitor's top
         int needTop = visibleFrom + Mathf.CeilToInt(tallest) + 2 * MenuMargin;
-        if (needTop <= win.height) return extraNow; // fits: keep what there is while it is open
-        return Mathf.Max(extraNow, Mathf.Min(needTop, topLimit) - b.y);
+        int below = Mathf.Min(needTop - topLimit, monitor.y + monitor.height - winBottom);
+        // (what there is stays while it is open)
+        return (Mathf.Max(extraNow, Mathf.Min(needTop, topLimit) - b.y), Mathf.Max(requestedBelow, below));
     }
 }

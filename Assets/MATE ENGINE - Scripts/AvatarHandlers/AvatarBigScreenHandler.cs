@@ -49,6 +49,8 @@ public class AvatarBigScreenHandler : MonoBehaviour
     private static readonly int IsBigScreen = Animator.StringToHash("isBigScreen");
 
     public bool IsBigScreenActive => isBigScreenActive;
+    /// <summary>The camera is this handler's: on the big screen, and until she is back from it (it puts the camera back last).</summary>
+    public bool HasCamera => isBigScreenActive || isFading || isInDesktopTransition;
     public bool CanStrokeFace => isBigScreenActive && !isFading && !isInDesktopTransition;
 
     void OnEnable()
@@ -59,6 +61,8 @@ public class AvatarBigScreenHandler : MonoBehaviour
     void OnDisable()
     {
         ActiveHandlers.Remove(this);
+        // (switched off on the way in or out: that ends there)
+        isFading = isInDesktopTransition = false;
     }
 
     public void ToggleBigScreenFromUI()
@@ -257,7 +261,7 @@ public class AvatarBigScreenHandler : MonoBehaviour
             // (still out of view, and in big screen mode, until the window has its size back)
             WindowManager.Instance.SetWindowPosition(originalWindowRect.position);
             WindowManager.Instance.SetWindowSize(originalWindowRect.size);
-            yield return WaitForWindowWidth(originalWindowRect.width);
+            yield return WaitForWindowSize(originalWindowRect.size);
         }
         isFading = false;
 
@@ -281,14 +285,14 @@ public class AvatarBigScreenHandler : MonoBehaviour
     const float BigScreenAspect = 2.5f;
 
     /// <summary>
-    /// Waits until the window has the width it was asked to have (a moment at most): Unity's, and what is on screen (the
+    /// Waits until the window has the size it was asked to have (a moment at most): Unity's, and what is on screen (the
     /// layer surface gets it with a later frame; where she is on the desktop is measured from both).
     /// </summary>
-    IEnumerator WaitForWindowWidth(int width)
+    IEnumerator WaitForWindowSize(Vector2Int size)
     {
         float until = Time.unscaledTime + 0.7f;
-        while (Time.unscaledTime < until && (Screen.width != width ||
-               !WindowManager.Instance.GetWindowRect(unityWindow, out RectInt r) || r.width != width)) yield return null;
+        while (Time.unscaledTime < until && (Screen.width != size.x || Screen.height != size.y ||
+               !WindowManager.Instance.GetWindowRect(unityWindow, out RectInt r) || r.size != size)) yield return null;
     }
 
     private RectInt FindBestMonitorRect(RectInt windowRect)
@@ -349,15 +353,17 @@ public class AvatarBigScreenHandler : MonoBehaviour
                 RectInt monitor = FindBestMonitorRect(windowRect);
                 // and wider: she leans far to the side in some poses, and the window cut her off there (the same zoom:
                 // the camera's view is as tall as before)
-                int width = Mathf.Max(windowRect.width, Mathf.Min(monitor.width, Mathf.RoundToInt(windowRect.height * BigScreenAspect)));
-                WindowManager.Instance.SetWindowPosition(monitor.x + (monitor.width - width) / 2, monitor.y + monitor.height - windowRect.height);
+                // (without the room a menu made below her: taller, she'd be bigger here)
+                int height = windowRect.height - Mathf.Clamp(WindowRoom.Below, 0, windowRect.height / 2);
+                int width = Mathf.Max(windowRect.width, Mathf.Min(monitor.width, Mathf.RoundToInt(height * BigScreenAspect)));
+                WindowManager.Instance.SetWindowPosition(monitor.x + (monitor.width - width) / 2, monitor.y + monitor.height - height);
                 originalWindowRect = windowRect;
                 originalRectSet = true;
-                if (width != windowRect.width)
+                if (width != windowRect.width || height != windowRect.height)
                 {
-                    WindowManager.Instance.SetWindowSize(new Vector2Int(width, windowRect.height));
+                    WindowManager.Instance.SetWindowSize(new Vector2Int(width, height));
                     // (she is out of view meanwhile)
-                    yield return WaitForWindowWidth(width);
+                    yield return WaitForWindowSize(new Vector2Int(width, height));
                 }
             }
         }

@@ -568,14 +568,14 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     /// <summary>
     /// Her window as this frame will show it. While it grows or shrinks (<see cref="WindowRoom"/>), the camera has the new
-    /// height a frame or two before the layer surface does: its bottom stays in place, so the new top is known already.
+    /// height a frame or two before the layer surface does: its bottom stays in place (but for the room below), so the new top is known already.
     /// </summary>
     bool DrawnWindowRect(out RectInt rect)
     {
         if (!WindowManager.Instance.GetWindowRect(unityHWND, out rect)) return false;
         if (APIs.Wayland.WaylandLayerHost.Active && targetCamera != null && rect.width == targetCamera.pixelWidth && rect.height != targetCamera.pixelHeight)
         {
-            rect.y += rect.height - targetCamera.pixelHeight;
+            rect.y += rect.height - targetCamera.pixelHeight + WindowRoom.Below - WindowRoom.BelowBefore;
             rect.height = targetCamera.pixelHeight;
         }
         return true;
