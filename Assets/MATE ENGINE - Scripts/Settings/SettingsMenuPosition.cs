@@ -74,6 +74,7 @@ public class SettingsMenuPosition : MonoBehaviour
         if (!WindowManager.Instance.GetWindowRect(WindowManager.Instance.UnityWindow, out var winRect)) return;
 
         RectInt screen = monitorRects.Count > 0 ? GetBestMonitor(winRect) : new RectInt(0, 0, Screen.currentResolution.width, Screen.currentResolution.height);
+        screen = UnderBars(screen);
 
         bool atRightEdge = winRect.x + winRect.width >= (screen.x + screen.width - edgeMargin);
         if (!initedEdge) { lastAtRightEdge = atRightEdge; initedEdge = true; }
@@ -239,7 +240,7 @@ public class SettingsMenuPosition : MonoBehaviour
         var root = (RectTransform)canvas.transform;
         if (sharedMonitors.Count > 0 && VisibleBounds(root, menu, out Rect b))
         {
-            RectInt screen = sharedMonitors.OrderByDescending(m => Overlap(win, m)).First();
+            RectInt screen = UnderBars(sharedMonitors.OrderByDescending(m => Overlap(win, m)).First());
             Rect area = VisibleArea(root.rect, win, screen);
             const float margin = 8f;
             float Fit(float min, float max, float lo, float hi, bool high) =>
@@ -252,6 +253,24 @@ public class SettingsMenuPosition : MonoBehaviour
         }
         if (!fresh) shiftCache[menu] = (now, shift);
         return shift;
+    }
+
+    static List<RectInt> bars = new();
+    static float barsAt = -10f;
+
+    /// <summary><paramref name="monitor"/> without the bars along its top: they cover what is behind them.</summary>
+    public static RectInt UnderBars(RectInt monitor)
+    {
+        if (Time.unscaledTime - barsAt > 2f)
+        {
+            barsAt = Time.unscaledTime;
+            bars = WindowManager.Instance.GetTopBars();
+        }
+        int top = monitor.y;
+        foreach (var bar in bars)
+            if (bar.y < monitor.y + 4 && bar.yMax > top && bar.yMax < monitor.center.y && bar.center.x >= monitor.x && bar.center.x < monitor.xMax)
+                top = bar.yMax;
+        return new RectInt(monitor.x, top, monitor.width, monitor.yMax - top);
     }
 
     /// <summary>The monitor with most of <paramref name="win"/> (false: none known).</summary>
