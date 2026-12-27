@@ -158,7 +158,12 @@ public class MEModHandler : MonoBehaviour
         var name = Path.GetFileNameWithoutExtension(path);
 
         int exist = loadedMods.FindIndex(m => string.Equals(m.name, name, StringComparison.OrdinalIgnoreCase) && m.type == ModType.Unity3D);
-        if (exist >= 0) loadedMods.RemoveAt(exist);
+        if (exist >= 0)
+        {
+            DropCard(loadedMods[exist]);
+            if (loadedMods[exist].slot != null) Destroy(loadedMods[exist].slot.gameObject);
+            loadedMods.RemoveAt(exist);
+        }
 
         bool enable = true;
         if (respectSavedState && SaveLoadHandler.Instance != null && SaveLoadHandler.Instance.data != null)
@@ -485,12 +490,84 @@ public class MEModHandler : MonoBehaviour
         return def;
     }
 
+    // The list only has the cards (and thumbnails) of the rows in view and a few around them: each mod has an empty slot
+    // there, its card comes and goes with scrolling.
+    const int CardsAround = 3, CardsKeptAround = 8;
+    bool slotsPlaced;
+
     void AddToModListUI(ModEntry mod, bool initialState)
     {
         if (modEntryPrefab == null || modListContainer == null) return;
+        mod.enabled = initialState;
+        mod.slot = new GameObject("Mod_" + mod.name, typeof(RectTransform)).GetComponent<RectTransform>();
+        mod.slot.gameObject.layer = modListContainer.gameObject.layer;
+        mod.slot.SetParent(modListContainer, false);
+        slotsPlaced = false;
+    }
 
-        var entry = Instantiate(modEntryPrefab, modListContainer);
-        entry.name = "Mod_" + mod.name;
+    void LateUpdate()
+    {
+        if (modListContainer == null || !modListContainer.gameObject.activeInHierarchy || modListContainer.parent is not RectTransform view) return;
+        // (new slots are all in one place until the layout is made, usually after this)
+        if (!slotsPlaced) LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)modListContainer);
+        slotsPlaced = true;
+        var rect = view.rect;
+        // (the rows have no height of their own, only the space between them)
+        float row = 125f;
+        if (modListContainer.TryGetComponent<VerticalLayoutGroup>(out var layout)) row = Mathf.Max(20f, layout.spacing);
+        foreach (var mod in loadedMods)
+        {
+            if (mod.slot == null) continue;
+            float y = view.InverseTransformPoint(mod.slot.position).y;
+            float outside = Mathf.Max(0f, y - rect.yMax, rect.yMin - y) / row;
+            if (mod.card == null && outside <= CardsAround) MakeCard(mod);
+            else if (mod.card != null && outside > CardsKeptAround) DropCard(mod);
+        }
+    }
+
+    void DropCard(ModEntry mod)
+    {
+        if (mod.card != null) Destroy(mod.card);
+        if (mod.thumbnail != null)
+        {
+            loadedThumbnails.Remove(mod.thumbnail);
+            Destroy(mod.thumbnail);
+        }
+        mod.card = null;
+        mod.toggle = null;
+        mod.thumbnail = null;
+    }
+
+    /// <summary>Turns a mod on or off, as its switch in the list does (which it may not have now).</summary>
+    void SetMod(ModEntry mod, bool on)
+    {
+        mod.enabled = on;
+        if (mod.toggle != null) mod.toggle.SetIsOnWithoutNotify(on);
+        if (mod.type == ModType.MEObject)
+        {
+            // turning a voice pack on turns the others off first (each restores the sounds it replaced)
+            if (on && mod.isVoicePack)
+                foreach (var other in loadedMods.ToList())
+                    if (other != mod && other.isVoicePack && other.enabled)
+                        SetMod(other, false);
+            if (mod.instance != null) mod.instance.SetActive(on);
+            PersistState(mod.name, on);
+            return;
+        }
+        PersistState(mod.name, on);
+        var dance = FindFirstObjectByType<CustomDancePlayer.AvatarDanceHandler>();
+        if (dance != null) dance.RescanMods();
+    }
+
+    void MakeCard(ModEntry mod)
+    {
+        var entry = Instantiate(modEntryPrefab, mod.slot);
+        entry.name = "Card";
+        var card = (RectTransform)entry.transform;
+        card.anchorMin = Vector2.zero;
+        card.anchorMax = Vector2.one;
+        card.offsetMin = card.offsetMax = Vector2.zero;
+        mod.card = entry;
 
         var title = FindChildByName<TMP_Text>(entry.transform, "Title");
         if (title == null)
@@ -516,36 +593,14 @@ public class MEModHandler : MonoBehaviour
             author.text = "Author: " + workshopItem.Author;
 
         var preview = FindChildByName<UnityEngine.UI.RawImage>(entry.transform, "RawImage");
-        LoadThumbToRawImage(preview, workshopId != 0 ? workshopItem?.Thumbnail : GetThumbPath(mod.name));
+        mod.thumbnail = LoadThumbToRawImage(preview, workshopId != 0 ? workshopItem?.Thumbnail : GetThumbPath(mod.name));
 
         var tog = entry.GetComponentInChildren<Toggle>(true);
         if (tog != null)
         {
-            tog.isOn = initialState;
+            tog.SetIsOnWithoutNotify(mod.enabled);
             mod.toggle = tog;
-            if (mod.type == ModType.MEObject)
-            {
-                if (mod.instance != null) mod.instance.SetActive(initialState);
-                tog.onValueChanged.AddListener(a =>
-                {
-                    // turning a voice pack on turns the others off first (each restores the sounds it replaced)
-                    if (a && mod.isVoicePack)
-                        foreach (var other in loadedMods.ToList())
-                            if (other != mod && other.isVoicePack && other.toggle != null && other.toggle.isOn)
-                                other.toggle.isOn = false;
-                    if (mod.instance != null) mod.instance.SetActive(a);
-                    PersistState(mod.name, a);
-                });
-            }
-            else
-            {
-                tog.onValueChanged.AddListener(a =>
-                {
-                    PersistState(mod.name, a);
-                    var dance = FindFirstObjectByType<CustomDancePlayer.AvatarDanceHandler>();
-                    if (dance != null) dance.RescanMods();
-                });
-            }
+            tog.onValueChanged.AddListener(a => SetMod(mod, a));
         }
 
         var removeBtn = FindChildByName<Button>(entry.transform, "Remove");
@@ -562,7 +617,7 @@ public class MEModHandler : MonoBehaviour
             {
                 removeBtn.onClick.AddListener(() =>
                 {
-                    RemoveMod(mod, entry);
+                    RemoveMod(mod);
                 });
             }
         }
@@ -577,7 +632,7 @@ public class MEModHandler : MonoBehaviour
         }
     }
 
-    void RemoveMod(ModEntry mod, GameObject ui)
+    void RemoveMod(ModEntry mod)
     {
         if (mod.retainedBundle != null)
         {
@@ -611,7 +666,7 @@ public class MEModHandler : MonoBehaviour
         try { if (!string.IsNullOrEmpty(mod.extractedPath) && Directory.Exists(mod.extractedPath)) Directory.Delete(mod.extractedPath, true); } catch { }
 
         loadedMods.Remove(mod);
-        Destroy(ui);
+        if (mod.slot != null) Destroy(mod.slot.gameObject);
 
         var dance = FindFirstObjectByType<CustomDancePlayer.AvatarDanceHandler>();
         if (dance != null) dance.RescanMods();
@@ -640,7 +695,7 @@ public class MEModHandler : MonoBehaviour
         return null;
     }
 
-    [Serializable] class ModEntry { public string name; public GameObject instance; public string localPath; public string extractedPath; public ModType type; public bool enabled; public string author; public string typeText; public AssetBundle retainedBundle; public bool isVoicePack; public Toggle toggle; }
+    [Serializable] class ModEntry { public string name; public GameObject instance; public string localPath; public string extractedPath; public ModType type; public bool enabled; public string author; public string typeText; public AssetBundle retainedBundle; public bool isVoicePack; public Toggle toggle; public RectTransform slot; public GameObject card; public Texture2D thumbnail; }
     [Serializable] class ModInfo { public string name; public string author; public string description; public string weblink; public string buildTarget; public string timestamp; }
     [Serializable] class ModTypeInfo { public string type; }
 
@@ -696,14 +751,15 @@ public class MEModHandler : MonoBehaviour
         return Path.Combine(Application.persistentDataPath, "Thumbnails", modName + "_thumb.png");
     }
 
-    void LoadThumbToRawImage(UnityEngine.UI.RawImage img, string p)
+    Texture2D LoadThumbToRawImage(UnityEngine.UI.RawImage img, string p)
     {
-        if (img == null || string.IsNullOrEmpty(p)) return;
-        if (!File.Exists(p)) return;
+        if (img == null || string.IsNullOrEmpty(p)) return null;
+        if (!File.Exists(p)) return null;
         var bytes = File.ReadAllBytes(p);
         var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         tex.LoadImage(bytes);
         loadedThumbnails.Add(tex);
         img.texture = tex;
+        return tex;
     }
 }
