@@ -171,6 +171,13 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   that just went away). `WaylandLayerHost` connects again and makes a new surface; it only stops, and the app falls
   back to Unity's own window, when that keeps failing.
 
+## Version
+
+`bundleVersion` (`X5.0`, shown in the app) and the first part of release versions (`5.0.0-hyprland5`) name the upstream
+version the fork has caught up with; see `packaging/README.md`. What was backported and what was left out is listed in
+the README: keep that list up to date. `packaging/aur/PKGBUILD` and `.SRCINFO` name the last published release (they
+have its checksum): change them only after a release.
+
 ## Commits
 
 - Small, focused commits with messages that say why. The user decides when to commit, push or publish anything.

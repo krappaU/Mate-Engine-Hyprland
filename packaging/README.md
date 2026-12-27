@@ -10,13 +10,19 @@ icon. None of them touches `/opt/MateEngineX` from `install.sh`.
 | `mate-engine-hyprland-<v>-1.x86_64.rpm` | Fedora, openSUSE (dependencies are by soname) | `build-packages.sh` (`rpmbuild`, `rpm/mate-engine-hyprland.spec`) |
 | `mate-engine-hyprland-bin` | Arch (AUR) | [`aur/`](aur) |
 
-`<v>` is the release version with `_` turned into `.` and `-` into `+`: `3.2.0_6-hyprland1` becomes
-`3.2.0.6+hyprland1`.
+`<v>` is the release version with `-` turned into `+` (and `_` into `.`): `5.0.0-hyprland5` becomes `5.0.0+hyprland5`.
+
+## Version numbers
+
+`5.0.0-hyprland5` is the upstream MateEngine version whose code the fork has caught up with (`x5.0`), then the number of
+the Hyprland release, which keeps counting when the first part changes. Releases 1 to 4 were `3.2.0_6-hyprland<n>`, after
+the Linux port's release they were based on. When the first part changes, change `bundleVersion` in
+`ProjectSettings/ProjectSettings.asset` too (`X5.0`, shown in the app).
 
 ## Making a release
 
 In GitHub: Actions > **Release** > Run workflow, on `main` (or the branch to release), with the version (e.g.
-`3.2.0_6-hyprland2`). `.github/workflows/release.yml` then
+`5.0.0-hyprland5`). `.github/workflows/release.yml` then
 
 1. checks the version and drafts notes from the commits since the previous release,
 2. builds the player with GameCI (Unity Personal license from the `UNITY_LICENSE`, `UNITY_EMAIL` and

@@ -17,7 +17,7 @@ package (different paths), but both share the same settings folder (`~/.config/u
 
 ## Updating for a new release
 
-1. Set `_version` (the release archive's version, e.g. `3.2.0_6-hyprland2`) and `pkgver` (the same with `-`
+1. Set `_version` (the release archive's version, e.g. `5.0.0-hyprland5`) and `pkgver` (the same with `-`
    replaced by `.`), reset `pkgrel=1`.
 2. `updpkgsums` (from `pacman-contrib`), then `makepkg --printsrcinfo > .SRCINFO`.
 3. `makepkg -f`, commit and push.

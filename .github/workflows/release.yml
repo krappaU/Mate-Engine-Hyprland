@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, e.g. 3.2.0_6-hyprland2 (tag X3.2.0_6-hyprland2)"
+        description: "Version, e.g. 5.0.0-hyprland5 (tag X5.0.0-hyprland5)"
         required: true
       draft:
         description: "Create it as a draft (edit the notes, then publish)"
@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ ! "$VERSION" =~ ^[0-9][0-9._]*-hyprland([0-9]+)$ ]]; then
-            echo "::error::Version '$VERSION' doesn't look like 3.2.0_6-hyprland2"
+            echo "::error::Version '$VERSION' doesn't look like 5.0.0-hyprland5"
             exit 1
           fi
           number="${BASH_REMATCH[1]}"

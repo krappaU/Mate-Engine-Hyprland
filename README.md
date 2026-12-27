@@ -14,6 +14,9 @@ on what happens, in a character you write for each model.
 
 ![](Screenshot.png)
 
+It started from the Linux port of MateEngine X3.2 and has since taken over much of upstream's newest public code, the
+`x5.0` branch: see [What comes from upstream x5.0](#what-comes-from-upstream-x50).
+
 This project is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
 
 > [!NOTE]
@@ -76,8 +79,9 @@ What she does (the settings are in Window Feature):
 - **Hearts**: pat her head for hearts; on the big screen, hold the left button and stroke her face.
 - **Gestures**: she waves when you come back to the computer, with one arm if she is sitting. Standing, she now and then
   bows, calls out, responds, or shows the way to the mouse pointer.
-- **Animations page**: every walk (15 motion-captured styles), run, step, jump, sit pose (18), gesture, idle (55) and
-  dance (17), and the hang, has a button that plays it on her. Those that don't suit a model can be turned off for that model.
+- **Animations page**: every walk (15 motion-captured styles and upstream's bouncy one), run, step, jump, sit
+  pose (18), gesture, idle (55) and dance (17), and the hang, has a button that plays it on her. Those that don't suit a
+  model can be turned off for that model.
 
 Everywhere:
 
@@ -125,6 +129,29 @@ Everywhere:
   the same sounds).
 - Fixes: Big Screen mode on a second monitor, the settings menu's side panels at the screen edge, dragging along
   screen edges, and a crash on exit.
+
+## What comes from upstream x5.0
+
+The version number, X5.0, names the upstream code this fork has caught up with: the `x5.0` branch of
+[MateEngine](https://github.com/shinyflvre/Mate-Engine), its newest public code. Not everything in it was taken over.
+
+Backported, some of it reworked for Wayland and for how she moves here:
+
+- 30 idles, 4 dances, a sit pose and the bouncy walk.
+- Pushing windows away (here floating ones only, on Hyprland).
+- Hiding at a side edge of the screen, with its peeking animation.
+- Hearts for head pats, and for stroking her face on the big screen.
+- Fixes: a slowly loading model no longer replaces one picked after it, an empty settings file no longer breaks
+  loading, and turns and jumps in the idles are not cut off.
+
+Left out, at least for now:
+
+- MMD models and dances (`.pmx`, `.vmd`), and the dance player's playback speed and seeking.
+- Groq, OpenAI and Claude as chat providers, and the search in the mod list.
+- The new icons and settings layout.
+- Upstream's walking, a stroll in a random direction: "Move on her own" does more.
+
+MateEngine 2, the current Steam version, is not open source, and nothing from it is in this repository or its releases.
 
 ## Installation
 

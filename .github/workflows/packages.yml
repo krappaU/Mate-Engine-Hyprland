@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to package, e.g. X3.2.0_6-hyprland2"
+        description: "Release tag to package, e.g. X5.0.0-hyprland5"
         required: true
 
 permissions:
