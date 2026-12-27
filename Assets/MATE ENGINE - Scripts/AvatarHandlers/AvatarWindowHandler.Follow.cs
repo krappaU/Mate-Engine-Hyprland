@@ -192,7 +192,8 @@ public partial class AvatarWindowHandler
         if ((to - x) * trip.Dir > -FollowSlack * PushUnitPx()) return false;
         trip.Dir = -trip.Dir;
         trip.TurnFrom = animator.transform.rotation;
-        trip.WalkRotation = GaitRotation(trip.FixedGait ?? Gait.Walk, trip.Dir, trip.BaseRotation);
+        // (the other way around; in the middle of a step her feet don't tell where her front is)
+        trip.WalkRotation = Quaternion.AngleAxis(180f, Vector3.up) * trip.WalkRotation;
         trip.Phase = 10;
         trip.PhaseStart = Time.unscaledTime;
         return true;
