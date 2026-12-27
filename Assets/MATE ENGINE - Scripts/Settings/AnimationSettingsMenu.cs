@@ -144,6 +144,9 @@ public static class AnimationSettingsMenu
                     "With every jump off she floats there.", standingTip,
                     () => AvatarWindowHandler.Active is { } h && h.PreviewJump(name) ? null : WhyNot(true));
             }
+            if (AvatarWindowHandler.LeapClips)
+                Row(AvatarWindowHandler.LeapName, "WINDOW LEAP", "Leaping onto a window, straight from her seat if she sits, and landing sitting. " + onTip,
+                    standingTip, () => AvatarWindowHandler.Active is { } h && h.PreviewLeap() ? null : WhyNot(true));
         }
         if (catalog.hangs.Count > 0)
         {

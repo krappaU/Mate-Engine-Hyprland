@@ -151,7 +151,7 @@ public partial class AvatarWindowHandler
     void LoseGround(Trip trip, string why)
     {
         var velocity = Vector2.zero;
-        if (trip.Phase is 42 && trip.Duration > 0f)
+        if (trip.Phase is 42 or 81 && trip.Duration > 0f)
         {
             // (as fast as the arc has her now)
             float u = Mathf.Clamp01((Time.unscaledTime - trip.PhaseStart) / trip.Duration);

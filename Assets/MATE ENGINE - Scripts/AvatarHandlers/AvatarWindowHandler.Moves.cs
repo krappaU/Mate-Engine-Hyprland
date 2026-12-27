@@ -57,6 +57,7 @@ public partial class AvatarWindowHandler
                                 // 12 and 13 like a walk); getting up first like a walk (20)
         public AnimationPrefs.JumpEntry JumpKind; // jumping: which of her jumps
         public Vector2 FirstTo, LastTo; // in the air: where she lands as it was at the take-off, and now
+        public float TakeOff;   // leaping (AvatarWindowHandler.Leap.cs; 80 taking off, 81 in the air): when, in the clip
         public bool Fall;       // falling (AvatarWindowHandler.Fall.cs; 70 in the air, 71 on her feet): speed, where her
         public Vector2 FallSpeed, FallAt; // model's ground is (desktop px), and her feet reach for the ground already
         public bool Touching;
@@ -468,7 +469,8 @@ public partial class AvatarWindowHandler
         MeasureStandingSoles();
         float airTop = float.NaN;
         bool walk = OnMySurface(target, out IntPtr surface, out RectInt surfaceMonitor) && ComputeZoneDesktop(out _, out _);
-        bool jump = !walk && HasJump && ComputeZoneDesktop(out _, out _) &&
+        bool leap = !walk && !IsHanging && PicksLeap(target);
+        bool jump = !walk && (HasJump || leap) && ComputeZoneDesktop(out _, out _) &&
                     (CurrentSurface(out surface, out surfaceMonitor) || StandsInMidAir(out airTop) || HangsNow(out airTop));
         bool fromHang = IsHanging;
         bool sat = snappedHWND != IntPtr.Zero;
@@ -504,7 +506,8 @@ public partial class AvatarWindowHandler
             _trip.SurfaceMonitor = surfaceMonitor;
             _trip.AirTop = airTop;
             _trip.FromHang = fromHang;
-            if (sat)
+            if (leap) BeginLeap(_trip, sat);
+            else if (sat)
             {
                 _trip.Phase = 20;
                 SitDebug($"gets up to jump to {target.Name} at {TargetX(target):F0}", false);
@@ -803,6 +806,10 @@ public partial class AvatarWindowHandler
             case 71:
                 UpdateFall(trip, t);
                 return;
+            case 80: // leaping (AvatarWindowHandler.Leap.cs)
+            case 81:
+                UpdateLeap(trip, t);
+                return;
             case 60: // her bed (AvatarWindowHandler.Bed.cs)
             case 61:
                 UpdateBedTrip(trip, t);
@@ -861,7 +868,7 @@ public partial class AvatarWindowHandler
             case 42: // in the air: the window carries her along an arc to where she lands (it follows a moving window)
             {
                 var to = JumpLanding(trip);
-                if (to == null) { LoseGround(trip, "where she jumped to is gone"); return; }
+                if (to == null || OutOfReach(trip, to.Value)) { LoseGround(trip, "where she jumped to is gone"); return; }
                 if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
                 trip.LastTo = to.Value;
                 float u = Mathf.Clamp01(t / trip.Duration);

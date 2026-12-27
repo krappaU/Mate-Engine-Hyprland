@@ -80,9 +80,10 @@ What she does (the settings are in Window Feature):
   the next window under her, or lands on her feet at the bottom of the screen. Catch her on the way if you can.
 - **Getting squeezed**\*: slide two windows together with her between them; she braces against both and gets narrower.
 - **Hanging upside down**\*: drag her to the top of the screen and let go. She also goes there by herself.
+- **Leaping**\* straight from her seat onto another window.
 
   \* These, and leaning, need animations of the Steam version that may not be published: a released build doesn't have them, and
-  leaves them out. Each of these has its own switch in Window Feature.
+  leaves them out. Each of these has its own switch in Window Feature (leaping: on the Animations page).
 - **Hearts**: pat her head for hearts; on the big screen, hold the left button and stroke her face.
 - **Gestures**: she waves when you come back to the computer, with one arm if she is sitting. Standing, she now and then
   bows, calls out, responds, or shows the way to the mouse pointer.
