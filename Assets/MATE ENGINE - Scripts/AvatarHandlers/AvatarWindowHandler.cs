@@ -553,6 +553,21 @@ public partial class AvatarWindowHandler : MonoBehaviour
     bool ComputeZoneDesktop(out float px, out float py) => ComputeDesktopFromWorld(GetProbeWorld(), out px, out py);
     bool ComputeSeatDesktop(out float px, out float py) => ComputeDesktopFromWorld(GetSeatWorldCurrent(), out px, out py);
 
+    /// <summary>
+    /// Her window as this frame will show it. While it grows or shrinks (<see cref="WindowRoom"/>), the camera has the new
+    /// height a frame or two before the layer surface does: its bottom stays in place, so the new top is known already.
+    /// </summary>
+    bool DrawnWindowRect(out RectInt rect)
+    {
+        if (!WindowManager.Instance.GetWindowRect(unityHWND, out rect)) return false;
+        if (APIs.Wayland.WaylandLayerHost.Active && targetCamera != null && rect.width == targetCamera.pixelWidth && rect.height != targetCamera.pixelHeight)
+        {
+            rect.y += rect.height - targetCamera.pixelHeight;
+            rect.height = targetCamera.pixelHeight;
+        }
+        return true;
+    }
+
     bool ComputeDesktopFromWorld(Vector3 wp, out float px, out float py)
     {
         px = py = 0f;
@@ -560,7 +575,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         
         // On X11, Unity Window Client Rect is basically the window rect (decorations are handled by WM)
         // But for screen mapping, we need the window's position on screen.
-        if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt uRect)) return false;
+        if (!DrawnWindowRect(out RectInt uRect)) return false;
         
         RECT uCli = RECT.FromRect(uRect);
         _haveUnityCli = true; _lastUnityCli = uCli;

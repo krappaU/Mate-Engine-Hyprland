@@ -337,7 +337,7 @@ public partial class AvatarWindowHandler
     bool UpdateCoverOccluder()
     {
         if (CoverRect() is not { } cover) return false;
-        if (_occluderSharedMat == null || targetCamera == null || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt u)) return false;
+        if (_occluderSharedMat == null || targetCamera == null || !DrawnWindowRect(out RectInt u)) return false;
         var unityClient = new Rect(u.x, u.y, u.width, u.height);
         var inter = Intersect(cover, unityClient);
         SetOtherQuadsActive(0);

@@ -152,7 +152,7 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
 - The mod list (`MEModHandler`) has an empty slot per mod; its card exists only near the visible part. Change a mod's state with
   `SetMod`, not through its toggle, which may not exist.
 - Her window and the camera change size a frame apart (`WindowRoom`), so what is measured on her in that frame is off:
-  skip it (`SizeDiffers`), don't act on it.
+  skip it (`SizeDiffers`), don't act on it. Her place on screen comes from `DrawnWindowRect`, which allows for that.
 - `Walk_Bouncy` is upstream's walk (x5.0's `Happi Walk L`, turned to face forward). It is made in place, with no speed of its
   own: such clips need theirs in `AvatarWindowHandler.InPlaceSpeeds` (the log's "the foot on the ground" tells it).
 - Hearts (`AvatarHeartEffects`, upstream's, made at runtime instead of in the scene; pictures and sounds in

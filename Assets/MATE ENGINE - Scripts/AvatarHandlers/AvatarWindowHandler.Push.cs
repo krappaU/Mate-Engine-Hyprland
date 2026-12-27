@@ -389,6 +389,8 @@ public partial class AvatarWindowHandler
         if (_hanging != null) bar = _hanging.Bar;
         else if (_trip != null && _trip.Phase == 50 && _trip.Target.Hang) bar = _trip.Target.Bar;
         else return null;
-        return new Rect(bar.x, bar.y, bar.width, bar.height);
+        // (and all above it: while the window moves, a few px of her soles would show between the bar and the screen's top)
+        const float above = 5000f;
+        return new Rect(bar.x, bar.y - above, bar.width, bar.height + above);
     }
 }
