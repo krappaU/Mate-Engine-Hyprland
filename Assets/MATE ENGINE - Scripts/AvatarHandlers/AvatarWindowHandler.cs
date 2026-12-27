@@ -190,6 +190,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         EndTrip(false);
         EndPush("she is gone");
         EndLean("she is gone");
+        EndFollow("she is gone");
         EndSqueeze("she is gone");
         RestoreScale();
         _squish = 1f;
@@ -238,6 +239,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         UpdateHanging();
         UpdateSqueeze();
         UpdateLean();
+        UpdateFollow();
         UpdateIdleGestures();
         
         if (snappedHWND != IntPtr.Zero)

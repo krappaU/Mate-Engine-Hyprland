@@ -261,6 +261,8 @@ public class SaveLoadHandler : MonoBehaviour
         public bool windowLeaning = true;
         // what she sat or stood on is gone: she falls onto what is under her (AvatarWindowHandler.Fall.cs)
         public bool windowFalling = true;
+        // a window dragged past her: now and then she runs after it and jumps onto it (AvatarWindowHandler.Follow.cs)
+        public bool windowFollowing = true;
         // two windows close in on her: she braces against them; put down at the top of the screen: she hangs upside down
         // (both need clips that aren't published: PrivateClips)
         public bool windowSqueezing = true;

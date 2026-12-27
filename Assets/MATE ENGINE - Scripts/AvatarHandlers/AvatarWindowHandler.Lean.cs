@@ -275,7 +275,7 @@ public partial class AvatarWindowHandler
         foreach (var s in _leanSeenNow) _leanSeen[s.Key] = s.Value;
 
         var host = WaylandLayerHost.Active ? WaylandLayerHost.Instance : null;
-        if (controller.isDragging || snappedHWND != IntPtr.Zero || _hanging != null || OnBed || Pushing || IsSqueezed ||
+        if (controller.isDragging || snappedHWND != IntPtr.Zero || _hanging != null || OnBed || Pushing || Following || IsSqueezed ||
             _trip != null && _trip.Target.LeanOn == IntPtr.Zero || host != null && (!host.Visible || host.Covered))
         {
             _leanMoved.Clear();

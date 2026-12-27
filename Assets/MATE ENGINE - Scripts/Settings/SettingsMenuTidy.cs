@@ -206,6 +206,10 @@ public static class SettingsMenuTidy
             "Close the window she sits or stands on: she falls onto the next one under her, or lands on her feet at the bottom. " +
             "Catch her on the way if you can. Otherwise she stays where she is, in the air.",
             data.windowFalling, v => data.windowFalling = v);
+        Toggle("FOLLOW WINDOWS", "LSS_FOLLOW",
+            "Drag a window past her while she stands at the bottom of the screen: now and then she runs after it, and jumps onto it " +
+            "when you hold it still. Needs sitting on windows.",
+            data.windowFollowing, v => data.windowFollowing = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
         if (NativeWayland.IsHyprland)
         {

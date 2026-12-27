@@ -78,6 +78,8 @@ What she does (the settings are in Window Feature):
   Only in builds with two animations of MateEngine's Steam version, which may not be published: the releases don't have it.
 - **Falling**: close or minimize the window she sits or stands on, or move away the one she is jumping to, and she falls onto
   the next window under her, or lands on her feet at the bottom of the screen. Catch her on the way if you can.
+- **Following windows**: drag a window past her while she stands at the bottom of the screen, and now and then she runs after it.
+  Hold it still for a moment and she jumps onto it, even before you let go.
 - **Getting squeezed**\*: slide two windows together with her between them; she braces against both and gets narrower.
 - **Hanging upside down**\*: drag her to the top of the screen and let go. She also goes there by herself.
 - **Leaping**\* straight from her seat onto another window.

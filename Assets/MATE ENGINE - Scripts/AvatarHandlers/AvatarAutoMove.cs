@@ -49,7 +49,7 @@ public class AvatarAutoMove : MonoBehaviour
         var handler = Enabled ? AvatarWindowHandler.Active : null;
         var controller = handler != null ? handler.GetComponent<AvatarAnimatorController>() : null;
         // off, on her way, or in the user's hands: the time counts from when she is put down or arrives
-        if (handler == null || controller == null || AvatarWindowHandler.Traveling || controller.isDragging || MEInput.GetMouseButton(0))
+        if (handler == null || controller == null || AvatarWindowHandler.Traveling || controller.isDragging || handler.Following || MEInput.GetMouseButton(0))
         {
             nextMoveAt = -1f;
             wasLeaning = false;

@@ -106,7 +106,7 @@ public partial class AvatarWindowHandler
     {
         // (leaning on one of them: the other one came)
         var lean = _lean;
-        if (!CanLean(lean == null, true) || Pushing || lean is { Phase: LeanPhase.Stumble } || ReactsToPointer() && lean == null) return;
+        if (!CanLean(lean == null, true) || Pushing || lean is { Phase: LeanPhase.Stumble } || Following || ReactsToPointer() && lean == null) return;
         float unit = PushUnitPx();
         if (unit < 12f || !SizeSettled || !ComputeDesktopFromWorld(animator.transform.position, out float x, out float ground) ||
             MonitorAt(WindowManager.Instance.GetAllMonitors().Values.ToList(), x, ground - unit) is not { } monitor) return;

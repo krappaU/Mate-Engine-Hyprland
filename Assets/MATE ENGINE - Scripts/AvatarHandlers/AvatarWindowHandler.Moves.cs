@@ -61,6 +61,9 @@ public partial class AvatarWindowHandler
         public bool Fall;       // falling (AvatarWindowHandler.Fall.cs; 70 in the air, 71 on her feet): speed, where her
         public Vector2 FallSpeed, FallAt; // model's ground is (desktop px), and her feet reach for the ground already
         public bool Touching;
+        public IntPtr Chase;    // walking after this window (AvatarWindowHandler.Follow.cs)
+        public Gait? FixedGait;
+        public Quaternion? TurnFrom; // turning around on the way
         public Vector2 Root0;   // jumping: where her soles were at the take-off (desktop px)
         public Vector2Int Window0;
         // walking: the surface, a window's top edge (Surface) or a monitor's bottom; where along it she goes and how
@@ -582,7 +585,7 @@ public partial class AvatarWindowHandler
         trip.SoleOffset = win.y - top;
         trip.BaseRotation = animator.transform.rotation;
         // (very near: a few steps sideways or backwards; far: running)
-        var gait = PickGait(Mathf.Abs(to - hx), trip.Dir);
+        var gait = trip.FixedGait ?? PickGait(Mathf.Abs(to - hx), trip.Dir);
         trip.WalkRotation = GaitRotation(gait, trip.Dir, trip.BaseRotation);
         PickWalk(gait);
         animator.SetBool(isWalkingParam, true);
@@ -913,7 +916,7 @@ public partial class AvatarWindowHandler
             case 10: // turning to where she goes (the walk starts meanwhile)
             {
                 float u = Mathf.Clamp01(t / TurnSeconds);
-                animator.transform.rotation = Quaternion.Slerp(trip.BaseRotation, trip.WalkRotation, u * u * (3f - 2f * u));
+                animator.transform.rotation = Quaternion.Slerp(trip.TurnFrom ?? trip.BaseRotation, trip.WalkRotation, u * u * (3f - 2f * u));
                 if (u < 1f) return;
                 trip.SpeedPx = trip.ClipSpeedPx = WalkSpeedPx();
                 trip.Phase = 11;
@@ -924,6 +927,7 @@ public partial class AvatarWindowHandler
             {
                 if (!SurfaceNow(trip, out float left, out float top)) { LoseGround(trip, "what she walked on is gone"); return; }
                 if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
+                if (trip.Chase != IntPtr.Zero && UpdateChase(trip, r, left)) return;
                 // (the animation's time: her stride)
                 trip.WalkX += trip.Dir * trip.SpeedPx * Time.deltaTime;
                 bool there = trip.Dir > 0f ? trip.WalkX >= trip.WalkToX : trip.WalkX <= trip.WalkToX;
@@ -1152,13 +1156,18 @@ public partial class AvatarWindowHandler
         if (_trip.Phase == 50 && !arrived && animator != null && controller != null && !controller.isDragging)
             animator.CrossFadeInFixedTime(idleState, 0.3f);
         var target = _trip.Target;
+        bool chased = _trip.Chase != IntPtr.Zero;
         _trip = null;
         if (_traveler == this) _traveler = null;
         WindowManager.Instance?.SetMovedByCode(false);
         if (arrived)
         {
-            ArrivedAt = Time.unscaledTime;
-            ArrivedBy = by;
+            // (running after a window isn't getting somewhere)
+            if (!chased)
+            {
+                ArrivedAt = Time.unscaledTime;
+                ArrivedBy = by;
+            }
             // by a side edge: she hides behind it, peeking out
             if (target.Peek && Hide != null && Hide.PeekFrom(target.PeekLeft)) SitDebug($"peeks out from {target.Name}", false);
             if (target.LeanOn != IntPtr.Zero) BeginLean(target.LeanOn, target.LeanSide);
