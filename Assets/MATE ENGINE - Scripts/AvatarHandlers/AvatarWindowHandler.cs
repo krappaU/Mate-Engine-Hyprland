@@ -359,6 +359,8 @@ public partial class AvatarWindowHandler : MonoBehaviour
             }
         }
 
+        KeepLandingSeat();
+
         // once released and the sit animation has settled, the body part that pose rests on goes on the edge
         if (snappedHWND != IntPtr.Zero && !_postSettleRecalib && _seatSettleAt >= 0f && Time.unscaledTime >= _seatSettleAt &&
             !controller.isDragging && !animator.IsInTransition(0) && !LandingInSeat)

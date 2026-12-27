@@ -301,6 +301,35 @@ public partial class AvatarWindowHandler
         animator.CrossFadeInFixedTime(seatLandState, 0.06f, 0, 0f);
     }
 
+    // of the landing: how far the bottom of her seat is below her hips bone (px), and when to measure it on the mesh again
+    float _seatUnderHips = float.NaN, _nextSeatUnderHips;
+
+    /// <summary>
+    /// While she lands in her seat: the clip straightens her up from the crouch she came down in, so her hips rise over her
+    /// model's ground, the more the longer her legs are. Her seat stays on the edge meanwhile.
+    /// </summary>
+    void KeepLandingSeat()
+    {
+        bool landing = snappedHWND != IntPtr.Zero && !controller.isDragging && _trip == null &&
+                       (LandingInSeat || animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).fullPathHash == seatLandState);
+        if (!landing)
+        {
+            _seatUnderHips = float.NaN;
+            return;
+        }
+        if (_postSettleRecalib || !SizeSettled || boneHips == null || !WindowManager.Instance.GetWindowRect(snappedHWND, out RectInt r) ||
+            !ComputeDesktopFromWorld(boneHips.position, out _, out float hips)) return;
+        if (float.IsNaN(_seatUnderHips) || Time.unscaledTime >= _nextSeatUnderHips)
+        {
+            if (!LowestContactDesktopY(new[] { SeatContact.Pelvis }, out float seat)) return;
+            _seatUnderHips = seat - hips;
+            _nextSeatUnderHips = Time.unscaledTime + 0.12f;
+        }
+        CalibrateSeatAnchorToDesktopY(hips + _seatUnderHips);
+        _snapSmoothingActive = false;
+        PinToTarget(RECT.FromRect(r));
+    }
+
     /// <summary>In a sitting pose in the air: how high her seat is above her model's ground, for landing on it.</summary>
     void MeasureSeatRise(float unit)
     {
