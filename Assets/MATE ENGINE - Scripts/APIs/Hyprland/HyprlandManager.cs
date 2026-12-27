@@ -587,15 +587,16 @@ namespace APIs.Hyprland
                         var layers = levels.levels[levelKey];
                         foreach (var layer in layers)
                         {
-                            // a bar along the top of the monitor: to hang from (not in the window list)
-                            if (onMonitor != null && layer.pid != _OwnPid &&
+                            // a bar along the top of the monitor: to hang from (not in the window list). One that reserves no
+                            // space hides by itself (its layer stays as it is then, only see-through): nothing to hang from
+                            int reservedTop = onMonitor?.reserved is { Length: >= 2 } reserved ? reserved[1] : 0;
+                            if (onMonitor != null && reservedTop > 0 && layer.pid != _OwnPid &&
                                 WindowManager.IsTopBar(new RectInt(layer.posVector, layer.sizeVector), new RectInt(onMonitor.position, onMonitor.size)))
                             {
                                 // a layer taller than the space it reserves is see-through below it (a margin, a
                                 // shadow, room for popups): the bar ends where its space does
                                 var bar = new RectInt(layer.posVector, layer.sizeVector);
-                                int reservedTop = onMonitor.reserved is { Length: >= 2 } reserved ? reserved[1] : 0;
-                                if (reservedTop > 0 && reservedTop < bar.height) bar.height = reservedTop;
+                                if (reservedTop < bar.height) bar.height = reservedTop;
                                 topBars.Add(bar);
                             }
                             if(layer.posVector.y == 0)
