@@ -351,8 +351,13 @@ public partial class AvatarWindowHandler
         if (Time.frameCount % 30 == 0 && !StillThere(_hanging.Bar))
         {
             SitDebug("the bar is gone: she lets go", false);
+            var was = _hanging;
             _hanging = null;
-            if (!BeginFall("the bar is gone")) animator.CrossFadeInFixedTime(idleState, 0.3f);
+            if (BeginFall("the bar is gone")) return;
+            animator.CrossFadeInFixedTime(idleState, 0.3f);
+            // (upside down her model's ground is just under the edge: standing there, she'd be out of the screen from her hips up)
+            if (was.Upside && !(BigScreen != null && BigScreen.IsBigScreenActive) && ComputeDesktopFromWorld(animator.transform.position, out float gx, out _))
+                MoveRootTo(new Vector2(gx, was.Bar.yMax + 1.9f * StandingHipHeightPx()));
             return;
         }
         // (upside down she sways as the clip has it; only when her size changes is she put back at the edge)

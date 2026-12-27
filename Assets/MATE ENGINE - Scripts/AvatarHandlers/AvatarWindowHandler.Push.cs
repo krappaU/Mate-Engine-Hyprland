@@ -381,13 +381,17 @@ public partial class AvatarWindowHandler
         WaylandLayerHost.RequestFullReadback();
     }
 
+    /// <summary>In the air, from below <paramref name="edge"/> (not from a monitor above it: she'd be hidden there).</summary>
+    static bool FliesUpTo(Trip trip, float edge) => trip.Phase == 42 && trip.Root0.y > edge || trip.Phase == 1 && trip.From.y > edge;
+
     /// <summary>What hides her at any depth: the window dragged or dropped over her, or a bar she hangs from (null: none).</summary>
     Rect? CoverRect()
     {
         if (_push != null) return _push.Frame;
         RectInt bar;
         if (_hanging != null) bar = _hanging.Bar;
-        else if (_trip != null && _trip.Target.Hang && (_trip.Phase == 50 || _trip.Target.Upside && !_trip.FromHang)) bar = _trip.Target.Bar;
+        else if (_trip != null && _trip.Target.Hang && (_trip.Phase is >= 50 and <= 53 || _trip.Target.Upside && FliesUpTo(_trip, _trip.Target.Bar.yMax)))
+            bar = _trip.Target.Bar;
         else return null;
         // (and all above it: while the window moves, a few px of her soles would show between the bar and the screen's top)
         const float above = 5000f;
