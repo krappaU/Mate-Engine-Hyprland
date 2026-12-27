@@ -63,8 +63,9 @@ public partial class AvatarWindowHandler
         AnimationPrefs.JumpEntry kind = null;
         if (!HasFallClips)
         {
-            // (a jump whose time in the air loops: it may take any time)
-            var jumps = AnimationPrefs.Animations.jumps.Where(HasJumpStates).ToList();
+            // (a jump whose time in the air loops: it may take any time; one that is on for her model, if any is)
+            var jumps = JumpsOn();
+            if (jumps.Count == 0) jumps = AnimationPrefs.Animations.jumps.Where(HasJumpStates).ToList();
             kind = jumps.Find(j => j.airLoops) ?? jumps.FirstOrDefault();
             if (kind == null) return false;
         }
@@ -74,7 +75,9 @@ public partial class AvatarWindowHandler
             SnapTo(same);
             return true;
         }
-        if (NextLanding(x, ground, ground, unit) is not { } landing) return false;
+        // (landing on her feet, they are far below her seat now: what is between the two is under her too, she hops up onto it)
+        float from = sat && !HasFallClips ? ground - _seatRise * unit - _soleBelowGround : ground;
+        if (NextLanding(x, from, ground, unit) is not { } landing) return false;
         float drop = landing.Top - FallContact(landing, ground, unit);
         if (drop < unit * FallLeast)
         {
@@ -133,12 +136,13 @@ public partial class AvatarWindowHandler
             else EndTrip(false);
             return;
         }
-        if (!sat || trip.Surface == IntPtr.Zero) { StayStanding(trip); return; }
+        if (!sat) { StayStanding(trip); return; }
         EndTrip(false);
         UpdateCachedWindows();
         foreach (var w in cachedWindows)
         {
-            if (w.hwnd != trip.Surface || !WindowManager.Instance.GetWindowRect(w.hwnd, out RectInt r)) continue;
+            // (no surface: she sat on the bottom of the screen)
+            if (!(trip.Surface != IntPtr.Zero ? w.hwnd == trip.Surface : IsBottomEdgeOf(w.hwnd, trip.SurfaceMonitor)) || !WindowManager.Instance.GetWindowRect(w.hwnd, out RectInt r)) continue;
             var seat = w;
             seat.rect = RECT.FromRect(r);
             SnapTo(seat);
