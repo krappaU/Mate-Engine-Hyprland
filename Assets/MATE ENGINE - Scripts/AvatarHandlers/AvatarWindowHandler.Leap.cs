@@ -31,7 +31,7 @@ public partial class AvatarWindowHandler
         if (target.Window == IntPtr.Zero || !HasLeap || !AnimationPrefs.IsOn(LeapName)) return false;
         var wanted = Environment.GetEnvironmentVariable("MATEENGINE_JUMP");
         if (!string.IsNullOrEmpty(wanted)) return LeapName.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0;
-        return JumpsOn().Count == 0 || UnityEngine.Random.value < LeapChance;
+        return target.Leap || JumpsOn().Count == 0 || UnityEngine.Random.value < LeapChance;
     }
 
     void BeginLeap(Trip trip, bool sat)

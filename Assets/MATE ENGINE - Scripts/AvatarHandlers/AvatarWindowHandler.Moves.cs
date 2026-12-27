@@ -31,6 +31,7 @@ public partial class AvatarWindowHandler
         public string Name;     // for logs
         public bool Along;      // on the surface she is on: she walks there
         public bool Hang;       // hanging under Bar (a bar along the top of Monitor), at Spot (on its bottom edge)
+        public bool Leap;       // leaping there, if she can, not another jump (Window)
         public bool Upside;     // ... upside down; Bar may be the top of the screen then (no height)
         public RectInt Bar;
         public bool Peek;       // standing on the bottom of Monitor by its side edge, then hiding behind that edge

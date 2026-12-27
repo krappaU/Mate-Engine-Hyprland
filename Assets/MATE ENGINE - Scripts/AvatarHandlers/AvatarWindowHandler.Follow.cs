@@ -5,7 +5,7 @@ using UnityEngine;
 
 /// <summary>
 /// Following: a window the user drags past her while she stands on the bottom of a monitor. Now and then she runs after
-/// it, and once it is held still for a moment she jumps onto its top edge, also before it is let go of. A drag is a
+/// it, and once it is held still for a moment she jumps from beside it onto its top edge, also before it is let go of. A drag is a
 /// window that keeps its size and moves along with the pointer (no window system tells about other windows' drags).
 /// Dropped right over her, it is for pushing (AvatarWindowHandler.Push.cs).
 /// </summary>
@@ -24,8 +24,10 @@ public partial class AvatarWindowHandler
     static readonly bool ForceFollow = Environment.GetEnvironmentVariable("MATEENGINE_FOLLOW") == "1";
     const float FollowChance = 0.6f, FollowCooldownSeconds = 12f;
     const float FollowLookEvery = 0.05f, FollowStillSeconds = 0.6f, FollowGiveUpSeconds = 8f;
-    // in her size: further than this from being under it she goes after it (again); she runs when it is further than that
+    // in her size: further than this from where she wants to be she goes after it (again); she runs when it is further than that
     const float FollowSlack = 0.7f, FollowRun = 1.3f;
+    // she stops this far beside its nearer side, and lands this far in from it
+    const float FollowBeside = 0.4f, FollowLandIn = 0.35f;
 
     Followed _follow;
     float _nextFollowLook, _nextFollowAt;
@@ -72,10 +74,13 @@ public partial class AvatarWindowHandler
             return;
         }
         if (now - f.MovedAt < FollowStillSeconds) return;
-        // under it, and it is held still: up onto it
+        // beside it (or under it), and it is held still: up onto it
         EndFollow("it is still: she jumps onto it");
-        var spot = Mathf.Clamp(x, f.Rect.x + 20f, f.Rect.xMax - 20f);
-        if (wm.IsWindowMaximized(f.Window) || wm.IsWindowFullscreen(f.Window) || f.Rect.y - monitor.y < unit * 0.9f ||
+        float landIn = Mathf.Min(FollowLandIn * unit, f.Rect.width * 0.3f);
+        // (on her monitor: the window may be mostly past its side)
+        float least = Mathf.Max(f.Rect.x + landIn, monitor.x + 0.3f * unit), most = Mathf.Min(f.Rect.xMax - landIn, monitor.xMax - 0.3f * unit);
+        var spot = Mathf.Clamp(x, least, most);
+        if (least > most || wm.IsWindowMaximized(f.Window) || wm.IsWindowFullscreen(f.Window) || f.Rect.y - monitor.y < unit * 0.9f ||
             IsOccludedByHigherWindowsAtPoint(f.Window, Mathf.RoundToInt(spot), f.Rect.y) ||
             IsOccludedByHigherWindowsAtPoint(f.Window, Mathf.RoundToInt(spot), f.Rect.y - 4))
         {
@@ -85,7 +90,7 @@ public partial class AvatarWindowHandler
         StartTrip(new MoveTarget
         {
             Window = f.Window, Fraction = (spot - f.Rect.x) / Mathf.Max(1f, f.Rect.width), Spot = new Vector2(spot, f.Rect.y),
-            Monitor = monitor, Name = f.Name,
+            Monitor = monitor, Name = f.Name, Leap = true,
         });
     }
 
@@ -144,13 +149,13 @@ public partial class AvatarWindowHandler
         SitDebug($"follow: {_follow.Name} is dragged past her", false);
     }
 
-    /// <summary>Where she is, and the nearest place under the window (desktop x). False: the window isn't on her monitor.</summary>
+    /// <summary>Where she is, and where she waits for the window: by its nearer side, or where she is under it (desktop x). False: the window isn't on her monitor.</summary>
     bool FollowSpot(Followed f, out float x, out float to)
     {
         to = 0f;
         if (!ComputeZoneDesktop(out x, out _)) return false;
-        float unit = PushUnitPx(), inset = Mathf.Min(0.6f * unit, f.Rect.width * 0.3f);
-        to = Mathf.Clamp(x, f.Rect.x + inset, f.Rect.xMax - inset);
+        float unit = PushUnitPx();
+        to = x < f.Rect.x ? f.Rect.x - FollowBeside * unit : x > f.Rect.xMax ? f.Rect.xMax + FollowBeside * unit : x;
         if (f.Rect.xMax < f.Monitor.x || f.Rect.x > f.Monitor.xMax) return false;
         to = Mathf.Clamp(to, f.Monitor.x + 0.5f * unit, f.Monitor.xMax - 0.5f * unit);
         return true;
@@ -162,7 +167,7 @@ public partial class AvatarWindowHandler
         _trip = new Trip
         {
             Walk = true, Chase = f.Window, SurfaceMonitor = f.Monitor, HipHeight = StandingHipHeightPx(), PhaseStart = Time.unscaledTime,
-            Target = new MoveTarget { Monitor = f.Monitor, Spot = new Vector2(to, f.Monitor.yMax), Name = "under " + f.Name },
+            Target = new MoveTarget { Monitor = f.Monitor, Spot = new Vector2(to, f.Monitor.yMax), Name = "beside " + f.Name },
             FixedGait = run && GaitClipsOn(Gait.Run).Count > 0 ? Gait.Run : Gait.Walk,
         };
         _traveler = this;
