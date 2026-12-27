@@ -132,7 +132,7 @@ public class AvatarAutoMove : MonoBehaviour
             if (stands.Count > 0) return Go(handler, stands);
             return false;
         }
-        // sometimes something special. Hanging and her bed have one animation each: they are rarer than sitting somewhere,
+        // sometimes something special. Hanging and her bed have an animation or two each: they are rarer than sitting somewhere,
         // which has many, and what is left out (no bar, turned off) goes to sitting, not to the others.
         // Her bed (MATEENGINE_BED=1: always)
         float special = Random.value;
@@ -141,18 +141,18 @@ public class AvatarAutoMove : MonoBehaviour
             return Go(handler, beds);
         }
         // hanging under a bar (MATEENGINE_HANG=1: whenever there is one)
-        if (hangs.Count > 0 && (ForceHang || special >= 0.07f && special < 0.14f))
+        if (hangs.Count > 0 && (ForceHang || special >= 0.07f && special < 0.17f))
         {
             return Go(handler, hangs);
         }
         // to a side edge of the screen, to peek out from behind it (MATEENGINE_PEEK=1: whenever she can)
-        if (peeks.Count > 0 && (ForcePeek || special >= 0.14f && special < 0.24f))
+        if (peeks.Count > 0 && (ForcePeek || special >= 0.17f && special < 0.27f))
         {
             return Go(handler, peeks);
         }
         // to a window's side, to lean on it (MATEENGINE_LEAN=1: whenever there is one). More often than the others: with
         // tiled windows it is what there always is to go to
-        if (leans.Count > 0 && (ForceLean || special >= 0.24f && special < 0.49f))
+        if (leans.Count > 0 && (ForceLean || special >= 0.27f && special < 0.52f))
         {
             return Go(handler, leans);
         }

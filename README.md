@@ -76,6 +76,10 @@ What she does (the settings are in Window Feature):
 - **Leaning on windows**, tiled ones too: put her down standing beside a window, or move or resize one so that its side
   ends up near her, and she leans on it; pull it away and she stumbles. With "Move on her own" she also goes there herself.
   Only in builds with two animations of MateEngine's Steam version, which may not be published: the releases don't have it.
+- **Hanging upside down**\*: drag her to the top of the screen and let go. She also goes there by herself.
+
+  \* These, and leaning, need animations of the Steam version that may not be published: a released build doesn't have them, and
+  leaves them out. Each of these has its own switch in Window Feature.
 - **Hearts**: pat her head for hearts; on the big screen, hold the left button and stroke her face.
 - **Gestures**: she waves when you come back to the computer, with one arm if she is sitting. Standing, she now and then
   bows, calls out, responds, or shows the way to the mouse pointer.

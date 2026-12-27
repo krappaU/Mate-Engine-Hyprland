@@ -31,6 +31,7 @@ public partial class AvatarWindowHandler
         public string Name;     // for logs
         public bool Along;      // on the surface she is on: she walks there
         public bool Hang;       // hanging under Bar (a bar along the top of Monitor), at Spot (on its bottom edge)
+        public bool Upside;     // ... upside down, by her feet; Bar may be the top of the screen then (no height)
         public RectInt Bar;
         public bool Peek;       // standing on the bottom of Monitor by its side edge, then hiding behind that edge
         public bool PeekLeft;
@@ -432,7 +433,7 @@ public partial class AvatarWindowHandler
     Vector2? JumpLanding(Trip trip)
     {
         var t = trip.Target;
-        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx());
+        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx(t.Upside));
         if (t.Stands) return new Vector2(t.Spot.x, t.Monitor.yMax);
         if (!WindowManager.Instance.GetWindowRect(t.Window, out RectInt r)) return null;
         return new Vector2(r.x + t.Fraction * r.width, r.y);
@@ -529,7 +530,13 @@ public partial class AvatarWindowHandler
         // which jump: one that suits how far it is
         var to = JumpLanding(trip);
         float distance = to != null && SurfaceNow(trip, out _, out float top) ? Vector2.Distance(new Vector2(hx, top), to.Value) : Mathf.Abs(dx);
-        trip.JumpKind = PickJump(distance);
+        trip.JumpKind = trip.Target.Hang && trip.Target.Upside && !trip.FromHang ? ReachJump : PickJump(distance);
+        // (she reaches up facing the user)
+        if (trip.JumpKind == ReachJump)
+        {
+            trip.Dir = 0f;
+            trip.WalkRotation = trip.BaseRotation;
+        }
         if (trip.JumpKind == null)
         {
             EndTrip(false);
@@ -740,7 +747,7 @@ public partial class AvatarWindowHandler
     Vector2? TripDestination(Trip trip)
     {
         var t = trip.Target;
-        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx() - trip.HipHeight);
+        if (t.Hang) return new Vector2(t.Spot.x, t.Bar.yMax + HangDropPx(t.Upside) - trip.HipHeight);
         if (t.Stands) return new Vector2(t.Spot.x, t.Monitor.yMax - trip.HipHeight);
         if (!WindowManager.Instance.GetWindowRect(t.Window, out RectInt r)) return null;
         return new Vector2(r.x + t.Fraction * r.width, r.y + seatOffsetPx);
@@ -1104,7 +1111,7 @@ public partial class AvatarWindowHandler
                 return;
             }
         }
-        SitDebug($"{trip.Target.Name} is gone or covered: she stays where she is", false);
+        SitDebug($"{trip.Target.Name} is gone or covered", false);
         EndTrip(false);
     }
 

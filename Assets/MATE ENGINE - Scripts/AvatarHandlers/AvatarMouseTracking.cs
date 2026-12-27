@@ -141,9 +141,9 @@ public class AvatarMouseTracking : MonoBehaviour
             if (currStateHash == hash) a = Get(t, f);
             if (animator.IsInTransition(0) && nextStateHash == hash) b = Get(t, f);
         }
-        // (leaning on a window: she looks around, her body stays)
-        if (AvatarWindowHandler.IsLeanState(animator.GetCurrentAnimatorStateInfo(0))) a = f != "Spine";
-        if (animator.IsInTransition(0) && AvatarWindowHandler.IsLeanState(animator.GetNextAnimatorStateInfo(0))) b = f != "Spine";
+        // (leaning on a window, upside down: she looks around, her body stays)
+        if (AvatarWindowHandler.KeepsBody(animator.GetCurrentAnimatorStateInfo(0))) a = f != "Spine";
+        if (animator.IsInTransition(0) && AvatarWindowHandler.KeepsBody(animator.GetNextAnimatorStateInfo(0))) b = f != "Spine";
         if (animator.IsInTransition(0) && b.HasValue) return b.Value;
         return a ?? false;
     }

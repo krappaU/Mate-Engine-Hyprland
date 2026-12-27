@@ -259,6 +259,8 @@ public class SaveLoadHandler : MonoBehaviour
         public bool pushWindows = true;
         // put down (or gone by herself) beside a window's side, she leans on it (needs clips that aren't published: PrivateClips)
         public bool windowLeaning = true;
+        // put down at the top of the screen: she hangs upside down (needs clips that aren't published: PrivateClips)
+        public bool screenHanging = true;
         // animations turned off, per model (Settings > Window Feature > Animations; AnimationPrefs)
         public List<ModelAnimations> animationsOff = new List<ModelAnimations>();
         // the AI's system prompt, per model (AIPrompt; models without one use ZomeAI_prompt.txt)
