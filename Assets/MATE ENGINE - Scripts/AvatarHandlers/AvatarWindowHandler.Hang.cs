@@ -359,19 +359,21 @@ public partial class AvatarWindowHandler
             if (was.Upside) ComeDownFrom(was.Bar);
             return;
         }
-        // (the big screen has the window now, and gives it back where it was; upside down she stands for it, and hangs again after it)
+        // (the big screen has the window now, and gives it back where it was; she stands for it, and hangs again after it)
         if (BigScreen != null && BigScreen.IsBigScreenActive)
         {
-            if (_hanging.Upside && !_hanging.OnBigScreen) animator.CrossFadeInFixedTime(idleState, 0.3f);
+            if (!_hanging.OnBigScreen) animator.CrossFadeInFixedTime(idleState, 0.3f);
             _hanging.OnBigScreen = true;
             return;
         }
         if (_hanging.OnBigScreen)
         {
             _hanging.OnBigScreen = false;
-            if (_hanging.Upside) animator.Play(upsideState, 0, 0f);
+            animator.Play(_hanging.Upside ? upsideState : hangState, 0, 0f);
             return;
         }
+        // (the camera still glides back from the big screen: where she is on the desktop can't be measured until it is there)
+        if (BigScreen != null && BigScreen.HasCamera) return;
         // (upside down she sways as the clip has it; only when her size changes is she put back at the edge)
         if (_hanging.Upside && !animator.IsInTransition(0) && UpsideHipsPx(out float hips) &&
             ComputeDesktopFromWorld(animator.transform.position, out float rx, out float ry) && Mathf.Abs(ry - hips - _hanging.Bar.yMax) > 0.25f * PushUnitPx())
@@ -409,7 +411,7 @@ public partial class AvatarWindowHandler
         if (boneHips == null || targetCamera == null) return;
         var state = animator.GetCurrentAnimatorStateInfo(0);
         bool holds = IsHanging && !_hanging.Upside && state.IsName("Hang") && !animator.IsInTransition(0) &&
-                     !(BigScreen != null && BigScreen.IsBigScreenActive);
+                     !(BigScreen != null && BigScreen.HasCamera);
         float px = holds ? PxPerWorldUnit() : 0f;
         if (px > 0f && GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
