@@ -313,9 +313,10 @@ public partial class AvatarWindowHandler : MonoBehaviour
             { 
                 ClearSnapAndHide(); 
                 handled = true; 
+                BeginFall("what she sat on is gone", sat: true);
             }
             // Check visibility directly via X11
-            if (!handled && !WindowManager.Instance.IsWindowVisible(snappedHWND, true)) { ClearSnapAndHide(); }
+            if (!handled && !WindowManager.Instance.IsWindowVisible(snappedHWND, true)) { ClearSnapAndHide(); BeginFall("what she sat on isn't shown", sat: true); }
         }
 
         if (controller.isDragging)
@@ -358,7 +359,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
         // once released and the sit animation has settled, the body part that pose rests on goes on the edge
         if (snappedHWND != IntPtr.Zero && !_postSettleRecalib && _seatSettleAt >= 0f && Time.unscaledTime >= _seatSettleAt &&
-            !controller.isDragging && !animator.IsInTransition(0))
+            !controller.isDragging && !animator.IsInTransition(0) && !LandingInSeat)
         {
             _seatSettleAt = -1f;
             SettleSeatOnPose();
@@ -1167,7 +1168,14 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     void FollowSnapped(bool dragging)
     {
-        if (snappedHWND == IntPtr.Zero || !WindowManager.Instance.GetWindowRect(snappedHWND, out RectInt r)) { ClearSnapAndHide(); return; }
+        if (snappedHWND == IntPtr.Zero || !WindowManager.Instance.GetWindowRect(snappedHWND, out RectInt r))
+        {
+            // (closed: noticed here before the window list, which is refreshed less often)
+            bool sat = snappedHWND != IntPtr.Zero;
+            ClearSnapAndHide();
+            if (sat) BeginFall("what she sat on is gone", sat: true);
+            return;
+        }
         RECT tr = RECT.FromRect(r);
         
         CancelSnapSmoothingIfTargetMoved(tr);

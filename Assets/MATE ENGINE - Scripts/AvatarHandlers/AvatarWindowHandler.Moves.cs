@@ -56,6 +56,10 @@ public partial class AvatarWindowHandler
         public bool Jump;       // jumping: 40 turning to where she jumps, 41 taking off, 42 in the air, 43 landing (then
                                 // 12 and 13 like a walk); getting up first like a walk (20)
         public AnimationPrefs.JumpEntry JumpKind; // jumping: which of her jumps
+        public Vector2 FirstTo, LastTo; // in the air: where she lands as it was at the take-off, and now
+        public bool Fall;       // falling (AvatarWindowHandler.Fall.cs; 70 in the air, 71 on her feet): speed, where her
+        public Vector2 FallSpeed, FallAt; // model's ground is (desktop px), and her feet reach for the ground already
+        public bool Touching;
         public Vector2 Root0;   // jumping: where her soles were at the take-off (desktop px)
         public Vector2Int Window0;
         // walking: the surface, a window's top edge (Surface) or a monitor's bottom; where along it she goes and how
@@ -97,7 +101,7 @@ public partial class AvatarWindowHandler
     /// <summary>When she last arrived somewhere by herself (unscaled time).</summary>
     public static float ArrivedAt { get; private set; } = -100f;
 
-    /// <summary>How she got where she last arrived: "walked", "jumped" or "floated".</summary>
+    /// <summary>How she got where she last arrived: "walked", "jumped", "fell" or "floated".</summary>
     public static string ArrivedBy { get; private set; } = "floated";
 
     const float LiftSeconds = 0.35f;
@@ -777,7 +781,7 @@ public partial class AvatarWindowHandler
         {
             case 20: // getting up onto the surface: her soles stay on it while the sit pose gives way to standing
             {
-                if (!SurfaceNow(trip, out _, out float top)) { EndTrip(false); return; }
+                if (!SurfaceNow(trip, out _, out float top)) { LoseGround(trip, "what she got up on is gone"); return; }
                 bool onIt = false;
                 if (LowestContactDesktopY(new[] { SeatContact.Feet }, out float soleY) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
                 {
@@ -795,6 +799,10 @@ public partial class AvatarWindowHandler
                 else BeginWalk(trip);
                 return;
             }
+            case 70: // falling (AvatarWindowHandler.Fall.cs)
+            case 71:
+                UpdateFall(trip, t);
+                return;
             case 60: // her bed (AvatarWindowHandler.Bed.cs)
             case 61:
                 UpdateBedTrip(trip, t);
@@ -817,12 +825,14 @@ public partial class AvatarWindowHandler
                 var kind = trip.JumpKind;
                 if (t < (trip.FromHang ? 0f : kind.takeOff)) return;
                 var to = JumpLanding(trip);
-                if (to == null || !SurfaceNow(trip, out _, out float top) || !ComputeZoneDesktop(out float hx, out _) ||
-                    !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt w))
+                if (!SurfaceNow(trip, out _, out float top)) { LoseGround(trip, "what she jumped from is gone"); return; }
+                if (to == null) { StayBeforeTakeOff(trip, false); return; }
+                if (!ComputeZoneDesktop(out float hx, out _) || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt w))
                 {
                     EndTrip(false);
                     return;
                 }
+                trip.FirstTo = trip.LastTo = to.Value;
                 trip.Root0 = new Vector2(hx, top);
                 trip.Window0 = w.position;
                 float dist = Vector2.Distance(trip.Root0, to.Value);
@@ -851,7 +861,9 @@ public partial class AvatarWindowHandler
             case 42: // in the air: the window carries her along an arc to where she lands (it follows a moving window)
             {
                 var to = JumpLanding(trip);
-                if (to == null || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
+                if (to == null) { LoseGround(trip, "where she jumped to is gone"); return; }
+                if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
+                trip.LastTo = to.Value;
                 float u = Mathf.Clamp01(t / trip.Duration);
                 var p = new Vector2(Mathf.Lerp(trip.Root0.x, to.Value.x, u),
                     Mathf.Lerp(trip.Root0.y, to.Value.y, u) - trip.Arc * 4f * u * (1f - u));
@@ -879,7 +891,8 @@ public partial class AvatarWindowHandler
             }
             case 43: // landing (down into a crouch and up again; the window stays on the surface if it moves)
             {
-                if (SurfaceNow(trip, out float left, out float top) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+                if (!SurfaceNow(trip, out float left, out float top)) { LoseGround(trip, "what she landed on is gone"); return; }
+                if (WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
                 {
                     var at = new Vector2Int(Mathf.RoundToInt(left + trip.WalkX), Mathf.RoundToInt(top + trip.SoleOffset));
                     if (at != r.position) WindowManager.Instance.SetWindowPosition(at);
@@ -902,11 +915,8 @@ public partial class AvatarWindowHandler
             }
             case 11: // walking: the window goes along at her stride
             {
-                if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r) || !SurfaceNow(trip, out float left, out float top))
-                {
-                    EndTrip(false);
-                    return;
-                }
+                if (!SurfaceNow(trip, out float left, out float top)) { LoseGround(trip, "what she walked on is gone"); return; }
+                if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
                 // (the animation's time: her stride)
                 trip.WalkX += trip.Dir * trip.SpeedPx * Time.deltaTime;
                 bool there = trip.Dir > 0f ? trip.WalkX >= trip.WalkToX : trip.WalkX <= trip.WalkToX;
@@ -944,11 +954,8 @@ public partial class AvatarWindowHandler
             }
             case 13: // sitting down: while the sit pose blends in, what it rests on goes down onto the edge (no drop after)
             {
-                if (!SurfaceNow(trip, out _, out float top) || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
-                {
-                    EndTrip(false);
-                    return;
-                }
+                if (!SurfaceNow(trip, out _, out float top)) { LoseGround(trip, "what she sat down on is gone"); return; }
+                if (!WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r)) { EndTrip(false); return; }
                 // what the sit pose rests on (its seat rule), once its clip plays
                 if (trip.SitContact == null)
                 {
@@ -1113,12 +1120,14 @@ public partial class AvatarWindowHandler
         }
         SitDebug($"{trip.Target.Name} is gone or covered", false);
         EndTrip(false);
+        // (she falls, if she can; else she stays where she is)
+        BeginFall("nothing to sit on");
     }
 
     void EndTrip(bool arrived)
     {
         if (_trip == null) return;
-        string by = _trip.Walk ? "walked" : _trip.Jump ? "jumped" : "floated";
+        string by = _trip.Fall ? "fell" : _trip.Walk ? "walked" : _trip.Jump ? "jumped" : "floated";
         // (stopped while sitting down, and not sat on anything: out of the sit pose)
         if (_trip.Phase == 13 && snappedHWND == IntPtr.Zero && animator != null) animator.SetBool("isWindowSit", false);
         if ((_trip.Walk || _trip.Jump) && animator != null)
@@ -1127,7 +1136,7 @@ public partial class AvatarWindowHandler
             // (getting up: not turned yet)
             if (_trip.Phase != 20) animator.transform.rotation = _trip.BaseRotation;
             // (stopped in a jump, not grabbed: back to standing; the air state would loop)
-            if (_trip.Jump && !arrived && _trip.Phase >= 41 && _trip.Phase <= 43 && controller != null && !controller.isDragging)
+            if (_trip.Jump && !arrived && (_trip.Phase >= 41 && _trip.Phase <= 43 || _trip.Phase >= 70) && controller != null && !controller.isDragging)
                 animator.CrossFadeInFixedTime(idleState, 0.2f);
         }
         // (not grabbed: out of the carried pose)

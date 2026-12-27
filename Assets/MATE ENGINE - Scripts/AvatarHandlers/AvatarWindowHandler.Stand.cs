@@ -187,7 +187,7 @@ public partial class AvatarWindowHandler
         if (s.Window == IntPtr.Zero) _stand = null;
     }
 
-    /// <summary>On a window: she goes where it goes, and stays put (floating) once it is gone or she is off its edge.</summary>
+    /// <summary>On a window: she goes where it goes, and falls once it is gone or she is off its edge.</summary>
     void FollowStoodOn()
     {
         var wm = WindowManager.Instance;
@@ -197,6 +197,7 @@ public partial class AvatarWindowHandler
         if (!shows || !wm.GetWindowRect(s.Window, out RectInt r))
         {
             StopStanding("the window is gone");
+            BeginFall("what she stood on is gone");
             return;
         }
         if (r.position != s.Last)
@@ -207,6 +208,10 @@ public partial class AvatarWindowHandler
             return;
         }
         // (the window got narrower under her; checked when it stays put, once she is where it took her)
-        if (ComputeZoneDesktop(out float hx, out _) && (hx < r.x || hx > r.xMax)) StopStanding("off its edge");
+        if (ComputeZoneDesktop(out float hx, out _) && (hx < r.x || hx > r.xMax))
+        {
+            StopStanding("off its edge");
+            BeginFall("the window got narrower");
+        }
     }
 }

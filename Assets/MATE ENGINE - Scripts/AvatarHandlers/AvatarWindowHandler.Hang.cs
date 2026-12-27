@@ -290,7 +290,7 @@ public partial class AvatarWindowHandler
         {
             SitDebug("the bar is gone: she lets go", false);
             _hanging = null;
-            animator.CrossFadeInFixedTime(idleState, 0.3f);
+            if (!BeginFall("the bar is gone")) animator.CrossFadeInFixedTime(idleState, 0.3f);
             return;
         }
     }

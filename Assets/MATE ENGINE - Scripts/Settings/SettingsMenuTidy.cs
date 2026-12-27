@@ -202,6 +202,10 @@ public static class SettingsMenuTidy
                 "Drag her to the top of the screen and let go: she hangs there by her feet. With Move on her own she also goes " +
                 "there by herself now and then.",
                 data.screenHanging, v => data.screenHanging = v);
+        Toggle("FALL OFF WINDOWS", "LSS_FALL",
+            "Close the window she sits or stands on: she falls onto the next one under her, or lands on her feet at the bottom. " +
+            "Catch her on the way if you can. Otherwise she stays where she is, in the air.",
+            data.windowFalling, v => data.windowFalling = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
         if (NativeWayland.IsHyprland)
         {

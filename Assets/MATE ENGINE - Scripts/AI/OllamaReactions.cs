@@ -166,6 +166,7 @@ public static class OllamaReactions
                     : AvatarWindowHandler.ArrivedBy switch
                     {
                         "walked" => "You just got up, walked a few steps by yourself along what you sit on, and sat down again there.",
+                        "fell" => "The window you were on went away: you fell, and landed sitting on top of another of the user's open windows.",
                         "jumped" => "You just jumped over there by yourself and sat down on top of one of the user's open windows.",
                         _ => "You just floated over there by yourself and settled down on top of one of the user's open windows.",
                     };
