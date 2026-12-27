@@ -50,7 +50,9 @@ public partial class AvatarWindowHandler
 
     /// <summary>Where her model's ground is when she sits at the trip's target in the pose she lands in.</summary>
     Vector2? LeapLanding(Trip trip, float unit) =>
-        WindowManager.Instance.GetWindowRect(trip.Target.Window, out RectInt r) && cachedWindows.Any(w => w.hwnd == trip.Target.Window)
+        // (the window list only has her own workspace; it may be on another monitor)
+        WindowManager.Instance.GetWindowRect(trip.Target.Window, out RectInt r) &&
+        (cachedWindows.Any(w => w.hwnd == trip.Target.Window) || WindowManager.Instance.GetVisibleStackingList().Contains(trip.Target.Window))
             ? new Vector2(r.x + trip.Target.Fraction * r.width, r.y + _seatRise * unit) : null;
 
     void UpdateLeap(Trip trip, float t)
