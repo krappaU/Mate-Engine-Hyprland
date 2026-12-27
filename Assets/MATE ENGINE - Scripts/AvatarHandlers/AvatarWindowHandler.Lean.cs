@@ -103,6 +103,7 @@ public partial class AvatarWindowHandler
         }
         float now = Time.unscaledTime;
         WatchLeanWindows(now);
+        if (_squeeze != null) { _leanLookFrom = -1f; return; }
         if (controller.isDragging != _leanWasDragging)
         {
             _leanWasDragging = controller.isDragging;
@@ -180,10 +181,13 @@ public partial class AvatarWindowHandler
         MoveRootXTo(Mathf.Abs(next - x) < 1f ? x + Mathf.Sign(to - x) * Mathf.Min(1f, Mathf.Abs(to - x)) : next);
     }
 
-    /// <summary>Nothing else is going on; with <paramref name="toStart"/>, she stands idle.</summary>
-    bool CanLean(bool toStart)
+    /// <summary>
+    /// Nothing else is going on; with <paramref name="toStart"/>, she stands idle. <paramref name="whileDragged"/>: also while
+    /// a window is dragged over her (to be pushed, maybe).
+    /// </summary>
+    bool CanLean(bool toStart, bool whileDragged = false)
     {
-        if (_trip != null || _preview != null || _hanging != null || _push != null || OnBed || snappedHWND != IntPtr.Zero || _spawnSettle ||
+        if (_trip != null || _preview != null || _hanging != null || _push != null && !(whileDragged && _push.Phase == PushPhase.Drag) || OnBed || snappedHWND != IntPtr.Zero || _spawnSettle ||
             _stand is { Settled: false } || controller.isDragging || BigScreen != null && BigScreen.IsBigScreenActive ||
             Hide is { Peeking: true } or { ComingOut: true }) return false;
         // (her proportions aren't the clips' then)
@@ -271,7 +275,7 @@ public partial class AvatarWindowHandler
         foreach (var s in _leanSeenNow) _leanSeen[s.Key] = s.Value;
 
         var host = WaylandLayerHost.Active ? WaylandLayerHost.Instance : null;
-        if (controller.isDragging || snappedHWND != IntPtr.Zero || _hanging != null || OnBed || Pushing ||
+        if (controller.isDragging || snappedHWND != IntPtr.Zero || _hanging != null || OnBed || Pushing || IsSqueezed ||
             _trip != null && _trip.Target.LeanOn == IntPtr.Zero || host != null && (!host.Visible || host.Covered))
         {
             _leanMoved.Clear();

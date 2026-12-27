@@ -192,6 +192,11 @@ public static class SettingsMenuTidy
                 "Put her down standing beside a window, or bring a window's side to her: she leans on it. Pull it away and she stumbles. " +
                 "With Move on her own she also goes there by herself now and then.",
                 data.windowLeaning, v => data.windowLeaning = v);
+        if (AvatarWindowHandler.SqueezeClips)
+            Toggle("GET SQUEEZED", "LSS_SQUEEZE",
+                "Slide two windows together with her standing between them: she braces against both, gets narrower, and wobbles back " +
+                "into shape when there is room again.",
+                data.windowSqueezing, v => data.windowSqueezing = v);
         if (AvatarWindowHandler.UpsideClips)
             Toggle("HANG UPSIDE DOWN", "LSS_UPSIDE",
                 "Drag her to the top of the screen and let go: she hangs there by her feet. With Move on her own she also goes " +

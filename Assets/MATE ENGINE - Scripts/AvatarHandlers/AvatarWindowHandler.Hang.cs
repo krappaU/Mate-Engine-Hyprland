@@ -35,7 +35,7 @@ public partial class AvatarWindowHandler
     public bool IsUpside => _hanging is { Upside: true } || _trip is { Phase: 50, Target: { Upside: true } };
 
     /// <summary>The base layer's state is one she only looks around in: her body stays as the clip has it.</summary>
-    public static bool KeepsBody(AnimatorStateInfo state) => IsLeanState(state) || state.fullPathHash == upsideState;
+    public static bool KeepsBody(AnimatorStateInfo state) => IsLeanState(state) || state.fullPathHash == braceState || state.fullPathHash == upsideState;
 
     /// <summary>The top of <paramref name="monitor"/>, to hang from (no monitor above it, no bar there), as a bar without height.</summary>
     static RectInt? ScreenTop(List<RectInt> monitors, List<RectInt> bars, RectInt monitor, float x)

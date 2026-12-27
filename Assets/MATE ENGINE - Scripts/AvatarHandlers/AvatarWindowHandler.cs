@@ -190,6 +190,10 @@ public partial class AvatarWindowHandler : MonoBehaviour
         EndTrip(false);
         EndPush("she is gone");
         EndLean("she is gone");
+        EndSqueeze("she is gone");
+        RestoreScale();
+        _squish = 1f;
+        _squishVel = 0f;
         _leanSeen.Clear();
         _leanMoved.Clear();
         EndPreview();
@@ -225,12 +229,14 @@ public partial class AvatarWindowHandler : MonoBehaviour
     void Update()
     {
         if (WindowManager.Instance == null || unityHWND == IntPtr.Zero || animator == null || controller == null) return;
+        RestoreScale();
         TrackSize();
         UpdateSpawn();
         UpdateTrip();
         UpdateStand();
         UpdateGround();
         UpdateHanging();
+        UpdateSqueeze();
         UpdateLean();
         UpdateIdleGestures();
         
@@ -367,6 +373,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         ApplyPoseBlend();
         if (ready) UpdatePush();
         UpdateOccluderQuadsFrameSync();
+        if (ready) ApplySqueeze();
     }
 
     // --- switching the sit pose (the radial menu's button, or by herself: AvatarAutoMove) ---

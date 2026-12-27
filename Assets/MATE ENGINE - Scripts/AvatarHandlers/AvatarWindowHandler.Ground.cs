@@ -41,13 +41,13 @@ public partial class AvatarWindowHandler
         var state = animator.GetCurrentAnimatorStateInfo(0);
         bool stands = _trip == null && _preview == null && !controller.isDragging && snappedHWND == IntPtr.Zero && _hanging == null &&
                       (_stand == null || _stand.Settled) && !_spawnSettle && !OnBed &&
-                      (state.IsName("Idle") || state.fullPathHash == gestureState || IsLeanOrStumble(state)) &&
+                      (state.IsName("Idle") || state.fullPathHash == gestureState || IsLeanOrStumble(state) || IsBraceOrRecover(state)) &&
                       !(BigScreen != null && BigScreen.IsBigScreenActive);
         // (blending into something else than idling or gesturing: her feet are leaving)
         if (stands && animator.IsInTransition(0))
         {
             var next = animator.GetNextAnimatorStateInfo(0);
-            stands = next.IsName("Idle") || next.fullPathHash == gestureState || IsLeanOrStumble(next);
+            stands = next.IsName("Idle") || next.fullPathHash == gestureState || IsLeanOrStumble(next) || IsBraceOrRecover(next);
         }
         var wm = WindowManager.Instance;
         if (!stands || !wm.GetWindowRect(unityHWND, out RectInt win))

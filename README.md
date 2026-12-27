@@ -76,6 +76,7 @@ What she does (the settings are in Window Feature):
 - **Leaning on windows**, tiled ones too: put her down standing beside a window, or move or resize one so that its side
   ends up near her, and she leans on it; pull it away and she stumbles. With "Move on her own" she also goes there herself.
   Only in builds with two animations of MateEngine's Steam version, which may not be published: the releases don't have it.
+- **Getting squeezed**\*: slide two windows together with her between them; she braces against both and gets narrower.
 - **Hanging upside down**\*: drag her to the top of the screen and let go. She also goes there by herself.
 
   \* These, and leaning, need animations of the Steam version that may not be published: a released build doesn't have them, and

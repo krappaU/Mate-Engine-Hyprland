@@ -194,7 +194,7 @@ public partial class AvatarWindowHandler
     bool CanPush(PushPhase phase, bool goingBack = false)
     {
         if (animator == null || controller == null || targetCamera == null || _occluderSharedMat == null || unityHWND == IntPtr.Zero) return false;
-        if (_trip != null || Traveling || _preview != null || _hanging != null || _lean != null || OnBed || snappedHWND != IntPtr.Zero || _spawnSettle ||
+        if (_trip != null || Traveling || _preview != null || _hanging != null || _lean != null || _squeeze != null || OnBed || snappedHWND != IntPtr.Zero || _spawnSettle ||
             _stand is { Settled: false } || controller.isDragging || controller.BlockDraggingOverride ||
             BigScreen != null && BigScreen.IsBigScreenActive || Hide is { Peeking: true } or { ComingOut: true } ||
             MenuActions.IsMovementBlocked() || MenuActions.IsAnyMenuOpen()) return false;

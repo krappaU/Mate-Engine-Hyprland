@@ -56,7 +56,7 @@ public class AvatarAutoMove : MonoBehaviour
             return;
         }
         // (on her bed, or leaning on a window, she rests as long as on a seat)
-        bool sitting = handler.IsSitting || handler.OnBed || handler.Leaning;
+        bool sitting = handler.IsSitting || handler.OnBed || handler.Leaning || handler.IsSqueezed;
         // (she leans a moment after she was put down)
         if (handler.Leaning && !wasLeaning) nextMoveAt = -1f;
         wasLeaning = handler.Leaning;
@@ -102,6 +102,13 @@ public class AvatarAutoMove : MonoBehaviour
             handler.StopLeaning();
             Debug.Log("[AutoMove] she stops leaning");
             nextMoveAt = Time.unscaledTime + 1.2f;
+            return;
+        }
+        // squeezed between two windows: out of there
+        if (handler.IsSqueezed)
+        {
+            handler.StopSqueeze();
+            nextMoveAt = Time.unscaledTime + 3f;
             return;
         }
         // (what she is doing first: a turn, a jump, going over to another idle)
