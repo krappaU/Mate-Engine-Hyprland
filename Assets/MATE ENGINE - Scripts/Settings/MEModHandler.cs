@@ -30,6 +30,7 @@ public class MEModHandler : MonoBehaviour
         if (loadModButton != null) loadModButton.onClick.AddListener(OpenFileDialogAndLoadMod);
         AddWorkshopRefresh();
         StartCoroutine(BootLoadMods());
+        AddSearch();
     }
 
     /// <summary>Rescans the Steam Workshop folders and rebuilds the mod list (the Refresh buttons).</summary>
@@ -54,6 +55,53 @@ public class MEModHandler : MonoBehaviour
     }
 
     System.Collections.IEnumerator BootLoadMods()
+    InputField searchInput;
+
+    /// <summary>A search field left of the buttons (upstream's, a copy of the dance player's): only mods with the text in what their card says are shown.</summary>
+    void AddSearch()
+    {
+        var tools = FindFirstObjectByType<CustomDancePlayer.AvatarDancePlayerTools>(FindObjectsInactive.Include);
+        if (loadModButton == null || tools == null || tools.searchInput == null) return;
+        var button = (RectTransform)loadModButton.transform;
+        searchInput = Instantiate(tools.searchInput, button.parent, false);
+        searchInput.name = "ModSearch";
+        searchInput.onValueChanged = new InputField.OnChangeEvent();
+        searchInput.onEndEdit = new InputField.EndEditEvent();
+        foreach (var mb in searchInput.GetComponentsInChildren<MonoBehaviour>(true))
+            if (mb != null && mb.GetType().Name.IndexOf("Locali", StringComparison.OrdinalIgnoreCase) >= 0) Destroy(mb);
+        searchInput.SetTextWithoutNotify("");
+        searchInput.lineType = InputField.LineType.SingleLine;
+        if (searchInput.placeholder is Text hint) hint.text = "Search mods...";
+        var rt = (RectTransform)searchInput.transform;
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+        rt.pivot = new Vector2(0f, 0.5f);
+        rt.localScale = Vector3.one;
+        rt.sizeDelta = new Vector2(310f, button.rect.height * button.localScale.y);
+        rt.anchoredPosition = new Vector2(20f, button.anchoredPosition.y);
+        rt.SetSiblingIndex(button.GetSiblingIndex() + 1);
+        searchInput.onValueChanged.AddListener(_ => FilterMods());
+    }
+
+    void FilterMods()
+    {
+        // (empty when the list first opened, it has no material yet: nothing typed would show)
+        searchInput.textComponent.SetMaterialDirty();
+        foreach (var mod in loadedMods) ApplySearch(mod);
+        slotsPlaced = false;
+        var scroll = modListContainer.GetComponentInParent<ScrollRect>(true);
+        if (scroll == null) return;
+        scroll.StopMovement();
+        scroll.verticalNormalizedPosition = 1f;
+    }
+
+    void ApplySearch(ModEntry mod)
+    {
+        if (mod.slot == null) return;
+        string text = searchInput != null ? searchInput.text.Trim() : "";
+        bool Has(string s) => s != null && s.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
+        mod.slot.gameObject.SetActive(Has(mod.name) || Has(mod.author) || Has(mod.typeText));
+    }
+
     {
         yield return null;
         LoadAllModsInFolder();
@@ -517,7 +565,7 @@ public class MEModHandler : MonoBehaviour
         if (modListContainer.TryGetComponent<VerticalLayoutGroup>(out var layout)) row = Mathf.Max(20f, layout.spacing);
         foreach (var mod in loadedMods)
         {
-            if (mod.slot == null) continue;
+            if (mod.slot == null || !mod.slot.gameObject.activeSelf) continue;
             float y = view.InverseTransformPoint(mod.slot.position).y;
             float outside = Mathf.Max(0f, y - rect.yMax, rect.yMin - y) / row;
             if (mod.card == null && outside <= CardsAround) MakeCard(mod);
@@ -528,6 +576,7 @@ public class MEModHandler : MonoBehaviour
     void DropCard(ModEntry mod)
     {
         if (mod.card != null) Destroy(mod.card);
+        ApplySearch(mod);
         if (mod.thumbnail != null)
         {
             loadedThumbnails.Remove(mod.thumbnail);
