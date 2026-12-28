@@ -532,7 +532,7 @@ namespace LLMUnity
             {
                 json = json.Insert(grammarIndex, $",\"json_schema\":{request.json_schema}");
             }
-            Debug.Log(json);
+            if (debugPrompt) Debug.Log(json); // Mate Engine: what is said stays out of the log
             return json;
         }
 
@@ -551,6 +551,71 @@ namespace LLMUnity
             return result;
         }
 
+        /// <summary>Mate Engine: the role, in the chat, of what she said by herself (as in the Ollama chat, which shares the file).</summary>
+        public const string ReactionRole = "reaction";
+        /// <summary>Mate Engine: how many of those the model gets with a message at most.</summary>
+        public static int MostReactions = 6;
+        const int KeptReactions = 20;
+
+        /// <summary>Mate Engine: adds what she said by herself; the model gets it with the user's next message.
+        /// Saved with the next reply, not by itself: the file is the Ollama chat's too, which may have more in it by now.</summary>
+        public void AddReaction(string text)
+        {
+            AddMessage(ReactionRole, text);
+            if (chat.FindAll(m => m.role == ReactionRole).Count > KeptReactions)
+                chat.RemoveAt(chat.FindIndex(m => m.role == ReactionRole));
+        }
+
+        /// <summary>Mate Engine: the chat as the model gets it, which expects the two to take turns.</summary>
+        List<ChatMessage> Dialogue()
+        {
+            var messages = new List<ChatMessage>();
+            var remarks = new List<string>();
+            foreach (ChatMessage message in chat)
+            {
+                if (message.role == ReactionRole)
+                {
+                    remarks.Add(message.content);
+                    continue;
+                }
+                ChatMessage m = message;
+                if (m.role == playerName)
+                {
+                    if (remarks.Count > MostReactions) remarks.RemoveRange(0, remarks.Count - MostReactions);
+                    if (remarks.Count > 0)
+                        m.content = "(Before this message you said by yourself, on the desktop: \"" + string.Join("\" / \"", remarks) + "\")\n\n" + m.content;
+                    remarks.Clear();
+                }
+                messages.Add(m);
+            }
+            return messages;
+        }
+
+        /// <summary>
+        /// Mate Engine: one reply to <paramref name="query"/> with another system prompt, without the chat's history. null when
+        /// cancelled; it returns once the slot is free again.
+        /// </summary>
+        public async Task<string> CompleteOnce(string system, string query, float replyTemperature, int maxTokens, CancellationToken token)
+        {
+            await LoadTemplate();
+            if (!CheckTemplate() || token.IsCancellationRequested) return null;
+            var messages = new List<ChatMessage>
+            {
+                new ChatMessage { role = "system", content = system },
+                new ChatMessage { role = playerName, content = query },
+            };
+            ChatRequest request = GenerateRequest(template.ComputePrompt(messages, playerName, AIName));
+            request.temperature = replyTemperature;
+            request.n_predict = maxTokens;
+            request.n_keep = 0;
+            Task<string> completion = CompletionRequest(request);
+            while (!completion.IsCompleted && !token.IsCancellationRequested) await Task.Yield();
+            bool cancelled = !completion.IsCompleted;
+            if (cancelled) CancelRequests();
+            string result = await completion;
+            return cancelled ? null : result;
+        }
+
         protected async Task<ChatRequest> PromptWithQuery(string query)
         {
             ChatRequest result = default;
@@ -558,7 +623,7 @@ namespace LLMUnity
             try
             {
                 AddPlayerMessage(query);
-                string prompt = template.ComputePrompt(chat, playerName, AIName);
+                string prompt = template.ComputePrompt(Dialogue(), playerName, AIName);
                 result = GenerateRequest(prompt);
                 chat.RemoveAt(chat.Count - 1);
             }
@@ -663,7 +728,7 @@ namespace LLMUnity
             ChatRequest request;
             if (String.IsNullOrEmpty(query))
             {
-                string prompt = template.ComputePrompt(chat, playerName, AIName, false);
+                string prompt = template.ComputePrompt(Dialogue(), playerName, AIName, false);
                 request = GenerateRequest(prompt);
             }
             else
@@ -736,7 +801,7 @@ namespace LLMUnity
             List<ChatMessage> chatHistory = JsonUtility.FromJson<ChatListWrapper>(json).chat;
             ClearChat();
             // Mate Engine: the Ollama chat, which shares the file, keeps more than the dialogue in it
-            chat.AddRange(chatHistory.FindAll(m => m.role == playerName || m.role == AIName));
+            chat.AddRange(chatHistory.FindAll(m => m.role == playerName || m.role == AIName || m.role == ReactionRole));
             LLMUnitySetup.Log($"Loaded {filepath}");
 
             string cachepath = GetCacheSavePath(filename);

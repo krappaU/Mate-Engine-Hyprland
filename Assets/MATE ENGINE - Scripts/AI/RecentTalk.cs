@@ -4,8 +4,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 /// <summary>
-/// What was said in the chat lately (with either engine), for the reactions (<see cref="OllamaReactions"/>): she
-/// can come back to it. The other way round, reactions go into the Ollama chat (<see cref="ChatOllama.AddReaction"/>).
+/// What was said in the chat lately (with either engine), for the reactions (<see cref="AIReactions"/>): she
+/// can come back to it. The other way round, reactions go into the chat (<see cref="AIReactions.AddToChat"/>).
 /// </summary>
 public static class RecentTalk
 {

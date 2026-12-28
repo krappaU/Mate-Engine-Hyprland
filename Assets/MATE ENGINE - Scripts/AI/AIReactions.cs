@@ -8,12 +8,14 @@ using LLMUnity;
 using UnityEngine;
 
 /// <summary>
-/// Reactions (AvatarRandomMessages) written by an Ollama model, in the character of the chat's system prompt, instead
-/// of the preset lines. Settings > AI > Reactions; the model is Settings > AI > Reaction model (or the chat's).
+/// Reactions (AvatarRandomMessages) written by the chat's engine (<see cref="ChatEngineSelector"/>: Ollama or the
+/// built-in one), in the character of the chat's system prompt, instead of the preset lines. Settings > AI > Reactions;
+/// while the chat asks for its engine there are only the preset lines. Ollama's model is Settings > AI > Reaction model
+/// (or the chat's).
 /// Requests are rate-limited: one at a time, <see cref="MinInterval"/> apart, and each kind of reaction has its own
 /// cooldown.
 /// </summary>
-public static class OllamaReactions
+public static class AIReactions
 {
     /// <summary>How long a reaction may take before the preset line is shown instead (Reaction settings).</summary>
     public static float TimeoutSeconds => Mathf.Clamp(SaveLoadHandler.Instance?.data.reactionOllamaTimeout ?? 15f, 3f, 120f);
@@ -37,13 +39,13 @@ public static class OllamaReactions
 
     static readonly Queue<string> recent = new();
     static string recentPrompt; // the system prompt they were said with
-    /// <summary>How many of her last lines go with each request (Reaction settings; bigger models handle more).</summary>
     /// <summary>The chat history was cleared: her own lines are part of it.</summary>
     public static void ForgetLines()
     {
         lock (recent) recent.Clear();
     }
 
+    /// <summary>How many of her last lines go with each request (Reaction settings; bigger models handle more).</summary>
     public static int RecentCount => Mathf.Clamp(SaveLoadHandler.Instance?.data.reactionRecentLines ?? 6, 0, 30);
     // lines since she last talked about the time: it is always in the context, and small models keep bringing it up
     static int linesSinceTime = int.MaxValue;
@@ -59,7 +61,10 @@ public static class OllamaReactions
     static float lastRequestAt = -1000f;
     static readonly Dictionary<string, float> lastByKey = new();
 
-    public static bool Enabled => SaveLoadHandler.Instance != null && SaveLoadHandler.Instance.data.llmReactions;
+    public static bool Enabled => SaveLoadHandler.Instance != null && SaveLoadHandler.Instance.data.llmReactions &&
+                                  ChatEngineSelector.Current != ChatEngineSelector.Ask;
+
+    static bool writtenByOllama; // the last line
 
     static string Model
     {
@@ -74,20 +79,23 @@ public static class OllamaReactions
     /// <summary>Whether a request for <paramref name="key"/> may go out now (main thread).</summary>
     public static bool CanRequest(string key, float cooldown)
     {
-        if (!Enabled || inFlight || string.IsNullOrEmpty(Model)) return false;
+        if (!Enabled || inFlight) return false;
         float now = Time.unscaledTime;
         if (now - lastRequestAt < MinInterval) return false;
-        return !lastByKey.TryGetValue(key, out float last) || now - last >= cooldown;
+        if (lastByKey.TryGetValue(key, out float last) && now - last < cooldown) return false;
+        // (last: it starts the built-in engine)
+        return ChatEngineSelector.Current == ChatEngineSelector.Ollama ? !string.IsNullOrEmpty(Model) : BuiltInAI.Ready();
     }
 
     /// <summary>
-    /// A line for <paramref name="request"/>, or null (rate-limited, no model, Ollama unreachable or too slow): show
+    /// A line for <paramref name="request"/>, or null (rate-limited, no model, the engine unreachable or too slow): show
     /// the preset line then, if there is one. Call on the main thread.
     /// </summary>
     public static async Task<string> Generate(Request request, CancellationToken token)
     {
         if (!CanRequest(request.Key, request.Cooldown)) return null;
-        string model = Model;
+        // null: the built-in engine
+        string model = ChatEngineSelector.Current == ChatEngineSelector.Ollama ? Model : null;
         inFlight = true;
         lastRequestAt = Time.unscaledTime;
         lastByKey[request.Key] = lastRequestAt;
@@ -133,33 +141,41 @@ public static class OllamaReactions
             if (recent.Count > 0) user.Append("Lines you said before (say something different): ").Append(string.Join(" | ", recent)).Append('\n');
         user.Append("Your line:");
 
-        var messages = new List<ChatMessage>
-        {
-            new ChatMessage { role = "system", content = system },
-            new ChatMessage { role = "user", content = user.ToString() },
-        };
-        var options = new Dictionary<string, object> { ["temperature"] = 0.9, ["num_predict"] = 60 };
-
+        const float temperature = 0.9f;
+        const int maxTokens = 60;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds));
+        // (the built-in engine may run on the processor, where a line takes longer than the 15 s that are enough for Ollama)
+        timeout.CancelAfter(TimeSpan.FromSeconds(model == null ? Mathf.Max(TimeoutSeconds, 40f) : TimeoutSeconds));
         string reply;
         try
         {
-            reply = await ollama.Ollama.Complete(model, messages, options, timeout.Token);
+            if (model == null)
+                reply = await BuiltInAI.Complete(system, user.ToString(), temperature, maxTokens, timeout.Token);
+            else
+            {
+                var messages = new List<ChatMessage>
+                {
+                    new ChatMessage { role = "system", content = system },
+                    new ChatMessage { role = "user", content = user.ToString() },
+                };
+                var options = new Dictionary<string, object> { ["temperature"] = temperature, ["num_predict"] = maxTokens };
+                reply = await ollama.Ollama.Complete(model, messages, options, timeout.Token);
+            }
         }
         catch (Exception e)
         {
-            Debug.LogWarning($"[OllamaReactions] {e.Message}");
+            Debug.LogWarning($"[AIReactions] {e.Message}");
             return null;
         }
         if (reply == null)
         {
             if (!token.IsCancellationRequested)
-                Debug.LogWarning($"[OllamaReactions] no reaction from {model}: {ollama.Ollama.LastError ?? "timed out"}");
+                Debug.LogWarning($"[AIReactions] no reaction from {model ?? "the built-in engine"}: {(model != null ? ollama.Ollama.LastError : null) ?? "timed out or interrupted"}");
             return null;
         }
         string text = Clean(reply);
         if (string.IsNullOrEmpty(text)) return null;
+        writtenByOllama = model != null;
         lock (recent)
         {
             if (persona == recentPrompt) recent.Enqueue(text);
@@ -167,6 +183,13 @@ public static class OllamaReactions
         }
         linesSinceTime = TimeWords.IsMatch(text) ? 0 : (linesSinceTime == int.MaxValue ? int.MaxValue : linesSinceTime + 1);
         return text;
+    }
+
+    /// <summary>The last line was shown: it belongs to the chat of the engine that wrote it, too.</summary>
+    public static void AddToChat(string line)
+    {
+        if (writtenByOllama) ChatOllama.AddReaction(line);
+        else BuiltInAI.AddReaction(line);
     }
 
     /// <summary>What happens on entering an animator state, or null for states without a reaction.</summary>

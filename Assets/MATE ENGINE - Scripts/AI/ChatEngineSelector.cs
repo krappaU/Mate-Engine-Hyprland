@@ -20,8 +20,9 @@ public class ChatEngineSelector : MonoBehaviour
 
     static string Normalize(string engine)
     {
-        engine = engine?.Trim().ToLowerInvariant();
-        return engine == LLMUnity || engine == Ollama ? engine : Ask;
+        // (asked for every frame: nothing here may allocate)
+        if (string.Equals(engine, Ollama, System.StringComparison.OrdinalIgnoreCase)) return Ollama;
+        return string.Equals(engine, LLMUnity, System.StringComparison.OrdinalIgnoreCase) ? LLMUnity : Ask;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -77,12 +78,14 @@ public class ChatEngineSelector : MonoBehaviour
     /// </summary>
     public static void SetEngine(string engine, bool showChoice)
     {
-        engine = Normalize(engine);
+        engine = Normalize(engine?.Trim());
         if (SaveLoadHandler.Instance != null)
         {
             SaveLoadHandler.Instance.data.chatEngine = engine;
             SaveLoadHandler.Instance.SaveToDisk();
         }
+        // (also from the chat's /engine; the reactions follow the engine)
+        AIChatSettingsRows.Refresh();
         if (instance == null) return;
         if (engine != Ask) instance.Show(engine);
         else if (showChoice) instance.ShowChooser();

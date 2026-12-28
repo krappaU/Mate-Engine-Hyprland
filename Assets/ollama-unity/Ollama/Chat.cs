@@ -103,7 +103,7 @@ namespace ollama
             var remarks = new List<string>();
             void AddUser(string content)
             {
-                int most = OllamaReactions.RecentCount;
+                int most = AIReactions.RecentCount;
                 if (remarks.Count > most) remarks.RemoveRange(0, remarks.Count - most);
                 if (remarks.Count > 0)
                     content = "(Before this message you said by yourself, on the desktop: \"" + string.Join("\" / \"", remarks) + "\")\n\n" + content;

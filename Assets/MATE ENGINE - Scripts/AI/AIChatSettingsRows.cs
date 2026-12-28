@@ -13,7 +13,8 @@ public static class AIChatSettingsRows
 {
     static readonly string[] EngineIds = { ChatEngineSelector.Ask, ChatEngineSelector.LLMUnity, ChatEngineSelector.Ollama };
     static readonly List<string> EngineLabels = new() { "ASK", "LLMUNITY", "OLLAMA" };
-    static readonly List<string> ReactionLabels = new() { "PRESET", "OLLAMA" };
+    // the reactions: preset lines, or written by the chat's engine (AIReactions)
+    const string Preset = "PRESET";
     const string SameAsChat = "CHAT MODEL";
 
     static TMP_Dropdown engineDropdown, reactionsDropdown, reactionModelDropdown;
@@ -43,7 +44,7 @@ public static class AIChatSettingsRows
                 below.Add(rt);
 
         engineDropdown = AddRow(template, 1, step, "CHAT ENGINE", EngineLabels);
-        reactionsDropdown = AddRow(template, 2, step, "REACTIONS", ReactionLabels);
+        reactionsDropdown = AddRow(template, 2, step, "REACTIONS", new List<string> { Preset });
         reactionModelDropdown = AddRow(template, 3, step, "REACTION MODEL", new List<string> { SameAsChat });
         const int rows = 3;
 
@@ -99,8 +100,20 @@ public static class AIChatSettingsRows
     {
         if (engineDropdown == null || SaveLoadHandler.Instance == null) return;
         var data = SaveLoadHandler.Instance.data;
-        engineDropdown.SetValueWithoutNotify(Mathf.Max(0, System.Array.IndexOf(EngineIds, ChatEngineSelector.Current)));
-        reactionsDropdown.SetValueWithoutNotify(data.llmReactions ? 1 : 0);
+        string engine = ChatEngineSelector.Current;
+        int engineIndex = Mathf.Max(0, System.Array.IndexOf(EngineIds, engine));
+        engineDropdown.SetValueWithoutNotify(engineIndex);
+        // the chat's engine writes them too; while it asks for one, there are only the preset lines
+        // (the choice stays saved, for when an engine is picked again)
+        bool ask = engine == ChatEngineSelector.Ask;
+        var labels = new List<string> { Preset };
+        if (!ask) labels.Add(EngineLabels[engineIndex]);
+        reactionsDropdown.ClearOptions();
+        reactionsDropdown.AddOptions(labels);
+        reactionsDropdown.SetValueWithoutNotify(data.llmReactions && !ask ? 1 : 0);
+        reactionsDropdown.interactable = !ask;
+        // (the built-in engine has one model)
+        reactionModelDropdown.interactable = engine == ChatEngineSelector.Ollama;
         int model = string.IsNullOrEmpty(data.reactionModel) ? 0 : reactionModels.IndexOf(data.reactionModel) + 1;
         reactionModelDropdown.SetValueWithoutNotify(Mathf.Max(0, model));
         engineDropdown.RefreshShownValue();

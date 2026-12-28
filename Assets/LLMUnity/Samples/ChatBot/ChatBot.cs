@@ -67,7 +67,8 @@ namespace LLMUnitySamples
 
         private InputBubble inputBubble;
         private ChatToolbar toolbar;
-        private Task chatTask;
+        private Task chatTask, warmUpTask;
+        private bool rebuild; // something was said while the chat was closed
         // the scene's chat list positions the bubbles with a layout group: then they are left to it
         private bool containerHasLayout;
         private List<Bubble> chatBubbles = new List<Bubble>();
@@ -131,7 +132,7 @@ namespace LLMUnitySamples
                 Mathf.Max(12, fontSize - 4), sprite, new Color(0.12f, 0.12f, 0.12f, 0.92f), Color.white);
 
             ShowLoadedMessages();
-            _ = llmCharacter.Warmup(WarmUpCallback);
+            warmUpTask = llmCharacter.Warmup(WarmUpCallback);
             FindAvatarSmart();
         }
 
@@ -190,6 +191,15 @@ namespace LLMUnitySamples
         {
             layoutDirty = true;
             SetUiVisible(true);
+            if (rebuild && !Busy) RebuildBubbles();
+        }
+
+        /// <summary>She said something by herself (it is in the LLMCharacter's chat already).</summary>
+        public void ReactionAdded(string text)
+        {
+            if (inputBubble == null) return; // (not started: shown with the loaded messages then)
+            if (isActiveAndEnabled) AddBubble(text, false);
+            else rebuild = true;
         }
 
         /// <summary>
@@ -314,9 +324,10 @@ namespace LLMUnitySamples
                 streamAudioSource.Play();
             if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, true);
 
+            LLMCharacter.MostReactions = AIReactions.RecentCount;
             // (the current model's prompt: another model may have been loaded since)
             AIPrompt.ApplyTo(llmCharacter);
-            chatTask = llmCharacter.Chat(
+            chatTask = Reply(
                 message,
                 (partial) => { if (aiBubble.bubbleObject != null) aiBubble.SetText(partial); layoutDirty = true; },
                 () =>
@@ -337,6 +348,12 @@ namespace LLMUnitySamples
                     AllowInput();
                 }
             );
+        }
+
+        async Task Reply(string message, Callback<string> onText, EmptyCallback onDone)
+        {
+            await BuiltInAI.GiveWay();
+            await llmCharacter.Chat(message, onText, onDone);
         }
 
         private IEnumerator FadeOutStreamAudio(float duration = 0.5f)
@@ -384,7 +401,10 @@ namespace LLMUnitySamples
             {
                 if (chat[i].role != llmCharacter.playerName) continue;
                 string prompt = chat[i].content;
-                chat.RemoveRange(i, chat.Count - i);
+                // (what she said by herself since then was no reply)
+                chat.RemoveAt(i);
+                int reply = chat.FindIndex(i, m => m.role == llmCharacter.AIName);
+                if (reply >= 0) chat.RemoveAt(reply);
                 RecentTalk.RemoveLast();
                 if (!string.IsNullOrEmpty(llmCharacter.save)) _ = llmCharacter.Save(llmCharacter.save);
                 return prompt;
@@ -394,6 +414,7 @@ namespace LLMUnitySamples
 
         void RebuildBubbles()
         {
+            rebuild = false;
             ClearBubbles();
             ShowLoadedMessages();
         }
@@ -423,6 +444,7 @@ namespace LLMUnitySamples
         public void ClearDialogue()
         {
             RecentTalk.Clear();
+            AIReactions.ForgetLines();
             if (!isActiveAndEnabled)
             {
                 llmCharacter.ClearChat();
@@ -461,6 +483,9 @@ namespace LLMUnitySamples
 
         /// <summary>Whether a reply is still being generated.</summary>
         public bool Busy => chatTask != null && !chatTask.IsCompleted;
+
+        /// <summary>Whether the model is still reading the chat so far.</summary>
+        public bool WarmingUp => warmUpTask != null && !warmUpTask.IsCompleted;
 
         /// <summary>
         /// Removes the shown messages (the chat history itself is the LLMCharacter's: clear it there).

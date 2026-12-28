@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Settings > AI > Reaction settings: a page like the lighting page (a copy of it), with the reactions' timings and
-/// chances (SaveLoadHandler.SettingsData.reaction*), read by AvatarRandomMessages and OllamaReactions.
+/// chances (SaveLoadHandler.SettingsData.reaction*), read by AvatarRandomMessages and AIReactions.
 /// </summary>
 public static class ReactionSettingsMenu
 {
@@ -106,7 +106,7 @@ public static class ReactionSettingsMenu
         Subtitle("POSES");
         Slider("CHANCE OF A LINE", "The chance of a line when she starts a pose: dragged, dancing, sitting on a window, napping, eating.", 0f, 100f, true,
             () => Data.reactionPoseChance, v => Data.reactionPoseChance = Mathf.RoundToInt(v), Percent);
-        Slider("SAME POSE AGAIN AFTER", "Ollama writes a new line for the same pose only after this long (a preset line is used meanwhile).", 0f, 120f, true,
+        Slider("SAME POSE AGAIN AFTER", "The AI writes a new line for the same pose only after this long (a preset line is used meanwhile).", 0f, 120f, true,
             () => Data.reactionPoseCooldown, v => Data.reactionPoseCooldown = v, Seconds);
         Slider("PAUSE BETWEEN BUBBLES", "After a bubble, poses get no line for this long.", 0f, 30f, true,
             () => Data.reactionSpacing, v => Data.reactionSpacing = v, Seconds);
@@ -120,19 +120,19 @@ public static class ReactionSettingsMenu
             () => Data.reactionTouchCooldown, v => Data.reactionTouchCooldown = v, Seconds);
 
         Subtitle("WHAT YOU DO");
-        Toggle("YOUR WINDOW", "Ollama learns which app you work in and its window's title (the focused window), so her lines " +
+        Toggle("YOUR WINDOW", "The AI learns which app you work in and its window's title (the focused window), so her lines " +
             "can be about what you do. Titles can show what you read or write: turn it off to keep them to yourself.",
             () => Data.reactionFocusedWindow, v => Data.reactionFocusedWindow = v);
 
-        Subtitle("BUBBLE AND OLLAMA");
+        Subtitle("BUBBLE AND AI");
         Slider("BUBBLE SHOWS FOR", "How long a line stays on screen once written.", 3f, 30f, true,
             () => Data.reactionBubbleSeconds, v => Data.reactionBubbleSeconds = v, Seconds);
-        Slider("TIME BETWEEN REQUESTS", "The shortest time between two requests to Ollama (of any kind).", 0f, 30f, true,
+        Slider("TIME BETWEEN REQUESTS", "The shortest time between two requests to the AI (of any kind).", 0f, 30f, true,
             () => Data.reactionOllamaInterval, v => Data.reactionOllamaInterval = v, Seconds);
         Slider("LINES TO REMEMBER", "Her last lines go with each request so she doesn't repeat herself (bigger models handle more). " +
             "After she mentions the time, it is left out for this many lines.", 0f, 20f, true,
             () => Data.reactionRecentLines, v => Data.reactionRecentLines = Mathf.RoundToInt(v), v => $"{Mathf.RoundToInt(v)}");
-        Slider("GIVE UP AFTER", "When Ollama takes longer than this, the preset line is shown (or nothing).", 5f, 60f, true,
+        Slider("GIVE UP AFTER", "When the AI takes longer than this, the preset line is shown (or nothing).", 5f, 60f, true,
             () => Data.reactionOllamaTimeout, v => Data.reactionOllamaTimeout = v, Seconds);
 
         lowest = y;

@@ -211,7 +211,7 @@ public class SaveLoadHandler : MonoBehaviour
         public string ollamaParameters = string.Empty;
         // chat engine when the chat opens: "ask", "llmunity" or "ollama" (ChatEngineSelector)
         public string chatEngine = "ask";
-        // reactions (AvatarRandomMessages): written by an Ollama model instead of the preset lines
+        // reactions (AvatarRandomMessages): written by the chat's engine instead of the preset lines (not while that is "ask")
         public bool llmReactions = false;
         // Ollama model for the reactions; empty: the chat's model
         public string reactionModel = string.Empty;
@@ -233,7 +233,7 @@ public class SaveLoadHandler : MonoBehaviour
         // her last lines sent with each request (so she doesn't repeat herself); also how many lines the time is left
         // out of the prompt after she mentioned it
         public int reactionRecentLines = 6;
-        // tell Ollama the app and title of the window the user works in (the focused one)
+        // tell the AI the app and title of the window the user works in (the focused one)
         public bool reactionFocusedWindow = true;
         public bool allowHyprlandMonitorSitting = false;
         // native Wayland on Hyprland: show the avatar on every workspace instead of the one it was dropped on

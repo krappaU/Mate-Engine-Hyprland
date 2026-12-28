@@ -52,8 +52,8 @@ public class AvatarRandomMessages : MonoBehaviour
 
     [SerializeField] private string inspectorEvent;
 
-    [Header("Ollama reactions (Settings > AI > Reactions)")]
-    [Tooltip("Seconds before Ollama writes another line for the same state (the preset lines are used meanwhile)")]
+    [Header("AI reactions (Settings > AI > Reactions)")]
+    [Tooltip("Seconds before the AI writes another line for the same state (the preset lines are used meanwhile)")]
     public float stateCooldown = 20f;
     [Tooltip("Seconds the cursor must have stayed on her before a head pat, a hover, ... gets a line (a click, a poke, needs none)")]
     public float interactionDwell = 1.5f;
@@ -68,8 +68,8 @@ public class AvatarRandomMessages : MonoBehaviour
     [Tooltip("Minutes without input after which the user counts as away (no idle lines; a welcome back when they return)")]
     public float awayAfterMinutes = 5f;
 
-    // states that get a line from Ollama only (they have no preset lines)
-    static readonly string[] ollamaOnlyStates = { "Sleeping", "Eat", "Drink", "Hang" };
+    // states that get a line from the AI only (they have no preset lines)
+    static readonly string[] aiOnlyStates = { "Sleeping", "Eat", "Drink", "Hang" };
     static readonly string[] idleThemes =
     {
         "Nothing special is happening. Make a small remark to the user.",
@@ -92,7 +92,7 @@ public class AvatarRandomMessages : MonoBehaviour
     // the state of the last reaction check: reactions come on entering a state, not on every clip change in it
     private string lastReactionState;
 
-    // a reaction being written by Ollama (Settings > AI > Reactions)
+    // a reaction being written by the AI (Settings > AI > Reactions)
     private System.Threading.CancellationTokenSource reactionCts;
     private int reactionId;
 
@@ -151,7 +151,7 @@ public class AvatarRandomMessages : MonoBehaviour
         SyncSettings();
         if (fastMode)
         {
-            // for trying the Ollama reactions: idle lines every ~6 s, away after 15 s, short cooldowns
+            // for trying the AI reactions: idle lines every ~6 s, away after 15 s, short cooldowns
             idleInterval = 6f;
             idleChance = 100;
             reactionSpacing = 2f;
@@ -272,8 +272,8 @@ public class AvatarRandomMessages : MonoBehaviour
     {
         foreach (var m in messages)
             if (m.onActive && !string.IsNullOrEmpty(m.state) && current.IsName(m.state)) return m.state;
-        if (OllamaReactions.Enabled)
-            foreach (var s in ollamaOnlyStates)
+        if (AIReactions.Enabled)
+            foreach (var s in aiOnlyStates)
                 if (current.IsName(s)) return s;
         return null;
     }
@@ -297,11 +297,11 @@ public class AvatarRandomMessages : MonoBehaviour
         if (UnityEngine.Random.Range(0, 100) >= onActiveChance) { LogReaction(state, "skipped (chance)"); return; }
         var candidates = messages.FindAll(m => m.onActive && m.state == state && IsMessageAllowedByGender(m));
         string preset = candidates.Count > 0 ? ResolveText(candidates[UnityEngine.Random.Range(0, candidates.Count)]) : null;
-        string happened = OllamaReactions.DescribeState(state);
+        string happened = AIReactions.DescribeState(state);
         string key = "state:" + state;
-        if (happened != null && OllamaReactions.CanRequest(key, stateCooldown))
+        if (happened != null && AIReactions.CanRequest(key, stateCooldown))
         {
-            _ = ShowOllamaReaction(new OllamaReactions.Request
+            _ = ShowAIReaction(new AIReactions.Request
             {
                 Key = key,
                 Happened = happened,
@@ -310,7 +310,7 @@ public class AvatarRandomMessages : MonoBehaviour
                 WithContext = state == "WindowSit",
             }, preset, true);
             bubbleIsDrag = state == "Drag";
-            LogReaction(state, "Ollama");
+            LogReaction(state, ChatEngineSelector.Current);
         }
         else if (preset != null)
         {
@@ -318,14 +318,14 @@ public class AvatarRandomMessages : MonoBehaviour
             bubbleIsDrag = state == "Drag";
             LogReaction(state, "preset line");
         }
-        else LogReaction(state, "skipped (Ollama busy or cooling down, no preset)");
+        else LogReaction(state, "skipped (AI not ready, busy or cooling down, no preset)");
     }
 
     static void LogReaction(string state, string what) => Debug.Log($"[Reactions] {state}: {what}");
 
     void OnInteraction(string kind)
     {
-        if (!enableRandomMessages || !OllamaReactions.Enabled || !touchOn) return;
+        if (!enableRandomMessages || !AIReactions.Enabled || !touchOn) return;
         if ((isBubbleActive && !bubbleIsIdle) || away || IsBlockedByObjects()) { LogReaction(kind, "skipped (bubble showing or menu open)"); return; }
         string happened = kind switch
         {
@@ -340,7 +340,7 @@ public class AvatarRandomMessages : MonoBehaviour
         };
         // one cooldown for all cursor interactions
         if (happened == null) return;
-        if (!OllamaReactions.CanRequest("cursor", interactionCooldown)) { LogReaction(kind, "skipped (Ollama busy or cooling down)"); return; }
+        if (!AIReactions.CanRequest("cursor", interactionCooldown)) { LogReaction(kind, "skipped (AI not ready, busy or cooling down)"); return; }
         // not every flick of the mouse: only when the cursor stayed on her (a poke is a click, meant anyway)
         bool poke = kind == CursorInteractions.PokeHead || kind == CursorInteractions.PokeBody;
         if (!poke && cursorInteractions.OnCharacterSeconds < interactionDwell)
@@ -350,8 +350,8 @@ public class AvatarRandomMessages : MonoBehaviour
             LogReaction(kind, "waiting for the cursor to stay");
             return;
         }
-        LogReaction(kind, "Ollama");
-        _ = ShowOllamaReaction(new OllamaReactions.Request
+        LogReaction(kind, ChatEngineSelector.Current);
+        _ = ShowAIReaction(new AIReactions.Request
         {
             Key = "cursor",
             Happened = happened,
@@ -365,19 +365,19 @@ public class AvatarRandomMessages : MonoBehaviour
     {
         string theme;
         do theme = idleThemes[UnityEngine.Random.Range(0, idleThemes.Length)];
-        while (OllamaReactions.TimeMentionedRecently && theme.Contains("time of day"));
+        while (AIReactions.TimeMentionedRecently && theme.Contains("time of day"));
         return theme;
     }
 
     void TryIdleLine()
     {
         if (!idleLinesOn) return;
-        if (!enableRandomMessages || !OllamaReactions.Enabled || isBubbleActive || away || IsBlockedByObjects()) return;
+        if (!enableRandomMessages || !AIReactions.Enabled || isBubbleActive || away || IsBlockedByObjects()) return;
         // any pose, but not while she is held
         if (avatarAnimator == null || IsHeld() || avatarAnimator.GetCurrentAnimatorStateInfo(0).IsName("Drag")) return;
         if (UnityEngine.Random.Range(0, 100) >= idleChance) return;
-        if (!OllamaReactions.CanRequest("idle", idleInterval)) return;
-        _ = ShowOllamaReaction(new OllamaReactions.Request
+        if (!AIReactions.CanRequest("idle", idleInterval)) return;
+        _ = ShowAIReaction(new AIReactions.Request
         {
             Key = "idle",
             Happened = PickIdleTheme(),
@@ -425,13 +425,13 @@ public class AvatarRandomMessages : MonoBehaviour
     void WelcomeBack(float minutes)
     {
         if (!welcomeBackOn) return;
-        if (!enableRandomMessages || !OllamaReactions.Enabled || IsBlockedByObjects()) return;
-        if (!OllamaReactions.CanRequest("welcome", 60f)) return;
+        if (!enableRandomMessages || !AIReactions.Enabled || IsBlockedByObjects()) return;
+        if (!AIReactions.CanRequest("welcome", 60f)) return;
         RemoveBubble(BubbleExit.DriftAway);
         string duration = minutes < 1.5f ? "about a minute"
             : minutes < 90f ? $"about {Mathf.RoundToInt(minutes)} minutes"
             : $"about {minutes / 60f:0.#} hours";
-        _ = ShowOllamaReaction(new OllamaReactions.Request
+        _ = ShowAIReaction(new AIReactions.Request
         {
             Key = "welcome",
             Happened = $"The user was away from the computer for {duration} and just came back.",
@@ -546,10 +546,10 @@ public class AvatarRandomMessages : MonoBehaviour
     }
 
     /// <summary>
-    /// Asks Ollama for a line and shows it (the preset one if Ollama fails). With <paramref name="placeholder"/> a
+    /// Asks the chat engine for a line and shows it (the preset one if that fails). With <paramref name="placeholder"/> a
     /// "..." bubble shows at once; otherwise the line shows when it is there, unless another bubble came meanwhile.
     /// </summary>
-    async System.Threading.Tasks.Task ShowOllamaReaction(OllamaReactions.Request request, string preset, bool placeholder,
+    async System.Threading.Tasks.Task ShowAIReaction(AIReactions.Request request, string preset, bool placeholder,
         bool replaceIdle = false, bool idle = false)
     {
         if (placeholder)
@@ -562,7 +562,7 @@ public class AvatarRandomMessages : MonoBehaviour
         int id = ++reactionId;
         reactionCts?.Cancel();
         reactionCts = new System.Threading.CancellationTokenSource();
-        string line = await OllamaReactions.Generate(request, reactionCts.Token);
+        string line = await AIReactions.Generate(request, reactionCts.Token);
         // removed, replaced, switched off or disabled meanwhile
         if (this == null || id != reactionId) return;
         if (!enableRandomMessages || !isActiveAndEnabled)
@@ -578,13 +578,13 @@ public class AvatarRandomMessages : MonoBehaviour
             else
             {
                 StartStreaming(text);
-                if (text == line) ChatOllama.AddReaction(line);
+                if (text == line) AIReactions.AddToChat(line);
             }
         }
         else if (!string.IsNullOrEmpty(text) && (!isBubbleActive || (replaceIdle && bubbleIsIdle)) && !IsBlockedByObjects())
         {
             ShowText(text, idle);
-            if (text == line) ChatOllama.AddReaction(line);
+            if (text == line) AIReactions.AddToChat(line);
         }
     }
 

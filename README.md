@@ -150,9 +150,13 @@ your own machine. Each avatar can have her own character: the system prompt is k
   your own prompts too). Editing the prompt gives the current model its own. A changed prompt
   counts from the next message or reaction, and she starts over with it: what was said before stays in the chat, but
   the model doesn't get it anymore.
-- **Reactions written by Ollama** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
-  from an Ollama model (Settings > AI > Reaction model; a small one is fast enough), in the character of the chat's
-  system prompt:
+- **The built-in engine** (LLMUnity) needs its model, which the releases don't include: `llama-3.2-3b-instruct-q4_k_m.gguf`,
+  in `MateEngineX_Data/StreamingAssets` of the installation.
+- **Reactions written by the AI** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
+  from the chat engine you picked, Ollama or the built-in one, in the character of the chat's system prompt. While
+  Chat engine is set to "Ask", there are only the preset lines. Ollama can use another model for them than for the chat
+  (Settings > AI > Reaction model; a small one is fast enough); the built-in engine is started by the first reaction, with
+  preset lines until its model is loaded. She comments:
   - when dragged (once per drag), dancing, napping, fed, or put down on a window (with the pose and the window's app
     and title); poses taken while still held wait until she is let go;
   - for cursor gestures in any pose, once the cursor has stayed on her for a moment: head pats, the cursor resting
@@ -162,13 +166,13 @@ your own machine. Each avatar can have her own character: the system prompt is k
     Reaction settings;
   - a welcome back after 5 minutes without input (no idle lines meanwhile).
 
-  Requests are rate-limited (one at a time, 3 s apart, cooldowns per kind); the preset line is shown when Ollama is
+  Requests are rate-limited (one at a time, 3 s apart, cooldowns per kind); the preset line is shown when the AI is
   busy, slow or off. The bubble shows beside her face, on the side and above or below where it fits on the monitor;
   a bubble replaced by a new one drifts away and fades. The timings and chances are in Settings > AI > Reaction
   settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
   prompt for that many lines. A radial menu item pauses and resumes the reactions.
 
-  Chat and reactions know of each other: what she says by herself is in the Ollama chat too, so you can answer it, and
+  Chat and reactions know of each other: what she says by herself is in the chat too, so you can answer it, and
   her reactions know what you chatted about in the last half hour.
 
 </details>

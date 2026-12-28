@@ -553,7 +553,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         busy = false;
         waitingReactions.Clear();
         RecentTalk.Clear();
-        OllamaReactions.ForgetLines();
+        AIReactions.ForgetLines();
         failedPrompt = null;
         while (tokenQueue.TryDequeue(out _)) { }
         Ollama.InitChat(maxMessages > 0 ? maxMessages : 100);

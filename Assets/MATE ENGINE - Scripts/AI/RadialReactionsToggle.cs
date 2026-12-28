@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// A radial menu item that pauses and resumes the reactions (Settings > Event based messages): a quick way to stop
-/// the chatter, and the Ollama requests that come with it. Added next to Chat at runtime (RadialMenuItems).
+/// the chatter, and the AI requests that come with it. Added next to Chat at runtime (RadialMenuItems).
 /// </summary>
 public class RadialReactionsToggle : MonoBehaviour
 {
