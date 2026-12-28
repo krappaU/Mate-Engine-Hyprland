@@ -45,15 +45,6 @@ Not done yet: new accounts are closed or take several steps of mail back and for
 
 ## Updating for a new release
 
-For `5.0.0-wayland6`, the first release under the new name, `PKGBUILD` also needs:
-
-- `pkgname=mate-engine-wayland-bin`, `_pkgname=mate-engine-wayland`, `_archive="MateEngineX-Wayland_${_version}.tar.gz"`,
-  `Mate-Engine-Wayland` in the addresses, and the icon's name `mateengine-wayland`,
-- `provides`, `conflicts` and `replaces`, and the link for the old command, as in `PKGBUILD.local`,
-- the X11 libraries (`libx11`, `libxcomposite`...) and the "X11 mode" lines taken out, `libglvnd` added.
-
-Then, as for every release:
-
 1. Set `_version` (the release archive's version, e.g. `5.0.0-wayland6`) and `pkgver` (the same with `-`
    replaced by `.`), reset `pkgrel=1`. Set the same `pkgver` in `PKGBUILD.local`.
 2. `updpkgsums` (from `pacman-contrib`), then `makepkg --printsrcinfo > .SRCINFO`.

@@ -35,8 +35,7 @@ In GitHub: Actions > **Release** > Run workflow, on `main` (or the branch to rel
    their `.sha256` files: a draft by default, to edit the notes and publish by hand.
 
 Once it is published, update the Arch package ([`aur/README.md`](aur/README.md)) and the Nix one
-([`nix/README.md`](nix/README.md)): both name a release and its checksum. They still have the old name, as release 5 does:
-the first release under the new one changes it, see there.
+([`nix/README.md`](nix/README.md)): both name a release and its checksum.
 
 The first build imports the whole project, about 1.5 hours; later ones restore Unity's Library from the previous
 release on the same branch. When the Personal license expires, the build fails at activation: activate it again in

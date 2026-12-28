@@ -13,6 +13,7 @@ depends=(
     'glib2'
     'gtk3'
     'libayatana-appindicator'
+    'libglvnd'
     'libpulse'
     'libxkbcommon'
     'vulkan-icd-loader'

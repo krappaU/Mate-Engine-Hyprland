@@ -1,14 +1,14 @@
 # Maintainer: krappaU <krappaU at users dot noreply dot github dot com>
 # This file is all you need: put it in an empty folder and run `makepkg -si` there. It downloads the release from GitHub.
-pkgname=mate-engine-hyprland-bin
-_pkgname=mate-engine-hyprland
-pkgver=5.0.0.hyprland5
-_version=5.0.0-hyprland5
+pkgname=mate-engine-wayland-bin
+_pkgname=mate-engine-wayland
+pkgver=5.0.0.wayland6
+_version=5.0.0-wayland6
 _tag=X${_version}
 pkgrel=1
-pkgdesc="MateEngine desktop pet with custom VRM support, native Wayland on Hyprland (fork of the unofficial Linux port)"
+pkgdesc="MateEngine desktop pet with custom VRM support, for Wayland desktops (fork of the unofficial Linux port)"
 arch=('x86_64')
-url="https://github.com/krappaU/Mate-Engine-Hyprland"
+url="https://github.com/krappaU/Mate-Engine-Wayland"
 license=('LicenseRef-MateEngine-Pro-License')
 depends=(
     'bash'
@@ -16,48 +16,44 @@ depends=(
     'glib2'
     'gtk3'
     'libayatana-appindicator'
+    'libglvnd'
     'libpulse'
-    'libx11'
-    'libxcomposite'
-    'libxcursor'
-    'libxdamage'
-    'libxext'
-    'libxi'
-    'libxinerama'
     'libxkbcommon'
-    'libxrandr'
-    'libxrender'
-    'libxss'
-    'libxxf86vm'
     'vulkan-icd-loader'
     'wayland'
 )
+makedepends=('patchelf')
 optdepends=(
-    'hyprland: native Wayland mode (layer-shell avatar, no window rules needed)'
     'pipewire-pulse: dancing to audio with PipeWire'
     'xdg-desktop-portal: desktop ambient light where wlr-screencopy is not available'
-    'mesa-utils: transparent background in X11 mode (glxinfo)'
-    'xorg-xdpyinfo: transparent background in X11 mode if glxinfo fails'
 )
+# its name before release 6
+provides=('mate-engine-hyprland-bin')
+conflicts=('mate-engine-hyprland-bin')
+replaces=('mate-engine-hyprland-bin')
 options=('!strip' '!debug')
-_archive="MateEngineX-Hyprland_${_version}.tar.gz"
+_archive="MateEngineX-Wayland_${_version}.tar.gz"
 source=("${_archive}::${url}/releases/download/${_tag}/${_archive}"
-        "${_pkgname}-${_version}.desktop::https://raw.githubusercontent.com/krappaU/Mate-Engine-Hyprland/${_tag}/packaging/aur/${_pkgname}.desktop")
-sha256sums=('cd23eafe7aed9fbebff5769489a3c1643f99b288758c2f78609773510a6a366b'
-            '1b08971800e7cc4b9542ac05d60dc8c7faf10362427679797100cee79a007af4')
+        "${_pkgname}-${_version}.desktop::https://raw.githubusercontent.com/krappaU/Mate-Engine-Wayland/${_tag}/packaging/aur/${_pkgname}.desktop")
+sha256sums=('7a8550f47969f4bbf39dd97c0935f05f67ccfd56aecb8e7bb2022ab93064f797'
+            'b8032a3a4417c9e277b3ab46d137cce564139cc2bf537ec9cb79a9341f30b26e')
 
 package() {
     install -dm755 "${pkgdir}/opt/${_pkgname}"
     cp -r "${srcdir}/MateEngineX/Payload/." "${pkgdir}/opt/${_pkgname}/"
     chmod 755 "${pkgdir}/opt/${_pkgname}/launch.sh" "${pkgdir}/opt/${_pkgname}/MateEngineX.x86_64"
+    # release 6 has the file dialog's library marked as needing an executable stack, which glibc 2.41 and later refuse
+    patchelf --clear-execstack "${pkgdir}/opt/${_pkgname}/MateEngineX_Data/Plugins/libStandaloneFileBrowser.so"
 
     install -dm755 "${pkgdir}/usr/bin"
     ln -s "/opt/${_pkgname}/launch.sh" "${pkgdir}/usr/bin/${_pkgname}"
+    # the command before release 6, for configs that start it
+    ln -s "${_pkgname}" "${pkgdir}/usr/bin/mate-engine-hyprland"
 
     install -Dm644 "${srcdir}/${_pkgname}-${_version}.desktop" "${pkgdir}/usr/share/applications/${_pkgname}.desktop"
-    # hicolor, as "mateengine-hyprland": icon themes have a "mate" icon, which "mate-engine-hyprland" fell back to
+    # hicolor, as "mateengine-wayland": icon themes have a "mate" icon, which "mate-engine-wayland" fell back to
     install -Dm644 "${pkgdir}/opt/${_pkgname}/MateEngineX_Data/Resources/UnityPlayer.png" \
-        "${pkgdir}/usr/share/icons/hicolor/128x128/apps/mateengine-hyprland.png"
+        "${pkgdir}/usr/share/icons/hicolor/128x128/apps/mateengine-wayland.png"
 
     install -Dm644 "${srcdir}/MateEngineX/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
     install -Dm644 "${srcdir}/MateEngineX/NOTICE.txt" "${pkgdir}/usr/share/licenses/${pkgname}/NOTICE.txt"
