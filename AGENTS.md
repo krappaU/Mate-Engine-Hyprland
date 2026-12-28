@@ -27,7 +27,7 @@ shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayl
 | `Assets/Editor/CliBuilder.cs`, `PostBuildCopy.cs` | Batch build entry point; copies `launch.sh`/`install.sh` next to the build. |
 | `Tools/steam-clips.py` | For owners of the Steam version: writes its window animations from their own copy to `Assets/Private` (see below; README "If you own the Steam version"). The script is ours and public, what it writes never is. |
 | `docs/images/` | The README's pictures: taken in a nested Hyprland with a build without the private clips, bundled avatars only. |
-| `packaging/`, `.github/workflows/` | Releases: `release.yml` (run by hand with a version) builds the player with GameCI and creates the release, `build-packages.sh` makes the .deb and .rpm from the archive, `aur/` has the PKGBUILD. Release steps in `packaging/README.md`. |
+| `packaging/`, `.github/workflows/` | Releases: `release.yml` (run by hand with a version) builds the player with GameCI and creates the release, `build-packages.sh` makes the .deb and .rpm from the archive, `aur/` has the PKGBUILD, `nix/` the Nix package (published as the branch `nix`). Release steps in `packaging/README.md`. |
 
 ## Building
 
@@ -203,8 +203,8 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
 
 `bundleVersion` (`X5.0`, shown in the app) and the first part of release versions (`5.0.0-hyprland5`) name the upstream
 version the fork has caught up with; see `packaging/README.md`. What was backported and what was left out is listed in
-the README: keep that list up to date. `packaging/aur/PKGBUILD` and `.SRCINFO` name the last published release (they
-have its checksum): change them only after a release.
+the README: keep that list up to date. `packaging/aur/PKGBUILD`, `.SRCINFO` and `packaging/nix/package.nix` name the last
+published release (they have its checksum): change them only after a release.
 
 ## Commits
 

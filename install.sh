@@ -22,8 +22,8 @@ fi
 
 if grep -qE "arch|artix" /etc/os-release || { [ -f /etc/os-release ] && . /etc/os-release && [[ "$ID_LIKE" == *"arch"* ]]; }; then
     echo "This system is Arch-based.";
-    echo "Please install the AUR package instead (packaging/aur in the repository):";
-    echo "yay -S mate-engine-hyprland-bin";
+    echo "On Arch, please build the package instead. In an empty folder:"
+    echo "  curl -O https://raw.githubusercontent.com/krappaU/Mate-Engine-Hyprland/main/packaging/aur/PKGBUILD && makepkg -si"
     exit;
 fi
 

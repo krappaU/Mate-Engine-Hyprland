@@ -8,7 +8,8 @@ icon. None of them touches `/opt/MateEngineX` from `install.sh`.
 |---|---|---|
 | `mate-engine-hyprland_<v>-1_amd64.deb` | Debian, Ubuntu and derivatives | `build-packages.sh` (`dpkg-deb`) |
 | `mate-engine-hyprland-<v>-1.x86_64.rpm` | Fedora, openSUSE (dependencies are by soname) | `build-packages.sh` (`rpmbuild`, `rpm/mate-engine-hyprland.spec`) |
-| `mate-engine-hyprland-bin` | Arch (AUR) | [`aur/`](aur) |
+| `mate-engine-hyprland-bin` | Arch: the `PKGBUILD` alone is enough (not on the AUR for now) | [`aur/`](aur) |
+| `mate-engine-hyprland` | NixOS, Nix (in the Nix store, not `/opt`) | [`nix/`](nix) |
 
 `<v>` is the release version with `-` turned into `+` (and `_` into `.`): `5.0.0-hyprland5` becomes `5.0.0+hyprland5`.
 
@@ -30,7 +31,8 @@ In GitHub: Actions > **Release** > Run workflow, on `main` (or the branch to rel
 3. builds the `.deb` and `.rpm` and creates the release `X<version>` on the commit it built, with all of them and
    their `.sha256` files: a draft by default, to edit the notes and publish by hand.
 
-Then update the AUR package ([`aur/README.md`](aur/README.md)).
+Once it is published, update the Arch package ([`aur/README.md`](aur/README.md)) and the Nix one
+([`nix/README.md`](nix/README.md)): both name a release and its checksum.
 
 The first build imports the whole project, about 1.5 hours; later ones restore Unity's Library from the previous
 release on the same branch. When the Personal license expires, the build fails at activation: activate it again in

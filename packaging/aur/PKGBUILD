@@ -1,4 +1,5 @@
-# Maintainer: Your Name <you at example dot com>
+# Maintainer: krappaU <krappaU at users dot noreply dot github dot com>
+# This file is all you need: put it in an empty folder and run `makepkg -si` there. It downloads the release from GitHub.
 pkgname=mate-engine-hyprland-bin
 _pkgname=mate-engine-hyprland
 pkgver=5.0.0.hyprland5
@@ -41,7 +42,7 @@ optdepends=(
 options=('!strip' '!debug')
 _archive="MateEngineX-Hyprland_${_version}.tar.gz"
 source=("${_archive}::${url}/releases/download/${_tag}/${_archive}"
-        "${_pkgname}.desktop")
+        "${_pkgname}-${_version}.desktop::https://raw.githubusercontent.com/krappaU/Mate-Engine-Hyprland/${_tag}/packaging/aur/${_pkgname}.desktop")
 sha256sums=('cd23eafe7aed9fbebff5769489a3c1643f99b288758c2f78609773510a6a366b'
             '1b08971800e7cc4b9542ac05d60dc8c7faf10362427679797100cee79a007af4')
 
@@ -53,7 +54,7 @@ package() {
     install -dm755 "${pkgdir}/usr/bin"
     ln -s "/opt/${_pkgname}/launch.sh" "${pkgdir}/usr/bin/${_pkgname}"
 
-    install -Dm644 "${srcdir}/${_pkgname}.desktop" "${pkgdir}/usr/share/applications/${_pkgname}.desktop"
+    install -Dm644 "${srcdir}/${_pkgname}-${_version}.desktop" "${pkgdir}/usr/share/applications/${_pkgname}.desktop"
     # hicolor, as "mateengine-hyprland": icon themes have a "mate" icon, which "mate-engine-hyprland" fell back to
     install -Dm644 "${pkgdir}/opt/${_pkgname}/MateEngineX_Data/Resources/UnityPlayer.png" \
         "${pkgdir}/usr/share/icons/hicolor/128x128/apps/mateengine-hyprland.png"

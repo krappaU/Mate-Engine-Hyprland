@@ -47,10 +47,21 @@ launcher entry, and are removed like any other package.
 unpacked folder. It installs to `/opt/MateEngineX` and adds a `mateengine`
 command and a "Mate Engine" launcher entry (`install.sh --uninstall` removes them).
 
-**Arch Linux**: an AUR package (`mate-engine-hyprland-bin`) is prepared in [`packaging/aur`](packaging/aur). It
-installs to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command, next to the upstream `mateengine`
-package if you have it. To build and install a package from your own checkout instead, see
+**Arch Linux**: download one file and build the package with it. It isn't on the AUR for now.
+
+```bash
+mkdir -p mate-engine-hyprland && cd mate-engine-hyprland &&
+curl -O https://raw.githubusercontent.com/krappaU/Mate-Engine-Hyprland/main/packaging/aur/PKGBUILD &&
+makepkg -si
+```
+
+It needs `base-devel`, fetches the release and what it depends on, and installs like the packages above, next to the
+upstream `mateengine` package if you have it. To update, do the same again; to remove it,
+`sudo pacman -R mate-engine-hyprland-bin`. To build from your own checkout instead, see
 [Building from source](#building-from-source).
+
+**NixOS, Nix**: `nix run github:krappaU/Mate-Engine-Hyprland/nix` tries it without installing. To install it, see
+[`packaging/nix`](packaging/nix).
 
 Then start it from your launcher. To start it with Hyprland, run `mate-engine-hyprland` (or `mateengine`, if you used
 `install.sh`) from your config.

@@ -33,7 +33,7 @@ pkgbase = mate-engine-hyprland-bin
 	options = !strip
 	options = !debug
 	source = MateEngineX-Hyprland_5.0.0-hyprland5.tar.gz::https://github.com/krappaU/Mate-Engine-Hyprland/releases/download/X5.0.0-hyprland5/MateEngineX-Hyprland_5.0.0-hyprland5.tar.gz
-	source = mate-engine-hyprland.desktop
+	source = mate-engine-hyprland-5.0.0-hyprland5.desktop::https://raw.githubusercontent.com/krappaU/Mate-Engine-Hyprland/X5.0.0-hyprland5/packaging/aur/mate-engine-hyprland.desktop
 	sha256sums = cd23eafe7aed9fbebff5769489a3c1643f99b288758c2f78609773510a6a366b
 	sha256sums = 1b08971800e7cc4b9542ac05d60dc8c7faf10362427679797100cee79a007af4
 

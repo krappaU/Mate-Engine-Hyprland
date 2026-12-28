@@ -205,7 +205,8 @@ jobs:
             echo
             echo "- Debian, Ubuntu: \`sudo apt install ./mate-engine-hyprland_${pkgver}-1_amd64.deb\`"
             echo "- Fedora, openSUSE: \`sudo dnf install ./mate-engine-hyprland-${pkgver}-1.x86_64.rpm\` (\`zypper install\` on openSUSE)"
-            echo "- Arch: the AUR package \`mate-engine-hyprland-bin\`"
+            echo "- Arch: put [\`PKGBUILD\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/packaging/aur/PKGBUILD) in an empty folder and run \`makepkg -si\` there"
+            echo "- NixOS, Nix: \`nix run github:$GITHUB_REPOSITORY/nix\`"
             echo "- Others: unpack \`$ARCHIVE\` and run \`MateEngineX/install.sh\`"
             echo
             echo "SHA-256 of the archive: \`$sha\`"

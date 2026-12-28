@@ -1,23 +1,51 @@
-# AUR package: mate-engine-hyprland-bin
+# Arch package: mate-engine-hyprland-bin
 
 Binary package built from the GitHub release archive. Installs to `/opt/mate-engine-hyprland` with a
 `mate-engine-hyprland` command, a desktop entry and an icon. It doesn't conflict with the upstream `mateengine`
 package (different paths), but both share the same settings folder (`~/.config/unity3d/Shinymoon/MateEngineX`).
 
-## Publishing
+`PKGBUILD` downloads the release and the desktop entry, so users need only that one file (see the main README).
+`PKGBUILD.local` builds from this checkout with Unity instead.
 
-1. Fill in the `# Maintainer:` line in `PKGBUILD`.
-2. Check it builds: `makepkg -f` (and `namcap PKGBUILD *.pkg.tar.zst` if you have namcap).
-3. Push to the AUR:
+## Publishing on the AUR
+
+Not done yet: new accounts are closed or take several steps of mail back and forth (December 2026).
+
+1. Make an account on <https://aur.archlinux.org/register> (the [Arch news](https://archlinux.org/news/) say when it
+   opens again).
+2. Make an SSH key just for the AUR, and paste the line the second command prints into "SSH Public Key" in My Account:
    ```bash
-   git clone ssh://aur@aur.archlinux.org/mate-engine-hyprland-bin.git
-   cp PKGBUILD .SRCINFO mate-engine-hyprland.desktop mate-engine-hyprland-bin/
-   cd mate-engine-hyprland-bin && git add -A && git commit -m "Initial import" && git push
+   ssh-keygen -t ed25519 -f ~/.ssh/aur
+   cat ~/.ssh/aur.pub
    ```
+   and tell SSH to use it, in `~/.ssh/config`:
+   ```
+   Host aur.archlinux.org
+     IdentityFile ~/.ssh/aur
+     User aur
+   ```
+3. Clone the package, which doesn't exist yet: git warns that the repository is empty. The first connection asks about the
+   server's key: compare it with the fingerprints on the AUR's home page.
+   ```bash
+   git -c init.defaultBranch=master clone ssh://aur@aur.archlinux.org/mate-engine-hyprland-bin.git
+   ```
+4. Copy `PKGBUILD`, `.SRCINFO` and `LICENSE` into it (nothing else), then in the clone
+   set the name and email its commits show (public, and hard to change later), commit and push:
+   ```bash
+   git config user.name krappaU
+   git config user.email krappaU@users.noreply.github.com
+   git add PKGBUILD .SRCINFO LICENSE
+   git commit -m "Initial import: 5.0.0.hyprland5"
+   git push origin master
+   ```
+5. Say so in the main README, in `install.sh` (what it tells Arch users) and in the Arch line of the release notes
+   (`.github/workflows/release.yml`).
+
+`LICENSE` here (0BSD) is for these packaging files only, as the AUR recommends; the app has its own.
 
 ## Updating for a new release
 
 1. Set `_version` (the release archive's version, e.g. `5.0.0-hyprland5`) and `pkgver` (the same with `-`
-   replaced by `.`), reset `pkgrel=1`.
+   replaced by `.`), reset `pkgrel=1`. Set the same `pkgver` in `PKGBUILD.local`.
 2. `updpkgsums` (from `pacman-contrib`), then `makepkg --printsrcinfo > .SRCINFO`.
-3. `makepkg -f`, commit and push.
+3. `makepkg -f` to check that it builds, then commit and push: users download the file from `main`.

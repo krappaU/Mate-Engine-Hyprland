@@ -31,6 +31,7 @@ Assets/StreamingAssets/LLMManager.json.meta
 
 # Packaging artifacts (built by packaging scripts, not source)
 packaging/aur/*.tar.gz
+packaging/aur/mate-engine-hyprland-*.desktop
 packaging/aur/*.pkg.tar.zst
 packaging/aur/pkg/
 packaging/aur/src/
