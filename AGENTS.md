@@ -5,9 +5,9 @@ is.
 
 ## Project in one paragraph
 
-A Unity 6000.2.6f2 desktop pet (fork of the unofficial MateEngine Linux port), Linux only. On Hyprland it runs as a
-native Wayland client: Unity renders into its own window, which is kept in a hidden special workspace, and a C plugin
-shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayland on Wayland desktops).
+A Unity 6000.2.6f2 desktop pet (fork of the unofficial MateEngine Linux port), Linux only, Wayland only (made for
+Hyprland). It is a native Wayland client: Unity renders into its own window, which is kept in a hidden special workspace, and a C plugin
+shows the frames on a wlr-layer-shell surface. X11 support was removed after 5.0.0-hyprland5.
 
 ## Where things are
 
@@ -16,14 +16,14 @@ shows the frames on a wlr-layer-shell surface. Elsewhere it is an X11 app (XWayl
 | `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `libMEPreload.so` (`mepreload.c`): preloaded by `launch.sh`, works around a crash in Unity's Wayland backend. `make`, `make test`, `make install` (copies stripped builds to `Assets/Plugins/x86_64/`). |
 | `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
 | `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
-| `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: X11 calls, or the Hyprland integration when one is active. |
+| `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: her own surface through `WaylandLayerHost`; other windows, the pointer and workspaces through an `IWindowManagerImplementation` (`HyprlandManager`; `KWinManager` is an old one for KWin scripts, not used). Works without one, for her surface only. |
 | `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose, the occluder that hides what's behind the window. `AvatarWindowHandler.Moves.cs` (same class): walking along what she sits on, jumping (or floating) to another seat or a monitor's bottom by herself; `AvatarAutoMove` decides when and where. `AvatarWindowHandler.Bed.cs`: her bed (the macaron, the Sitting state) floating somewhere with her. `AvatarWindowHandler.Ground.cs`: her soles kept on the edge she stands on, whatever the idle or gesture. `AvatarWindowHandler.Spawn.cs`: where she starts (by a side of the screen). `AvatarWindowHandler.Preview.cs`: the Animations page's previews. `AvatarWindowHandler.Stand.cs`: put down standing near an edge, she steps onto it (and stays on a window that moves). `AvatarWindowHandler.Push.cs`: pushing away a floating window dropped over her. `AvatarWindowHandler.Lean.cs`: leaning on a window's side. `AvatarWindowHandler.Fall.cs`: falling when what holds her is gone; `.Leap.cs`: leaping from her seat; `.Follow.cs`: running after a dragged window; `.Squeeze.cs`: braced between two windows; `.Dance.cs`: standing up for a dance. Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
 | `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
 | `Assets/MATE ENGINE - Scripts/MMD/` | Upstream's MMD support (x5.0): `Pmx*` build an avatar from a `.pmx` (`VRMLoader.LoadPmx`), `Vmd*` play a `.vmd` in the dance player. Ours: `MmdWorkshop` (which files are MMD, songs from the mods and the Workshop), `MmdEncoding` (Shift-JIS from a table in `Resources/MmdShiftJis.bytes`: the Linux player has no code page 932, the editor does, so test in a player build), file names without regard to case in `PmxTextures`, `PmxRig.StandsFor`. |
 | `Assets/MATE ENGINE - Scripts/AI/` | AI chat and reactions: the chat engine setting (`ChatEngineSelector`), chat commands and buttons, Ollama-written reactions (`OllamaReactions`, used by `AvatarHandlers/AvatarRandomMessages.cs`), cursor gestures, bubble placement, the reaction settings page and radial menu item. The system prompt is per model (`AIPrompt`: in the settings, `ZomeAI_prompt.txt` for models without one); read it through `AIPrompt.Current`. The Ollama client is in `Assets/ollama-unity/`. |
 | `Assets/MATE ENGINE - Scripts/Settings/SettingsMenuLayout.cs`, `SettingsMenuTidy.cs` | Rows added to the hand-laid-out settings menu at runtime (copies of existing rows; the sections below move down), and its other runtime changes (Linux options in Window Feature, tooltips, removed upstream buttons). |
-| `launch.sh`, `install.sh`, `build.sh` | Launcher (picks native Wayland or X11), installer for release archives, CLI build. |
+| `launch.sh`, `install.sh`, `build.sh` | Launcher (native Wayland, Hyprland's runtime rules), installer for release archives, CLI build. |
 | `Assets/Editor/CliBuilder.cs`, `PostBuildCopy.cs` | Batch build entry point; copies `launch.sh`/`install.sh` next to the build. |
 | `Tools/steam-clips.py` | For owners of the Steam version: writes its window animations from their own copy to `Assets/Private` (see below; README "If you own the Steam version"). The script is ours and public, what it writes never is. |
 | `docs/images/` | The README's pictures: taken in a nested Hyprland with a build without the private clips, bundled avatars only. |
@@ -58,7 +58,7 @@ Test in a nested Hyprland instead:
 2. Start `Hyprland -c <config>` with `HYPRLAND_NO_SD_VARS=1`, then `hyprctl output create headless <NAME>` (on the
    nested instance) for outputs to test on.
 3. Point every command at the nested instance: `HYPRLAND_INSTANCE_SIGNATURE` and `WAYLAND_DISPLAY` set to its values,
-   checked before each command. Unset `DISPLAY` unless testing XWayland on the nested instance's own display.
+   checked before each command. Unset `DISPLAY`.
 4. Run the app with an isolated profile: private `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`,
    `XDG_RUNTIME_DIR` (keep the path short: Unix socket paths are limited to 108 bytes) and D-Bus session
    (`dbus-run-session`), and no PulseAudio/PipeWire, so the user's settings, tray and audio stay untouched.
@@ -75,7 +75,7 @@ Test in a nested Hyprland instead:
 
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
-`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_BACKEND=auto|wayland|x11`, `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<part of a clip name>` (always
+`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<part of a clip name>` (always
 that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`), `MATEENGINE_HANG=1` (she goes to hang under a top bar whenever there is one), `MATEENGINE_PEEK=1` (she goes to peek from a screen's side edge whenever she can), `MATEENGINE_LEAN=1` (she goes to lean on a window's side whenever there is one), `MATEENGINE_FOLLOW=1` (she follows every window dragged past her), `MATEENGINE_JUMP=leap` (always the leap), `MATEENGINE_BED=1` (every move is lying down on her bed or floating on with it). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 

@@ -47,18 +47,6 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: wm
-    attributes:
-      label: X11 or Wayland
-      description: Is your window manager based on X11 or Wayland?
-      options:
-        - "**Please Specify**"
-        - "X11"
-        - "Wayland"
-    validations:
-      required: true
-
   - type: checkboxes
     id: arch_btw
     attributes:

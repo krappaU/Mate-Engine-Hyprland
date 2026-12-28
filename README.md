@@ -7,8 +7,9 @@ dances, and answers when you talk to her. Bring your own character: VRM and MMD 
 
 This is a fork of [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port), the unofficial
 Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre/Mate-Engine) (a free alternative to Desktop Mate).
-On Hyprland it is a **native Wayland client**: no XWayland, no window rules, and clicks go through everything but her. On
-other desktops it runs as an X11 app, like the port it is based on.
+It is a **native Wayland client**: no XWayland, no window rules, and clicks go through everything but her. It runs on
+Hyprland. GNOME is not supported: it has no wlr-layer-shell, which she is shown with. X11 is not supported anymore: the last
+version for it is [5.0.0-hyprland5](https://github.com/krappaU/Mate-Engine-Hyprland/releases/tag/X5.0.0-hyprland5).
 
 It is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
 
@@ -74,10 +75,9 @@ Then start it from your launcher. To start it with Hyprland, run `mate-engine-hy
 
 ### Requirements
 
-- Hyprland for the native Wayland mode (tested with 0.57, Lua config). Any compositing X11 desktop works in X11 mode.
+- Hyprland (tested with 0.57, Lua config).
 - Vulkan drivers.
-- `gtk3 glib2 libayatana-appindicator libpulse dbus wayland libxkbcommon` and the X11 libraries the upstream port
-  lists (`libx11 libxext libxrender libxdamage libxcursor libxrandr libxcomposite`).
+- `gtk3 glib2 libayatana-appindicator libpulse dbus wayland libxkbcommon`.
 - `pipewire-pulse` (or PulseAudio) for the dancing feature.
 
 ## What she does
@@ -167,7 +167,7 @@ your own machine. Each avatar can have her own character: the system prompt is k
 
 ## On Hyprland
 
-There is nothing to set up. If you had rules for the XWayland version (float, no focus, special workspace, keep-on-top hooks,
+There is nothing to set up. If you had rules for an old version under XWayland (float, no focus, special workspace, keep-on-top hooks,
 hitbox scripts), remove them.
 
 - **Click-through to the pixel**: the empty space around her never catches clicks.
@@ -278,7 +278,6 @@ message instead of writing broken animations. To go back to a build without them
 
 | Variable | Default | |
 |---|---|---|
-| `MATEENGINE_BACKEND` | `auto` | `wayland` (native, Hyprland), `x11` (XWayland), or `auto`: native on Hyprland |
 | `MATEENGINE_LAYER_FPS` | Unity's frame rate | cap the rate frames are sent to the compositor |
 | `MATEENGINE_LAYER_DEBUG` | off | `1`: log input, presenter, window-sitting and reaction bubble decisions |
 | `MATEENGINE_LAYER_FULL_READBACK` | off | `1`: read back whole frames (if part of a menu ever goes missing) |
@@ -287,7 +286,7 @@ message instead of writing broken animations. To go back to a build without them
 
 More of them, for testing (forcing a walk, a jump, hanging, peeking or the bed), are in [AGENTS.md](AGENTS.md).
 
-Native mode renders with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-force-glcore` to use OpenGL instead).
+She is rendered with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-force-glcore` to use OpenGL instead).
 
 ## Building from source
 
