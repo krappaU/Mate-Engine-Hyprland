@@ -10,6 +10,7 @@ namespace VRM.SpringBone
         List<(Transform, SpringBoneJointInit, SpringBoneJointState)> m_joints = new();
         Dictionary<Transform, int> m_jointIndexMap = new();
         List<SphereCollider> m_colliders = new();
+        List<SpringBoneRelease.State> m_release = new(); // Mate Engine: per joint
 
         public void Setup(SceneInfo scene, bool force)
         {
@@ -24,6 +25,7 @@ namespace VRM.SpringBone
             }
             m_joints.Clear();
             m_jointIndexMap.Clear();
+            m_release.Clear();
 
             foreach (var go in scene.RootBones)
             {
@@ -173,13 +175,32 @@ namespace VRM.SpringBone
                 nextTail = transform.position + (nextTail - transform.position).normalized * init.Length;
 
                 // Collision
+                bool touched = false;
                 foreach (var collider in m_colliders)
                 {
                     if (collider.TryCollide(settings.HitRadius, scalingFactor, nextTail, out var posFromCollider))
                     {
                         // 長さをboneLengthに強制
                         nextTail = transform.position + ((Vector3)posFromCollider - transform.position).normalized * init.Length;
+                        touched = true;
                     }
+                }
+
+                // Mate Engine: caught on the wrong side of the colliders
+                while (m_release.Count <= i) m_release.Add(default);
+                if (VRMSpringBone.FreeCaughtBones)
+                {
+                    var release = m_release[i];
+                    bool parentHeld = transform.parent != null && m_jointIndexMap.TryGetValue(transform.parent, out int parentIndex)
+                        && parentIndex < i && m_release[parentIndex].Releasing;
+                    if (SpringBoneRelease.Step(ref release, deltaTime, transform.position, init.Length, parentRotation * init.LocalRotation * init.BoneAxis,
+                            release.Releasing ? state.CurrentTail : nextTail, touched, parentHeld, m_colliders, settings.HitRadius * scalingFactor, out var freeTail))
+                    {
+                        nextTail = freeTail;
+                        // (without the speed it had)
+                        state = new SpringBoneJointState(nextTail, nextTail);
+                    }
+                    m_release[i] = release;
                 }
 
                 // 状態更新

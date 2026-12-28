@@ -204,6 +204,9 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
 - Hearts (`AvatarHeartEffects`, upstream's, made at runtime instead of in the scene; pictures and sounds in
   `Resources/MateEngineHearts`): head pats and, on the big screen, stroking her face with the button held. They replace
   the scene's particle objects for the head regions and follow the particles setting.
+- Clothes (VRM 0 spring bones): `SpringBoneRelease` (in the VRM package) frees a skirt strip that got caught on the wrong side of
+  a leg's collider, which the solver never does by itself; `AvatarGravityController` gives cloth on raised arms some weight,
+  or a shoulder cape stands up like wings while she hangs.
 - `IKFix` pins the feet to the animation's IK goals in practically every state (the Eat Layer's IK pass rests in a
   state named "Idle", which it checks). Clips without IK goal curves (the converted walks, anything made by script)
   have their goals at the body's center: the legs fold up. It skips the Walk and Gesture states; do the same for new

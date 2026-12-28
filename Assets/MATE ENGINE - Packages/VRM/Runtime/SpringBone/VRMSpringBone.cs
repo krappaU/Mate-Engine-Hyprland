@@ -42,6 +42,9 @@ namespace VRM
         /// </summary>
         public Vector3 ExternalForce { get; set; }
 
+        /// <summary>Mate Engine: free bones caught on the wrong side of colliders (SpringBoneRelease).</summary>
+        public static bool FreeCaughtBones = true;
+
         public enum SpringBoneUpdateType
         {
             LateUpdate,

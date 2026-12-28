@@ -28,6 +28,8 @@ public class AvatarGravityController : MonoBehaviour
         // VRM0 spring bones
         springBones.AddRange(GetComponentsInChildren<VRMSpringBone>(true));
 
+        FindSleeves();
+
         // VRM1 spring joints
         springBoneJoints.AddRange(GetComponentsInChildren<VRM10SpringBoneJoint>(true));
 
@@ -56,7 +58,7 @@ public class AvatarGravityController : MonoBehaviour
         foreach (var spring in springBones)
         {
             if (spring != null)
-                spring.ExternalForce = currentForce;
+                spring.ExternalForce = currentForce + SleeveWeight(spring);
         }
 
         // VRM1: apply gravity dir/power and notify runtime
@@ -74,6 +76,34 @@ public class AvatarGravityController : MonoBehaviour
         }
 
         previousWindowPos = currentWindowPos;
+    }
+
+    // Cloth on her arms (a shoulder cape, sleeves) turns with them: with the arms up, as when she hangs from a bar, it
+    // stood up like wings, because most models give it no weight. It gets some, the more the higher the arm is above
+    // level; below that the model's own shape is right.
+    const float ClothWeight = 1.5f;
+
+    readonly Dictionary<VRMSpringBone, (Transform upper, Transform lower)> sleeves = new();
+
+    void FindSleeves()
+    {
+        var animator = GetComponentInChildren<Animator>();
+        if (animator == null || !animator.isHuman) return;
+        foreach (var (upperBone, lowerBone) in new[] { (HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm), (HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm) })
+        {
+            Transform upper = animator.GetBoneTransform(upperBone), lower = animator.GetBoneTransform(lowerBone);
+            if (upper == null || lower == null) continue;
+            foreach (var spring in springBones)
+                if (spring != null && spring.m_gravityPower <= 0f && spring.RootBones.Exists(b => b != null && b.IsChildOf(upper)))
+                    sleeves[spring] = (upper, lower);
+        }
+    }
+
+    Vector3 SleeveWeight(VRMSpringBone spring)
+    {
+        if (!sleeves.TryGetValue(spring, out var arm) || arm.upper == null || arm.lower == null) return Vector3.zero;
+        float raised = (arm.lower.position - arm.upper.position).normalized.y;
+        return raised > 0f ? Vector3.down * (raised * ClothWeight) : Vector3.zero;
     }
 
     void OnDrawGizmos()
