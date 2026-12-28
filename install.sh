@@ -23,7 +23,7 @@ fi
 if grep -qE "arch|artix" /etc/os-release || { [ -f /etc/os-release ] && . /etc/os-release && [[ "$ID_LIKE" == *"arch"* ]]; }; then
     echo "This system is Arch-based.";
     echo "On Arch, please build the package instead. In an empty folder:"
-    echo "  curl -O https://raw.githubusercontent.com/krappaU/Mate-Engine-Hyprland/main/packaging/aur/PKGBUILD && makepkg -si"
+    echo "  curl -O https://raw.githubusercontent.com/krappaU/Mate-Engine-Wayland/main/packaging/aur/PKGBUILD && makepkg -si"
     exit;
 fi
 

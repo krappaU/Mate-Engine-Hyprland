@@ -124,8 +124,7 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   hangs: don't size the window, the camera's ortho size or CanvasScaler references elsewhere without it in mind, and
   don't take the window's bottom for a fixed point. The window size setting (Normal, Big, Small) is a zoom.
 - Scene and prefab YAML can be edited by hand (fileID/guid references), carefully; keep `.meta` files with moved assets.
-- The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it), not
-  `AvatarAnimatorControllerV2.controller`. Its Walk and jump states come from `Assets/Editor/AddMoveStates.cs`
+- The avatars' animator controller is `AvatarAnimatorControllerV2 1.controller` (the scene's VRM loader uses it). Its Walk and jump states come from `Assets/Editor/AddMoveStates.cs`
   (`-executeMethod AddMoveStates.Run`; running it again changes nothing): Walk is a blend tree of the `Walk_*` clips
   in `Assets/MATE ENGINE - Animations/Walks`, one per `WalkIndex`, in the order of their names; each jump (`JumpKinds`)
   is `<name>Start`, `<name>Air` and `<name>Land` playing the clips in `Animations/Jumps`. It also adds Idle -> WindowSit on `isWindowSit` (WindowSit was only
@@ -239,7 +238,11 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
 
 ## Version
 
-`bundleVersion` (`X5.0`, shown in the app) and the first part of release versions (`5.0.0-hyprland5`) name the upstream
+The project was `Mate-Engine-Hyprland` until release 5 (`5.0.0-hyprland5`); the packages from 6 on (`5.0.0-wayland6`) replace the
+`mate-engine-hyprland` ones and keep that command. What is named after Hyprland in the code (`APIs/Hyprland`, settings like
+`allowHyprlandMonitorSitting`) is about Hyprland or in people's settings files: leave it.
+
+`bundleVersion` (`X5.0`, shown in the app) and the first part of release versions (`5.0.0-wayland6`) name the upstream
 version the fork has caught up with; see `packaging/README.md`. What was backported and what was left out is listed in
 the README: keep that list up to date. `packaging/aur/PKGBUILD`, `.SRCINFO` and `packaging/nix/package.nix` name the last
 published release (they have its checksum): change them only after a release.

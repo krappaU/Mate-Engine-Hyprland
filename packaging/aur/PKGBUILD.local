@@ -1,11 +1,11 @@
 # Local development package. Build from the repository with:
 #   makepkg -fsi -p PKGBUILD.local
-pkgname=mate-engine-hyprland-bin
-pkgver=5.0.0.hyprland5
+pkgname=mate-engine-wayland-bin
+pkgver=5.0.0.wayland6
 pkgrel=1
 pkgdesc="MateEngine desktop pet with custom VRM support, built from the local checkout"
 arch=('x86_64')
-url="https://github.com/krappaU/Mate-Engine-Hyprland"
+url="https://github.com/krappaU/Mate-Engine-Wayland"
 license=('LicenseRef-MateEngine-Pro-License')
 depends=(
     'bash'
@@ -19,10 +19,13 @@ depends=(
     'wayland'
 )
 optdepends=(
-    'hyprland: native Wayland mode (layer-shell avatar, no window rules needed)'
     'pipewire-pulse: dancing to audio with PipeWire'
     'xdg-desktop-portal: desktop ambient light where wlr-screencopy is not available'
 )
+# its name before release 6
+provides=('mate-engine-hyprland-bin')
+conflicts=('mate-engine-hyprland-bin')
+replaces=('mate-engine-hyprland-bin')
 options=('!strip' '!debug')
 source=()
 sha256sums=()
@@ -56,19 +59,21 @@ package() {
     [[ -x "$payload/MateEngineX.x86_64" ]] || error "Unity build did not produce the Linux player."
     [[ -f "$payload/launch.sh" ]] || error "Unity post-build step did not copy launch.sh."
 
-    install -dm755 "$pkgdir/opt/mate-engine-hyprland"
-    cp -a "$payload/." "$pkgdir/opt/mate-engine-hyprland/"
-    chmod 755 "$pkgdir/opt/mate-engine-hyprland/launch.sh" \
-        "$pkgdir/opt/mate-engine-hyprland/MateEngineX.x86_64"
+    install -dm755 "$pkgdir/opt/mate-engine-wayland"
+    cp -a "$payload/." "$pkgdir/opt/mate-engine-wayland/"
+    chmod 755 "$pkgdir/opt/mate-engine-wayland/launch.sh" \
+        "$pkgdir/opt/mate-engine-wayland/MateEngineX.x86_64"
 
     install -dm755 "$pkgdir/usr/bin"
-    ln -s "/opt/mate-engine-hyprland/launch.sh" "$pkgdir/usr/bin/mate-engine-hyprland"
+    ln -s "/opt/mate-engine-wayland/launch.sh" "$pkgdir/usr/bin/mate-engine-wayland"
+    # the command before release 6, for configs that start it
+    ln -s mate-engine-wayland "$pkgdir/usr/bin/mate-engine-hyprland"
 
-    install -Dm644 "$startdir/mate-engine-hyprland.desktop" \
-        "$pkgdir/usr/share/applications/mate-engine-hyprland.desktop"
-    # hicolor, as "mateengine-hyprland": icon themes have a "mate" icon, which "mate-engine-hyprland" fell back to
-    install -Dm644 "$pkgdir/opt/mate-engine-hyprland/MateEngineX_Data/Resources/UnityPlayer.png" \
-        "$pkgdir/usr/share/icons/hicolor/128x128/apps/mateengine-hyprland.png"
+    install -Dm644 "$startdir/mate-engine-wayland.desktop" \
+        "$pkgdir/usr/share/applications/mate-engine-wayland.desktop"
+    # hicolor, as "mateengine-wayland": icon themes have a "mate" icon, which "mate-engine-wayland" fell back to
+    install -Dm644 "$pkgdir/opt/mate-engine-wayland/MateEngineX_Data/Resources/UnityPlayer.png" \
+        "$pkgdir/usr/share/icons/hicolor/128x128/apps/mateengine-wayland.png"
 
     install -Dm644 "$project_root/LICENSE" \
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

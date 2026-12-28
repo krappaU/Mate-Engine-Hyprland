@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, e.g. 5.0.0-hyprland5 (tag X5.0.0-hyprland5)"
+        description: "Version, e.g. 5.0.0-wayland6 (tag X5.0.0-wayland6)"
         required: true
       draft:
         description: "Create it as a draft (edit the notes, then publish)"
@@ -43,8 +43,8 @@ jobs:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ ! "$VERSION" =~ ^[0-9][0-9._]*-hyprland([0-9]+)$ ]]; then
-            echo "::error::Version '$VERSION' doesn't look like 5.0.0-hyprland5"
+          if [[ ! "$VERSION" =~ ^[0-9][0-9._]*-wayland([0-9]+)$ ]]; then
+            echo "::error::Version '$VERSION' doesn't look like 5.0.0-wayland6"
             exit 1
           fi
           number="${BASH_REMATCH[1]}"
@@ -61,8 +61,8 @@ jobs:
           previous="$(git describe --tags --abbrev=0 --match 'X*' 2>/dev/null || true)"
           {
             echo "tag=$tag"
-            echo "title=Hyprland Release $number ($tag)"
-            echo "archive=MateEngineX-Hyprland_$VERSION.tar.gz"
+            echo "title=Wayland Release $number ($tag)"
+            echo "archive=MateEngineX-Wayland_$VERSION.tar.gz"
           } >> "$GITHUB_OUTPUT"
 
           # Draft notes: the commits since the previous release, to be edited before publishing.
@@ -196,15 +196,15 @@ jobs:
       - name: Create the release
         run: |
           sha="$(cut -d' ' -f1 "dist/$ARCHIVE.sha256")"
-          version="${ARCHIVE#MateEngineX-Hyprland_}"; version="${version%.tar.gz}"
+          version="${ARCHIVE#MateEngineX-Wayland_}"; version="${version%.tar.gz}"
           pkgver="${version//_/.}"; pkgver="${pkgver/-/+}"
           {
             cat dist/changes.md
             echo
             echo "### Install"
             echo
-            echo "- Debian, Ubuntu: \`sudo apt install ./mate-engine-hyprland_${pkgver}-1_amd64.deb\`"
-            echo "- Fedora, openSUSE: \`sudo dnf install ./mate-engine-hyprland-${pkgver}-1.x86_64.rpm\` (\`zypper install\` on openSUSE)"
+            echo "- Debian, Ubuntu: \`sudo apt install ./mate-engine-wayland_${pkgver}-1_amd64.deb\`"
+            echo "- Fedora, openSUSE: \`sudo dnf install ./mate-engine-wayland-${pkgver}-1.x86_64.rpm\` (\`zypper install\` on openSUSE)"
             echo "- Arch: put [\`PKGBUILD\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/packaging/aur/PKGBUILD) in an empty folder and run \`makepkg -si\` there"
             echo "- NixOS, Nix: \`nix run github:$GITHUB_REPOSITORY/nix\`"
             echo "- Others: unpack \`$ARCHIVE\` and run \`MateEngineX/install.sh\`"

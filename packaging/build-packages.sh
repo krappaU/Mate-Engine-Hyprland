@@ -2,9 +2,9 @@
 #
 # Builds the .deb and .rpm packages from a release archive.
 #
-#   packaging/build-packages.sh MateEngineX-Hyprland_<version>.tar.gz [output dir]
+#   packaging/build-packages.sh MateEngineX-Wayland_<version>.tar.gz [output dir]
 #
-# Both install what the AUR package installs: the build in /opt/mate-engine-hyprland, a mate-engine-hyprland
+# Both install what the AUR package installs: the build in /opt/mate-engine-wayland, a mate-engine-wayland
 # command, a desktop entry and an icon. They don't touch /opt/MateEngineX from install.sh.
 #
 # Needs dpkg-deb for the .deb and rpmbuild for the .rpm (Debian/Ubuntu: apt install rpm; Fedora: dnf install
@@ -13,20 +13,21 @@
 
 set -euo pipefail
 
-name=mate-engine-hyprland
+name=mate-engine-wayland
+oldname=mate-engine-hyprland  # the packages before release 6: these take their place
 here="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 
-archive="${1:?usage: $0 MateEngineX-Hyprland_<version>.tar.gz [output dir]}"
+archive="${1:?usage: $0 MateEngineX-Wayland_<version>.tar.gz [output dir]}"
 outdir="$(realpath -m "${2:-.}")"
 packager="${PACKAGER:-krappaU <krappaU@users.noreply.github.com>}"
 
-# MateEngineX-Hyprland_3.2.0_6-hyprland1.tar.gz -> 3.2.0_6-hyprland1 -> 3.2.0.6+hyprland1
-# ('_' isn't allowed in Debian versions, '-' in neither; the AUR package uses 3.2.0_6.hyprland1)
+# MateEngineX-Wayland_3.2.0_6-wayland1.tar.gz -> 3.2.0_6-wayland1 -> 3.2.0.6+wayland1
+# ('_' isn't allowed in Debian versions, '-' in neither; the AUR package uses 3.2.0_6.wayland1)
 release="$(basename "$archive")"
-release="${release#MateEngineX-Hyprland_}"
+release="${release#MateEngineX-Wayland_}"
 release="${release%.tar.gz}"
-if [[ ! "$release" =~ ^[0-9][0-9._]*-hyprland[0-9]+$ ]]; then
-    echo "Can't read the version from '$(basename "$archive")' (expected MateEngineX-Hyprland_<x.y.z_n>-hyprland<n>.tar.gz)" >&2
+if [[ ! "$release" =~ ^[0-9][0-9._]*-wayland[0-9]+$ ]]; then
+    echo "Can't read the version from '$(basename "$archive")' (expected MateEngineX-Wayland_<x.y.z_n>-wayland<n>.tar.gz)" >&2
     exit 1
 fi
 if tar -tzf "$archive" | grep 'PRIVATE_CLIPS_DO_NOT_PUBLISH$' >/dev/null; then
@@ -60,10 +61,12 @@ cp -a "$src/Payload" "$root/opt/$name"
 chmod -R u+rwX,go+rX,go-w "$root/opt/$name"
 chmod 755 "$root/opt/$name/launch.sh" "$root/opt/$name/MateEngineX.x86_64"
 ln -s "/opt/$name/launch.sh" "$root/usr/bin/$name"
+# the command before release 6, for configs that start it
+ln -s "$name" "$root/usr/bin/$oldname"
 install -Dm644 "$here/aur/$name.desktop" "$root/usr/share/applications/$name.desktop"
-# hicolor, as "mateengine-hyprland": icon themes have a "mate" icon, which "mate-engine-hyprland" fell back to
+# hicolor, as "mateengine-wayland": icon themes have a "mate" icon, which "mate-engine-wayland" fell back to
 install -Dm644 "$root/opt/$name/MateEngineX_Data/Resources/UnityPlayer.png" \
-    "$root/usr/share/icons/hicolor/128x128/apps/mateengine-hyprland.png"
+    "$root/usr/share/icons/hicolor/128x128/apps/mateengine-wayland.png"
 
 install_licenses() {  # <dir>
     install -Dm644 "$src/LICENSE" "$1/LICENSE"
@@ -72,10 +75,10 @@ install_licenses() {  # <dir>
     find "$1" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
 }
 
-summary="MateEngine desktop pet with custom VRM support, native Wayland on Hyprland"
+summary="MateEngine desktop pet with custom VRM support, for Wayland desktops"
 description="A desktop pet with custom VRM avatars, a fork of the unofficial MateEngine Linux port. It is a
-native Wayland client for Hyprland (a wlr-layer-shell surface, no window rules needed)."
-url="https://github.com/krappaU/Mate-Engine-Hyprland"
+native Wayland client (a wlr-layer-shell surface, no window rules needed) for Hyprland, KDE Plasma 6, Cinnamon and niri."
+url="https://github.com/krappaU/Mate-Engine-Wayland"
 mkdir -p "$outdir"
 
 if (( have_deb )); then
@@ -91,6 +94,9 @@ Maintainer: $packager
 Installed-Size: $(du -sk --exclude=DEBIAN "$deb" | cut -f1)
 Depends: libc6, libgtk-3-0t64 | libgtk-3-0, libglib2.0-0t64 | libglib2.0-0, libayatana-appindicator3-1,
  libpulse0, libxkbcommon0, libwayland-client0, libvulkan1, libgl1
+Provides: $oldname
+Conflicts: $oldname
+Replaces: $oldname
 Suggests: pipewire-pulse, xdg-desktop-portal
 Section: games
 Priority: optional

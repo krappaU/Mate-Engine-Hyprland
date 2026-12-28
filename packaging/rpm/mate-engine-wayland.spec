@@ -6,7 +6,7 @@
 %global _build_id_links none
 %define _binary_payload w6T.xzdio
 
-Name:           mate-engine-hyprland
+Name:           mate-engine-wayland
 Version:        %{me_version}
 Release:        %{me_release}
 Summary:        %{me_summary}
@@ -25,11 +25,14 @@ Requires:       libwayland-client.so.0()(64bit)
 Requires:       libvulkan.so.1()(64bit)
 Requires:       libGL.so.1()(64bit)
 Requires:       bash
+# Its name before release 6.
+Provides:       mate-engine-hyprland = %{version}-%{release}
+Obsoletes:      mate-engine-hyprland < 5.0.1
 Suggests:       xdg-desktop-portal
 
 %description
 A desktop pet with custom VRM avatars, a fork of the unofficial MateEngine Linux port. It is a native
-Wayland client for Hyprland (a wlr-layer-shell surface, no window rules needed).
+Wayland client (a wlr-layer-shell surface, no window rules needed) for Hyprland, KDE Plasma 6, Cinnamon and niri.
 
 %install
 mkdir -p %{buildroot}
@@ -38,6 +41,7 @@ cp -a %{me_root}/. %{buildroot}/
 %files
 /opt/%{name}
 %{_bindir}/%{name}
+%{_bindir}/mate-engine-hyprland
 %{_datadir}/applications/%{name}.desktop
-%{_datadir}/icons/hicolor/128x128/apps/mateengine-hyprland.png
+%{_datadir}/icons/hicolor/128x128/apps/mateengine-wayland.png
 %license %{_datadir}/licenses/%{name}

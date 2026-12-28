@@ -1,6 +1,6 @@
-# Mate Engine for Hyprland
+# Mate Engine for Wayland
 
-**A desktop pet that lives on your Hyprland desktop.** She sits on your windows, jumps between them, hangs from your bar,
+**A desktop pet that lives on your Linux desktop.** She sits on your windows, jumps between them, hangs from your bar,
 dances, and answers when you talk to her. Bring your own character: VRM and MMD models both work.
 
 ![Three avatars on a Hyprland desktop: one sits on a window, one rests on her macaron bed, one lies on another window](docs/images/desktop.webp)
@@ -9,7 +9,7 @@ This is a fork of [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Ma
 Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre/Mate-Engine) (a free alternative to Desktop Mate).
 It is a **native Wayland client**: no XWayland, no window rules, and clicks go through everything but her. It is
 made for Hyprland, also knows its way around KDE Plasma 6, Cinnamon and niri, and runs with fewer tricks on
-[some other desktops](#other-desktops). GNOME is not supported for now. X11 is not supported anymore: the last version for it is [5.0.0-hyprland5](https://github.com/krappaU/Mate-Engine-Hyprland/releases/tag/X5.0.0-hyprland5).
+[some other desktops](#other-desktops). GNOME is not supported for now. X11 is not supported anymore: the last version for it is [5.0.0-hyprland5](https://github.com/krappaU/Mate-Engine-Wayland/releases/tag/X5.0.0-hyprland5).
 
 It is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
 
@@ -35,37 +35,42 @@ It is not affiliated with or endorsed by the MateEngine project or the upstream 
 
 ## Quick start
 
-**Debian, Ubuntu**: download `mate-engine-hyprland_<version>_amd64.deb` from
-[Releases](https://github.com/krappaU/Mate-Engine-Hyprland/releases) and install it with
-`sudo apt install ./mate-engine-hyprland_<version>_amd64.deb`.
+> [!NOTE]
+> Up to release 5 (`5.0.0-hyprland5`) this was *Mate Engine for Hyprland*, and its packages, files and command had
+> `hyprland` in place of `wayland` in their names. From release 6 on they are named as below. The new packages take the
+> place of the old ones, the `mate-engine-hyprland` command keeps working, and your settings and avatars stay.
 
-**Fedora, openSUSE**: download `mate-engine-hyprland-<version>.x86_64.rpm` and install it with
-`sudo dnf install ./mate-engine-hyprland-<version>.x86_64.rpm` (openSUSE: `sudo zypper install`).
+**Debian, Ubuntu**: download `mate-engine-wayland_<version>_amd64.deb` from
+[Releases](https://github.com/krappaU/Mate-Engine-Wayland/releases) and install it with
+`sudo apt install ./mate-engine-wayland_<version>_amd64.deb`.
 
-Both install to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command and a "Mate Engine (Hyprland)"
+**Fedora, openSUSE**: download `mate-engine-wayland-<version>.x86_64.rpm` and install it with
+`sudo dnf install ./mate-engine-wayland-<version>.x86_64.rpm` (openSUSE: `sudo zypper install`).
+
+Both install to `/opt/mate-engine-wayland` with a `mate-engine-wayland` command and a "Mate Engine (Wayland)"
 launcher entry, and are removed like any other package.
 
-**Any distribution**: download `MateEngineX-Hyprland_<version>.tar.gz`, unpack it and run `install.sh` from the
+**Any distribution**: download `MateEngineX-Wayland_<version>.tar.gz`, unpack it and run `install.sh` from the
 unpacked folder. It installs to `/opt/MateEngineX` and adds a `mateengine`
 command and a "Mate Engine" launcher entry (`install.sh --uninstall` removes them).
 
 **Arch Linux**: download one file and build the package with it. It isn't on the AUR for now.
 
 ```bash
-mkdir -p mate-engine-hyprland && cd mate-engine-hyprland &&
-curl -O https://raw.githubusercontent.com/krappaU/Mate-Engine-Hyprland/main/packaging/aur/PKGBUILD &&
+mkdir -p mate-engine-wayland && cd mate-engine-wayland &&
+curl -O https://raw.githubusercontent.com/krappaU/Mate-Engine-Wayland/main/packaging/aur/PKGBUILD &&
 makepkg -si
 ```
 
 It needs `base-devel`, fetches the release and what it depends on, and installs like the packages above, next to the
 upstream `mateengine` package if you have it. To update, do the same again; to remove it,
-`sudo pacman -R mate-engine-hyprland-bin`. To build from your own checkout instead, see
+`sudo pacman -R mate-engine-wayland-bin`. To build from your own checkout instead, see
 [Building from source](#building-from-source).
 
-**NixOS, Nix**: `nix run github:krappaU/Mate-Engine-Hyprland/nix` tries it without installing. To install it, see
+**NixOS, Nix**: `nix run github:krappaU/Mate-Engine-Wayland/nix` tries it without installing. To install it, see
 [`packaging/nix`](packaging/nix).
 
-Then start it from your launcher. To start it with Hyprland, run `mate-engine-hyprland` (or `mateengine`, if you used
+Then start it from your launcher. To start it with Hyprland, run `mate-engine-wayland` (or `mateengine`, if you used
 `install.sh`) from your config.
 
 - **Drag** her with the left button, onto a window to seat her.
@@ -343,7 +348,7 @@ She is rendered with Vulkan; `launch.sh` passes `-force-vulkan` (pass `-force-gl
 5. Run `launch.sh` from the output folder.
 
 On Arch Linux, `PKGBUILD.local` does steps 4 and 5 as a package: it builds the player from the checkout and installs it
-to `/opt/mate-engine-hyprland`, in place of `mate-engine-hyprland-bin`. Steps 1 and 2 come first; set `UNITY_EDITOR` if
+to `/opt/mate-engine-wayland`, in place of `mate-engine-wayland-bin`. Steps 1 and 2 come first; set `UNITY_EDITOR` if
 the editor is somewhere else.
 
 ```bash

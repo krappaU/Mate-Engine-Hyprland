@@ -1,6 +1,6 @@
 name: Release packages
 
-# Builds the .deb and .rpm packages from a release's archive (MateEngineX-Hyprland_<version>.tar.gz) and attaches
+# Builds the .deb and .rpm packages from a release's archive (MateEngineX-Wayland_<version>.tar.gz) and attaches
 # them to the release, for releases made from a local build. Releases made by the Release workflow already have them.
 
 on:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to package, e.g. X5.0.0-hyprland5"
+        description: "Release tag to package, e.g. X5.0.0-wayland6"
         required: true
 
 permissions:
@@ -39,11 +39,11 @@ jobs:
 
       - name: Download the release archive
         if: steps.check.outputs.skip != 'true'
-        run: gh release download "$TAG" --dir dl --pattern 'MateEngineX-Hyprland_*.tar.gz'
+        run: gh release download "$TAG" --dir dl --pattern 'MateEngineX-Wayland_*.tar.gz'
 
       - name: Build the packages
         if: steps.check.outputs.skip != 'true'
-        run: packaging/build-packages.sh dl/MateEngineX-Hyprland_*.tar.gz out
+        run: packaging/build-packages.sh dl/MateEngineX-Wayland_*.tar.gz out
 
       - name: Attach them to the release
         if: steps.check.outputs.skip != 'true'
