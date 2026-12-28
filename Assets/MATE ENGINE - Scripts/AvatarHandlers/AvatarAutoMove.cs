@@ -112,7 +112,7 @@ public class AvatarAutoMove : MonoBehaviour
             return;
         }
         // (what she is doing first: a turn, a jump, going over to another idle)
-        if (controller.Performing || handler.Blending || handler.Pushing) return;
+        if (controller.Performing || handler.Blending || handler.Pushing || handler.IsDrinking) return;
         Act(handler, sitting, !leftBed);
         leftBed = false;
         nextMoveAt = Time.unscaledTime + Interval(sitting);

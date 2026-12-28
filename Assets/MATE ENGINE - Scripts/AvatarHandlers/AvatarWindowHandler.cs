@@ -194,6 +194,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         EndFollow("she is gone");
         EndSqueeze("she is gone");
         EndHanging();
+        RemoveProps();
         RestoreScale();
         _squish = 1f;
         _squishVel = 0f;
@@ -378,6 +379,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         bool ready = WindowManager.Instance != null && unityHWND != IntPtr.Zero && animator != null && controller != null;
         if (ready) HoldGrip();
         ApplyPoseBlend();
+        if (ready) UpdateProps();
         if (ready) UpdatePush();
         UpdateOccluderQuadsFrameSync();
         if (ready) ApplySqueeze();
@@ -441,7 +443,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         int n = Mathf.Max(1, SitPoseCount);
         int current = Mathf.Clamp(Mathf.RoundToInt(animator.GetFloat(windowSitIndexParam)), 0, n - 1);
         // (only the poses that are on for this model)
-        var on = AnimationPrefs.OnIndices(AnimationPrefs.Animations.sitPoses, n);
+        var on = SitPosesOn(n);
         int next;
         if (_poseSwitch.Random)
         {
@@ -1018,7 +1020,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
     {
         if (_sitPoseOverride >= 0) return _sitPoseOverride;
         // one of the poses that are on for this model (Settings > Animations)
-        var on = AnimationPrefs.OnIndices(AnimationPrefs.Animations.sitPoses, SitPoseCount);
+        var on = SitPosesOn(SitPoseCount);
         return on[UnityEngine.Random.Range(0, on.Count)];
     }
 

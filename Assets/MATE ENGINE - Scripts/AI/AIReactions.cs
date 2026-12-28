@@ -343,6 +343,7 @@ public static class AIReactions
     {
         switch (clip)
         {
+            case "PET_SIT_04": return "sitting with a keyboard on your knees, typing,";
             case "PET_SIT_06": return "lying on your side, propped on an arm,";
             case "PET_SIT_07": return "sitting cross-legged";
             case "BETA_PET_WINDOW_LAY": return "lying on your belly";

@@ -71,9 +71,11 @@ public class AvatarFoodController : MonoBehaviour
     FoodEntry activeEntry;
     string activeIdNorm;
     Coroutine scaleRoutine;
+    AvatarWindowHandler eater;
     float depthZ = 1f;
     float nextInteractAt;
     bool wasInside;
+    bool despawning;
 
     Vector2 prevMousePos;
     Vector2 filteredDelta;
@@ -179,6 +181,12 @@ public class AvatarFoodController : MonoBehaviour
         Vector2 centerScreen = cam.WorldToScreenPoint(centerWorld);
         float rPx = ComputeScreenRadiusPx(centerWorld);
         bool inside = (mouse - centerScreen).sqrMagnitude <= rPx * rPx;
+        // sitting, she takes a drink as soon as she can
+        if (inside && HasActive() && !despawning && IsDrink(activeEntry))
+        {
+            if (eater == null || !eater.isActiveAndEnabled) eater = AvatarWindowHandler.Active;
+            if (eater != null && eater.TakeDrink(this, activeEntry)) DeactivateAll();
+        }
         if (inside && !wasInside && Time.time >= nextInteractAt)
         {
             PlayRandom(activeEntry?.interactClips, interactionAudio, activeEntry);
@@ -249,12 +257,14 @@ public class AvatarFoodController : MonoBehaviour
         PlayRandom(activeEntry.despawnClips, spawnDespawnAudio, activeEntry);
         var t = activeEntry.obj.transform;
         var from = t.localScale;
+        despawning = true;
         scaleRoutine = StartCoroutine(ScaleTo(t, from, Vector3.zero, activeEntry.despawnDuration, () =>
         {
             ResetPose(activeEntry);
             activeEntry.obj.SetActive(false);
             activeEntry = null;
             activeIdNorm = null;
+            despawning = false;
             ResetSwayState();
         }));
     }
@@ -264,6 +274,18 @@ public class AvatarFoodController : MonoBehaviour
         if (!featureEnabled) return;
         PlayRandom(activeEntry != null ? activeEntry.interactClips : null, interactionAudio, activeEntry);
         nextInteractAt = Time.time + interactCooldown;
+    }
+
+    const string DrinkId = "smoothie";
+
+    bool IsDrink(FoodEntry entry) => entry != null && entry.obj != null && string.Equals(NormalizeId(entry.id), DrinkId, StringComparison.OrdinalIgnoreCase);
+
+    public FoodEntry AnyDrink() => PickRandomById(DrinkId);
+
+    /// <summary>The sound of her eating or drinking <paramref name="food"/>.</summary>
+    public void Sip(FoodEntry food)
+    {
+        if (featureEnabled) PlayRandom(food.interactClips, interactionAudio, food);
     }
 
     public bool HasActive() => activeEntry != null && activeEntry.obj && activeEntry.obj.activeSelf;
@@ -307,6 +329,10 @@ public class AvatarFoodController : MonoBehaviour
 
     void DeactivateAll()
     {
+        // (a despawn still running would end with nothing to put away)
+        if (scaleRoutine != null) StopCoroutine(scaleRoutine);
+        scaleRoutine = null;
+        despawning = false;
         for (int i = 0; i < foods.Count; i++)
             if (foods[i].obj) { ResetPose(foods[i]); foods[i].obj.SetActive(false); }
         activeEntry = null;

@@ -163,7 +163,9 @@ public static class AnimationSettingsMenu
             int poseNumber = 0;
             foreach (var clip in AnimationPrefs.Clips(catalog.sitPoses))
                 // (numbered: the clips' names say little)
-                Row(clip, $"POSE {++poseNumber}", "A pose for sitting (or lying) on windows and edges. " + onTip,
+                Row(clip, clip == AvatarWindowHandler.DrinkingClip ? $"POSE {++poseNumber}, DRINKING" : $"POSE {++poseNumber}",
+                    clip == AvatarWindowHandler.DrinkingClip ? "With the Food System on: bring a drink to her mouth while she sits, and she takes it and drinks."
+                        : "A pose for sitting (or lying) on windows and edges. " + onTip,
                     "Plays it on her now: while she sits she changes to it; while she stands she shows it for a moment.",
                     () => AvatarWindowHandler.Active is { } h && h.PreviewSitPose(clip) ? null : WhyNot(false));
         }
