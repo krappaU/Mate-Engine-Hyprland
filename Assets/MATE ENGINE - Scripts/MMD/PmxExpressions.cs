@@ -33,7 +33,7 @@ namespace MateEngine.Mmd
             Map(() => face.Blink, "まばたき","瞬き","Blink");
             Map(() => face.Blink_L, "ウィンク","ウィンク２","ウィンク左","Blink_L");
             Map(() => face.Blink_R, "ウィンク右","ｳｨﾝｸ２右","Blink_R");
-            Map(() => face.A, "あ","A");
+            Map(() => Mathf.Max(face.A, face.Mouth), "あ","A");
             Map(() => face.I, "い","I");
             Map(() => face.U, "う","U");
             Map(() => face.E, "え","E");

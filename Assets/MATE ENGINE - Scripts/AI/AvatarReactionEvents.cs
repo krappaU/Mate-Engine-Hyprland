@@ -11,6 +11,8 @@ public static class AvatarReactionEvents
     public const string HeadPat = "headpat";
     public const string LowerBodyHover = "lowerbody";
     public const string HandHold = "hand";
+    /// <summary>She took something to eat or drink; what it is follows ("fed:a smoothie").</summary>
+    public const string Fed = "fed:";
 
     /// <summary>A cursor interaction (<see cref="HeadPat"/>, ...). Raised on the main thread.</summary>
     public static event Action<string> Interaction;

@@ -69,7 +69,7 @@ public class AvatarRandomMessages : MonoBehaviour
     public float awayAfterMinutes = 5f;
 
     // states that get a line from the AI only (they have no preset lines)
-    static readonly string[] aiOnlyStates = { "Sleeping", "Eat", "Drink", "Hang" };
+    static readonly string[] aiOnlyStates = { "Sleeping", "Hang" };
     static readonly string[] idleThemes =
     {
         "Nothing special is happening. Make a small remark to the user.",
@@ -323,8 +323,27 @@ public class AvatarRandomMessages : MonoBehaviour
 
     static void LogReaction(string state, string what) => Debug.Log($"[Reactions] {state}: {what}");
 
+    /// <summary>She was given something to eat or drink, and took it.</summary>
+    void OnFed(string what)
+    {
+        if (!enableRandomMessages || !AIReactions.Enabled) return;
+        if ((isBubbleActive && !bubbleIsIdle) || IsBlockedByObjects()) { LogReaction("fed", "skipped (bubble showing or menu open)"); return; }
+        if (!AIReactions.CanRequest("fed", stateCooldown)) { LogReaction("fed", "skipped (AI not ready, busy or cooling down)"); return; }
+        LogReaction("fed", ChatEngineSelector.Current);
+        _ = ShowAIReaction(new AIReactions.Request
+        {
+            Key = "fed",
+            Happened = $"The user gave you {what}, and you are having it now.",
+            Cooldown = stateCooldown,
+            WithContext = true,
+        }, null, false, true);
+    }
+
     void OnInteraction(string kind)
     {
+        if (kind.StartsWith(AvatarReactionEvents.Fed)) { OnFed(kind.Substring(AvatarReactionEvents.Fed.Length)); return; }
+        // (the pointer is at her face with something to eat: no pat, no poke)
+        if (AvatarFoodController.Feeding) return;
         if (!enableRandomMessages || !AIReactions.Enabled || !touchOn) return;
         if ((isBubbleActive && !bubbleIsIdle) || away || IsBlockedByObjects()) { LogReaction(kind, "skipped (bubble showing or menu open)"); return; }
         string happened = kind switch

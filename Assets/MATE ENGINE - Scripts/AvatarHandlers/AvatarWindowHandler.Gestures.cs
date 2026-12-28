@@ -78,7 +78,7 @@ public partial class AvatarWindowHandler
     /// </summary>
     public bool WaveSitting(AnimationPrefs.GestureEntry wave)
     {
-        if (wave == null || animator == null || _sittingWave != null || !IsSitting || _poseSwitch != null) return false;
+        if (wave == null || animator == null || _sittingWave != null || !IsSitting || _poseSwitch != null || IsEating) return false;
         int layer = animator.GetLayerIndex(GestureLayerName);
         if (layer < 0) return false;
         // (lying on the side or belly: she leans on her arms)

@@ -77,6 +77,9 @@ public class AvatarFoodController : MonoBehaviour
     bool wasInside;
     bool despawning;
 
+    /// <summary>Something to eat or drink is at the pointer, or she is having it: the pointer on her isn't patting her then.</summary>
+    public static bool Feeding { get; private set; }
+
     Vector2 prevMousePos;
     Vector2 filteredDelta;
     float leanZ;
@@ -121,8 +124,11 @@ public class AvatarFoodController : MonoBehaviour
         }
     }
 
+    void OnDisable() => Feeding = false;
+
     void LateUpdate()
     {
+        Feeding = featureEnabled && (HasActive() || eater != null && (eater.IsEating || eater.IsDrinking));
         probeTimer -= Time.unscaledDeltaTime;
         if (probeTimer <= 0f) { ProbeAvatarNow(); probeTimer = Mathf.Max(0.05f, avatarProbeInterval); }
         if (!featureEnabled)
@@ -181,11 +187,16 @@ public class AvatarFoodController : MonoBehaviour
         Vector2 centerScreen = cam.WorldToScreenPoint(centerWorld);
         float rPx = ComputeScreenRadiusPx(centerWorld);
         bool inside = (mouse - centerScreen).sqrMagnitude <= rPx * rPx;
-        // sitting, she takes a drink as soon as she can
-        if (inside && HasActive() && !despawning && IsDrink(activeEntry))
+        // she takes it, as soon as she can (sitting, a drink has an animation)
+        if (inside && HasActive() && !despawning)
         {
             if (eater == null || !eater.isActiveAndEnabled) eater = AvatarWindowHandler.Active;
-            if (eater != null && eater.TakeDrink(this, activeEntry)) DeactivateAll();
+            bool drink = IsDrink(activeEntry);
+            if (eater != null && (drink && eater.TakeDrink(this, activeEntry) || eater.TakeFood(this, activeEntry, drink)))
+            {
+                AvatarReactionEvents.RaiseInteraction(AvatarReactionEvents.Fed + Describe(activeEntry, drink));
+                DeactivateAll();
+            }
         }
         if (inside && !wasInside && Time.time >= nextInteractAt)
         {
@@ -279,6 +290,15 @@ public class AvatarFoodController : MonoBehaviour
     const string DrinkId = "smoothie";
 
     bool IsDrink(FoodEntry entry) => entry != null && entry.obj != null && string.Equals(NormalizeId(entry.id), DrinkId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What it is, for the AI (from the model's name).</summary>
+    static string Describe(FoodEntry entry, bool drink)
+    {
+        if (drink) return "a smoothie";
+        string name = entry.obj.GetComponentInChildren<MeshRenderer>(true)?.name ?? "";
+        return name.Contains("Blueberry") ? "a piece of blueberry cake" : name.Contains("Caramel") ? "a piece of caramel nougat cake"
+            : name.Contains("Cherry") ? "a piece of cherry cake" : name.Contains("Strawberry") ? "a piece of strawberry cheesecake" : "a piece of cake";
+    }
 
     public FoodEntry AnyDrink() => PickRandomById(DrinkId);
 

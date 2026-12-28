@@ -9,6 +9,8 @@ public class UniversalBlendshapes : MonoBehaviour
     [Header("Universal Preview")]
     [Range(0f, 1f)] public float Blink, Blink_L, Blink_R, LookUp, LookDown, LookLeft, LookRight, Neutral;
     [Range(0f, 1f)] public float A, I, U, E, O, Joy, Angry, Sorrow, Fun;
+    // how far she opens her mouth to eat, besides what the animation does (AvatarWindowHandler.Eat.cs)
+    [System.NonSerialized] public float Mouth;
     public float fadeSpeed = 5f, safeTimeout = 2f, minHoldTime = 0.1f;
 
     private VRMBlendShapeProxy proxy0; private Vrm10Instance vrm1; private Vrm10RuntimeExpression expr1;
@@ -114,7 +116,7 @@ public class UniversalBlendshapes : MonoBehaviour
         5 => LookLeft,
         6 => LookRight,
         7 => Neutral,
-        8 => A,
+        8 => Mathf.Max(A, Mouth),
         9 => I,
         10 => U,
         11 => E,

@@ -75,6 +75,7 @@ Then start it from your launcher. To start it with Hyprland, run `mate-engine-wa
 
 - **Drag** her with the left button, onto a window to seat her.
 - **Right-click** her for the menu: settings, dances, chat, alarm, bed and more.
+- **Middle-click** her for a cake or a smoothie (with Food System on in the settings), and bring it to her mouth.
 - Turn on **Move on her own** in that menu, and she finds her own places.
 
 ![The radial menu around an avatar](docs/images/menu.webp)

@@ -195,6 +195,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         EndSqueeze("she is gone");
         EndHanging();
         RemoveProps();
+        StopEating();
         RestoreScale();
         _squish = 1f;
         _squishVel = 0f;
@@ -380,6 +381,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         if (ready) HoldGrip();
         ApplyPoseBlend();
         if (ready) UpdateProps();
+        if (ready) UpdateEating();
         if (ready) UpdatePush();
         UpdateOccluderQuadsFrameSync();
         if (ready) ApplySqueeze();
@@ -428,7 +430,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
     /// </summary>
     public bool SwitchSitPose(bool random)
     {
-        if (!IsSitting || _poseSwitch != null || SitPoseCount < 2 || animator.IsInTransition(0)) return false;
+        if (!IsSitting || IsEating || _poseSwitch != null || SitPoseCount < 2 || animator.IsInTransition(0)) return false;
         string from = CurrentSitClip();
         if (from == null) return false;
         _poseSwitch = new PoseSwitch { From = from, Random = random };

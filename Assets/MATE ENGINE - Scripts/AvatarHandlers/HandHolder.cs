@@ -32,6 +32,7 @@ public class HandHolder : MonoBehaviour
     private bool leftIsActive, rightIsActive;
     private float holdingSince = -1f;
     private bool holdReported;
+    private AvatarWindowHandler eater;
 
     void Start()
     {
@@ -56,7 +57,9 @@ public class HandHolder : MonoBehaviour
 
     void Update()
     {
-        if (!enableHandHolding || !IsValid())
+        // (not while she eats: the pointer that fed her is right by her hand)
+        if (eater == null) eater = GetComponent<AvatarWindowHandler>();
+        if (!enableHandHolding || !IsValid() || AvatarFoodController.Feeding || eater != null && eater.IsEating)
         {
             leftIKWeight = Mathf.MoveTowards(leftIKWeight, 0f, Time.deltaTime / blendOutTime);
             rightIKWeight = Mathf.MoveTowards(rightIKWeight, 0f, Time.deltaTime / blendOutTime);

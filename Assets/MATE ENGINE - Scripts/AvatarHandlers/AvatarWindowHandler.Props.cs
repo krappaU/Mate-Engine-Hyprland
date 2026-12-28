@@ -38,7 +38,7 @@ public partial class AvatarWindowHandler
     /// <summary>She takes the drink held to her mouth. False when she doesn't sit, or is busy: it stays where it is.</summary>
     public bool TakeDrink(AvatarFoodController from, FoodEntry drink)
     {
-        if (!IsSitting || IsDrinking || _poseSwitch != null || animator.IsInTransition(0) || !AnimationPrefs.IsOn(DrinkingClip)) return false;
+        if (!IsSitting || IsDrinking || IsEating || _poseSwitch != null || animator.IsInTransition(0) || !AnimationPrefs.IsOn(DrinkingClip)) return false;
         int back = Mathf.RoundToInt(animator.GetFloat(windowSitIndexParam));
         _drinkFrom = from;
         _drink = drink;
@@ -90,10 +90,9 @@ public partial class AvatarWindowHandler
         Show(ref _cup, ref _cupScale, drinks && !held);
         if (_cup != null)
         {
-            // (about where her mouth is)
+            var motion = EatWith(left: true);
             var head = animator.GetBoneTransform(HumanBodyBones.Head);
-            var mouth = (head != null ? head : animator.transform).position + (animator.transform.forward * 0.09f + animator.transform.up * 0.05f) * SitProps.Size(animator);
-            SitProps.PlaceCup(animator, _cup.transform, mouth, _cupScale);
+            SitProps.PlaceCup(animator, _cup.transform, motion.Valid || head == null ? motion.Mouth : head.position, _cupScale);
         }
     }
 

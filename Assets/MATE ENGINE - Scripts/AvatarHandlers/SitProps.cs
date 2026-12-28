@@ -13,6 +13,8 @@ public static class SitProps
     const float Slope = 20f;
     // the cup's height, straw included
     const float CupHeight = 0.2f;
+    // a piece of cake's longest side
+    const float CakeSize = 0.1f;
 
     static Mesh _keyboard;
     static Material _keyboardMaterial;
@@ -154,19 +156,41 @@ public static class SitProps
     }
 
     /// <summary>A copy of a drink's model, <see cref="CupHeight"/> tall, around its own middle.</summary>
-    public static GameObject MakeCup(GameObject drink)
+    public static GameObject MakeCup(GameObject drink) => MakeCup(drink, out _);
+
+    /// <summary>
+    /// A copy of a cake's model for her hand, around its own middle, its tip to her. <paramref name="extents"/>: half its
+    /// size.
+    /// </summary>
+    public static GameObject MakeCake(GameObject cake, out Vector3 extents) =>
+        Copy(cake, "Cake", s => CakeSize / Mathf.Max(s.x, s.y, s.z), true, out extents);
+
+    public static GameObject MakeCup(GameObject drink, out Vector3 extents) => Copy(drink, "Cup", s => CupHeight / s.y, false, out extents);
+
+    static GameObject Copy(GameObject food, string name, System.Func<Vector3, float> scale, bool cake, out Vector3 extents)
     {
-        var source = drink != null ? drink.GetComponentInChildren<MeshRenderer>(true) : null;
+        extents = Vector3.zero;
+        var source = food != null ? food.GetComponentInChildren<MeshRenderer>(true) : null;
         var mesh = source != null ? source.GetComponent<MeshFilter>()?.sharedMesh : null;
         if (mesh == null || mesh.bounds.size.y < 1e-6f) return null;
-        var copy = new GameObject("Cup");
+        var copy = new GameObject(name);
         var model = new GameObject("Model");
         model.transform.SetParent(copy.transform, false);
         model.AddComponent<MeshFilter>().sharedMesh = mesh;
         model.AddComponent<MeshRenderer>().sharedMaterials = source.sharedMaterials;
-        float k = CupHeight / mesh.bounds.size.y;
+        float k = scale(mesh.bounds.size);
+        extents = mesh.bounds.extents * k;
+        var rotation = Quaternion.identity;
+        if (cake)
+        {
+            // (the pieces' tips are at a corner of their bounds: at +z, on the left for the blueberry one)
+            float side = source.name.Contains("Blueberry") ? -1f : 1f;
+            rotation = Quaternion.Euler(0f, 180f - Mathf.Atan2(side * extents.x, extents.z) * Mathf.Rad2Deg, 0f);
+            extents = new Vector3(extents.x * 0.8f, extents.y, new Vector2(extents.x, extents.z).magnitude);
+        }
         model.transform.localScale = Vector3.one * k;
-        model.transform.localPosition = -mesh.bounds.center * k;
+        model.transform.localRotation = rotation;
+        model.transform.localPosition = rotation * -mesh.bounds.center * k;
         return copy;
     }
 }

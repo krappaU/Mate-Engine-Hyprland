@@ -20,15 +20,15 @@ public partial class AvatarWindowHandler
     public bool Previewing => _preview != null;
 
     /// <summary>She stands by herself (not sitting, held, on a trip or in a preview): a walk or the jump can show.</summary>
-    public bool CanPreviewStanding => animator != null && controller != null && _trip == null && _preview == null && _push == null && _lean == null && _squeeze == null &&
+    public bool CanPreviewStanding => animator != null && controller != null && _trip == null && _preview == null && _push == null && _lean == null && _squeeze == null && !IsEating &&
                                       snappedHWND == IntPtr.Zero && !controller.isDragging && !animator.IsInTransition(0) &&
                                       animator.GetCurrentAnimatorStateInfo(0).IsName("Idle");
 
     /// <summary>She sits, and a pose can be switched to.</summary>
-    public bool CanPreviewSitPose => IsSitting && _poseSwitch == null && !animator.IsInTransition(0);
+    public bool CanPreviewSitPose => IsSitting && !IsEating && _poseSwitch == null && !animator.IsInTransition(0);
 
     /// <summary>Doing something from the Idle state (or about to: the animator shows it a frame later): not the time for another idle.</summary>
-    public bool Occupied => _trip != null || _preview != null || Gesturing || Pushing || Leaning || IsSqueezed || Time.frameCount - _gestureFrame <= 1;
+    public bool Occupied => _trip != null || _preview != null || Gesturing || Pushing || Leaning || IsSqueezed || IsEating || Time.frameCount - _gestureFrame <= 1;
 
     /// <summary>The model is switched off: that stops the coroutines without their ends.</summary>
     void EndPreview()
