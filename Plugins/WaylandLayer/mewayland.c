@@ -1838,9 +1838,12 @@ MEW_API int mew_dispatch(void)
         g.layout_changed = 0;
         for (int i = 0; i < MAX_OUTPUTS; i++) {
             struct view *v = &g.s.views[i];
-            if (!v->used || !v->base)
+            /* (the only view of MEW_PLACE_ONE keeps its output: its margins count from where that is now) */
+            if (!v->used || (!v->base && g.placement != MEW_PLACE_ONE))
                 continue;
             g.reconcile = 1;
+            if (!v->base && (!v->mapped || v->size_pending || v->size_stale))
+                v->margins_stale = 1;
             if (!v->mapped || v->margins_stale)
                 continue; /* (placed with its next frame) */
             view_apply_margins(v);

@@ -122,9 +122,16 @@ public class AvatarMouseTracking : MonoBehaviour
         bool trans = animator.IsInTransition(0);
         if (trans) nextStateHash = next.shortNameHash;
         else { currStateHash = info.shortNameHash; nextStateHash = 0; }
-        var oriMouse = WindowManager.Instance.GetMousePosition();
-        var winPos = WindowManager.Instance.GetWindowPosition();
-        mouseExact = new Vector2(oriMouse.x - winPos.x, Screen.height - oriMouse.y + winPos.y);
+        if (WindowManager.Instance.GetMousePosition(out var oriMouse))
+        {
+            var winPos = WindowManager.Instance.GetWindowPosition();
+            mouseExact = new Vector2(oriMouse.x - winPos.x, Screen.height - oriMouse.y + winPos.y);
+        }
+        else if (headDriver || eyeCenter)
+        {
+            // nobody knows where the pointer is (outside Hyprland, KDE and Cinnamon: when it isn't over her): straight ahead
+            mouseExact = mainCam.WorldToScreenPoint((headDriver ? headDriver : eyeCenter).position);
+        }
 
         if (IsAllowed("Head")) DoHead();
         DoSpine();

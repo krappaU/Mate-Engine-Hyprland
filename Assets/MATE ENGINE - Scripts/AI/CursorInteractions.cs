@@ -68,14 +68,15 @@ public sealed class CursorInteractions
         }
 
         // the pointer in the Unity window's screen coordinates (like HandHolder), also outside the avatar's pixels
-        var global = wm.GetMousePosition();
+        // (not known where it is, on some desktops when it left her: nowhere near)
+        bool known = wm.GetMousePosition(out var global);
         var win = wm.GetWindowPosition();
-        Vector2 mouse = new Vector2(global.x - win.x, Screen.height - global.y + win.y);
+        Vector2 mouse = known ? new Vector2(global.x - win.x, Screen.height - global.y + win.y) : new Vector2(-1e5f, -1e5f);
         HeadGeometry.OnScreen(cam, head, neck, out var headPos, out float headRadius);
         float now = Time.unscaledTime;
-        Vector2 delta = hasLast ? mouse - lastMouse : Vector2.zero;
+        Vector2 delta = hasLast && known ? mouse - lastMouse : Vector2.zero;
         lastMouse = mouse;
-        hasLast = true;
+        hasLast = known;
 
         // a quick click on her, not moved: a poke
         if (MEInput.GetMouseButtonDown(0))

@@ -300,7 +300,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
             position = _windowManagerImplementation.GetMousePosition();
             return _windowManagerImplementation.KnowsPointer;
         }
-        position = LayerInput.HasGlobalPosition ? LayerInput.GlobalPosition : Vector2Int.zero;
+        position = LayerInput.GlobalPosition; // (where it was last, if it isn't known)
         return LayerInput.HasGlobalPosition;
     }
 

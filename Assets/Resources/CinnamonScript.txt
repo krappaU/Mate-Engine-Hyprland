@@ -6,7 +6,9 @@ const EVERY = 16; // ms between two reports
 const { Gio, GLib, Meta } = imports.gi;
 const Main = imports.ui.main;
 
-if (global.mateengine) global.mateengine.stop(); // one that a crash left behind
+// (one for each of her: there can be several avatars. A script that a crash left behind stops by itself.)
+const KEY = "mateengine" + PID;
+if (global[KEY]) global[KEY].stop();
 
 const display = global.display, workspaces = global.workspace_manager;
 const connections = [];  // [object, handler]
@@ -243,11 +245,11 @@ function stop() {
         } catch (e) { /* it is gone */ }
     }
     Gio.bus_unwatch_name(gone);
-    if (global.mateengine === self) delete global.mateengine;
+    if (global[KEY] === self) delete global[KEY];
 }
 
 const self = { stop };
-global.mateengine = self;
+global[KEY] = self;
 
 connect(display, ["restacked", "workareas-changed", "in-fullscreen-changed"], windowsChanged);
 connect(display, ["notify::focus-window"], focusChanged);

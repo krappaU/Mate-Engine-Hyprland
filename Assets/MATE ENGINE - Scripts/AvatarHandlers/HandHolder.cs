@@ -119,8 +119,7 @@ public class HandHolder : MonoBehaviour
 
     float ComputeWorldWeight(Transform hand)
     {
-        if (!hand) return 0f;
-        var oriMouse = WindowManager.Instance.GetMousePosition();
+        if (!hand || !WindowManager.Instance.GetMousePosition(out var oriMouse)) return 0f;
         var winPos = WindowManager.Instance.GetWindowPosition();
         var mouseScreen = new Vector3(oriMouse.x - winPos.x, Screen.height - oriMouse.y + winPos.y);
         mouseScreen.z = mainCam.WorldToScreenPoint(hand.position).z;

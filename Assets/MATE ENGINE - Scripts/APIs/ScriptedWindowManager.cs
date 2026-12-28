@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using APIs.Wayland;
@@ -94,7 +96,7 @@ public abstract class ScriptedWindowManager : DesktopWindowManager, IDesktopRepo
             desktop.Workspaces = state["desktops"]?.Select(d => (string)d).ToArray() ?? Array.Empty<string>();
             foreach (var screen in state["screens"])
                 desktop.WorkAreas[(string)screen["name"]] = RectOf(screen["work"]);
-            desktop.Windows = state["windows"].Select(w => new Window
+            desktop.Windows = state["windows"].Where(w => !IsAvatar((int)w["pid"])).Select(w => new Window
             {
                 Key = (string)w["id"],
                 Id = IdOf((string)w["id"]),
@@ -122,6 +124,25 @@ public abstract class ScriptedWindowManager : DesktopWindowManager, IDesktopRepo
             Log($"{Name}'s window list: {e}");
         }
         return Task.CompletedTask;
+    }
+
+    static readonly string OwnComm = CommOf(OwnPid);
+    readonly ConcurrentDictionary<int, bool> _avatars = new();
+
+    /// <summary>Another avatar ("More avatars"): KWin and Cinnamon list the surface she shows on, it is no window to sit on.</summary>
+    bool IsAvatar(int pid) => pid > 0 && _avatars.GetOrAdd(pid, p => OwnComm != "" && CommOf(p) == OwnComm);
+
+    /// <summary>The name of a process, "" when it can't be read.</summary>
+    static string CommOf(int pid)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/{pid}/comm").Trim();
+        }
+        catch (Exception)
+        {
+            return "";
+        }
     }
 
     static RectInt RectOf(JToken r)
