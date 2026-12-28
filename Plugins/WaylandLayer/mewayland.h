@@ -176,6 +176,9 @@ MEW_API int mew_clipboard_set(const char *utf8);
 MEW_API int mew_screencopy_request(int x, int y, int width, int height);
 /* 1: done and rgb[0..2] filled with the average colour (0..1); 0: pending; -1: failed or unknown id. */
 MEW_API int mew_screencopy_poll(int id, float *rgb);
+/* The same, and for a captured bar: where it begins if it floats a little under the top of the region (a part of the
+ * region's height; 0: it doesn't, or that can't be told). */
+MEW_API int mew_screencopy_poll_edge(int id, float *rgb, float *edge);
 
 #ifdef __cplusplus
 }

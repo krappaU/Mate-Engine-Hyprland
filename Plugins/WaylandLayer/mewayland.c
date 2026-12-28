@@ -88,6 +88,8 @@ struct capture {
     struct zwlr_screencopy_frame_v1 *frame;
     struct shm_buffer buf;
     float rgb[3];
+    float edge; /* see top_edge */
+    int y_invert;
 };
 
 /*
@@ -2389,6 +2391,42 @@ MEW_API int mew_surface_view_count(void)
 
 /* ------------------------------------------------------------------ screencopy */
 
+static int read_pixel(const struct shm_buffer *b, int x, int y, double *r, double *gr, double *bl)
+{
+    const uint8_t *row = (const uint8_t *)b->data + (size_t)y * (size_t)b->stride;
+    uint32_t px;
+    switch (b->format) {
+    case WL_SHM_FORMAT_ARGB8888:
+    case WL_SHM_FORMAT_XRGB8888:
+        memcpy(&px, row + (size_t)x * 4, 4);
+        *r = ((px >> 16) & 0xff) / 255.0; *gr = ((px >> 8) & 0xff) / 255.0; *bl = (px & 0xff) / 255.0;
+        return 0;
+    case WL_SHM_FORMAT_ABGR8888:
+    case WL_SHM_FORMAT_XBGR8888:
+        memcpy(&px, row + (size_t)x * 4, 4);
+        *r = (px & 0xff) / 255.0; *gr = ((px >> 8) & 0xff) / 255.0; *bl = ((px >> 16) & 0xff) / 255.0;
+        return 0;
+    case WL_SHM_FORMAT_XRGB2101010:
+    case WL_SHM_FORMAT_ARGB2101010:
+        memcpy(&px, row + (size_t)x * 4, 4);
+        *r = ((px >> 20) & 0x3ff) / 1023.0; *gr = ((px >> 10) & 0x3ff) / 1023.0; *bl = (px & 0x3ff) / 1023.0;
+        return 0;
+    case WL_SHM_FORMAT_XBGR2101010:
+    case WL_SHM_FORMAT_ABGR2101010:
+        memcpy(&px, row + (size_t)x * 4, 4);
+        *r = (px & 0x3ff) / 1023.0; *gr = ((px >> 10) & 0x3ff) / 1023.0; *bl = ((px >> 20) & 0x3ff) / 1023.0;
+        return 0;
+    case WL_SHM_FORMAT_BGR888: /* R, G, B in memory */
+        *r = row[x * 3] / 255.0; *gr = row[x * 3 + 1] / 255.0; *bl = row[x * 3 + 2] / 255.0;
+        return 0;
+    case WL_SHM_FORMAT_RGB888: /* B, G, R in memory */
+        *r = row[x * 3 + 2] / 255.0; *gr = row[x * 3 + 1] / 255.0; *bl = row[x * 3] / 255.0;
+        return 0;
+    default:
+        return -1;
+    }
+}
+
 static int average_pixels(struct capture *c)
 {
     struct shm_buffer *b = &c->buf;
@@ -2396,40 +2434,10 @@ static int average_pixels(struct capture *c)
     long count = 0;
     const int step = 2; /* every other pixel in each direction is plenty for an average */
     for (int y = 0; y < b->height; y += step) {
-        const uint8_t *row = (const uint8_t *)b->data + (size_t)y * (size_t)b->stride;
         for (int x = 0; x < b->width; x += step) {
-            uint32_t px;
             double pr, pg, pb;
-            switch (b->format) {
-            case WL_SHM_FORMAT_ARGB8888:
-            case WL_SHM_FORMAT_XRGB8888:
-                memcpy(&px, row + (size_t)x * 4, 4);
-                pr = ((px >> 16) & 0xff) / 255.0; pg = ((px >> 8) & 0xff) / 255.0; pb = (px & 0xff) / 255.0;
-                break;
-            case WL_SHM_FORMAT_ABGR8888:
-            case WL_SHM_FORMAT_XBGR8888:
-                memcpy(&px, row + (size_t)x * 4, 4);
-                pr = (px & 0xff) / 255.0; pg = ((px >> 8) & 0xff) / 255.0; pb = ((px >> 16) & 0xff) / 255.0;
-                break;
-            case WL_SHM_FORMAT_XRGB2101010:
-            case WL_SHM_FORMAT_ARGB2101010:
-                memcpy(&px, row + (size_t)x * 4, 4);
-                pr = ((px >> 20) & 0x3ff) / 1023.0; pg = ((px >> 10) & 0x3ff) / 1023.0; pb = (px & 0x3ff) / 1023.0;
-                break;
-            case WL_SHM_FORMAT_XBGR2101010:
-            case WL_SHM_FORMAT_ABGR2101010:
-                memcpy(&px, row + (size_t)x * 4, 4);
-                pr = (px & 0x3ff) / 1023.0; pg = ((px >> 10) & 0x3ff) / 1023.0; pb = ((px >> 20) & 0x3ff) / 1023.0;
-                break;
-            case WL_SHM_FORMAT_BGR888: /* R, G, B in memory */
-                pr = row[x * 3] / 255.0; pg = row[x * 3 + 1] / 255.0; pb = row[x * 3 + 2] / 255.0;
-                break;
-            case WL_SHM_FORMAT_RGB888: /* B, G, R in memory */
-                pr = row[x * 3 + 2] / 255.0; pg = row[x * 3 + 1] / 255.0; pb = row[x * 3] / 255.0;
-                break;
-            default:
+            if (read_pixel(b, x, y, &pr, &pg, &pb) < 0)
                 return -1;
-            }
             r += pr;
             gr += pg;
             bl += pb;
@@ -2441,6 +2449,34 @@ static int average_pixels(struct capture *c)
     c->rgb[0] = (float)(r / count);
     c->rgb[1] = (float)(gr / count);
     c->rgb[2] = (float)(bl / count);
+    return 0;
+}
+
+/*
+ * Where a bar begins that floats a little under the top of what was captured: the first row in the upper part where
+ * the colour changes nearly all along it (the bar's ends may be rounded, and something may stand in front of it).
+ * As a part of the height; 0 if there is no such row.
+ */
+static float top_edge(const struct capture *c)
+{
+    const struct shm_buffer *b = &c->buf;
+    const int step = 4;
+    if (b->width < 4 * b->height) /* no bar, or a turned monitor's, whose rows are columns here */
+        return 0;
+    for (int y = 2; y < b->height * 45 / 100; y++) {
+        int row = c->y_invert ? b->height - 1 - y : y, above = c->y_invert ? row + 2 : row - 2;
+        int changed = 0, count = 0;
+        for (int x = 0; x < b->width; x += step, count++) {
+            double r0, g0, b0, r1, g1, b1;
+            if (read_pixel(b, x, above, &r0, &g0, &b0) < 0 || read_pixel(b, x, row, &r1, &g1, &b1) < 0)
+                return 0;
+            double dr = r1 - r0, dg = g1 - g0, db = b1 - b0;
+            if ((dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db) > 0.08)
+                changed++;
+        }
+        if (changed * 100 >= count * 80)
+            return (float)y / b->height;
+    }
     return 0;
 }
 
@@ -2472,14 +2508,18 @@ static void sc_buffer(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32
 
 static void sc_flags(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t flags)
 {
-    (void)data; (void)frame; (void)flags; /* orientation does not matter for an average */
+    (void)frame;
+    struct capture *c = data;
+    c->y_invert = (flags & ZWLR_SCREENCOPY_FRAME_V1_FLAGS_Y_INVERT) != 0;
 }
 
 static void sc_ready(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t a, uint32_t b, uint32_t ns)
 {
     (void)frame; (void)a; (void)b; (void)ns;
     struct capture *c = data;
-    capture_finish(c, average_pixels(c) == 0);
+    int ok = average_pixels(c) == 0;
+    c->edge = ok ? top_edge(c) : 0;
+    capture_finish(c, ok);
 }
 
 static void sc_failed(void *data, struct zwlr_screencopy_frame_v1 *frame)
@@ -2573,6 +2613,11 @@ MEW_API int mew_screencopy_request(int x, int y, int width, int height)
 
 MEW_API int mew_screencopy_poll(int id, float *rgb)
 {
+    return mew_screencopy_poll_edge(id, rgb, NULL);
+}
+
+MEW_API int mew_screencopy_poll_edge(int id, float *rgb, float *edge)
+{
     for (int i = 0; i < MAX_CAPTURES; i++) {
         struct capture *c = &g.captures[i];
         if (c->id != id)
@@ -2585,6 +2630,8 @@ MEW_API int mew_screencopy_poll(int id, float *rgb)
             rgb[1] = c->rgb[1];
             rgb[2] = c->rgb[2];
         }
+        if (result == 1 && edge)
+            *edge = c->edge;
         capture_free(c); /* results are handed out once */
         return result;
     }

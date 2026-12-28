@@ -438,12 +438,16 @@ namespace APIs.Wayland
         readonly float[] _rgb = new float[3];
 
         /// <summary>Main thread: 1 done (colour set), 0 pending, -1 failed.</summary>
-        public int PollRegionAverage(int id, out Color color)
+        public int PollRegionAverage(int id, out Color color) => PollRegion(id, out color, out _);
+
+        /// <summary>The same, and where a bar floating under the region's top begins (part of its height; 0: none).</summary>
+        public int PollRegion(int id, out Color color, out float edge)
         {
             color = Color.black;
+            edge = 0f;
             if (!_active || id <= 0)
                 return -1;
-            var result = MEWayland.mew_screencopy_poll(id, _rgb);
+            var result = MEWayland.mew_screencopy_poll_edge(id, _rgb, out edge);
             if (result == 1)
                 color = new Color(_rgb[0], _rgb[1], _rgb[2], 1f);
             return result;

@@ -170,6 +170,8 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   hidden, so Hyprland can't tell whether it shows. Upside down (phases 51-53) she jumps out of the screen, turns over out of
   sight and comes down to her hips, as in the Steam version. The radial menu's pose item switches between the two
   (`SwitchHangPose`; back to her hands: phases 54-55).
+  A bar that floats a little under the screen's top: Hyprland only tells its layer, which includes the margin, so the plugin
+  finds the bar's upper edge in a capture of it (`top_edge` in `mewayland.c`), and her legs show in the strip over it.
 - Hiding at a side edge (`AvatarHideHandler`): the Hide Left and Hide Right states play one clip of upstream's (x5.0),
   `PET_HIDE_SHOW_LOOP_RIGHT`, mirrored for the left (`AddMoveStates`); don't add its left twin (20 MB of the same
   curves). Her hands move in it: the point of hers kept on the edge is fixed once she is in the pose, so the window

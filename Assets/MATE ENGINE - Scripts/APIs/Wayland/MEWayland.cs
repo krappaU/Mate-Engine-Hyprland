@@ -149,6 +149,7 @@ namespace APIs.Wayland
 
         [DllImport(Lib)] public static extern int mew_screencopy_request(int x, int y, int width, int height);
         [DllImport(Lib)] public static extern int mew_screencopy_poll(int id, [Out] float[] rgb);
+        [DllImport(Lib)] public static extern int mew_screencopy_poll_edge(int id, [Out] float[] rgb, out float edge);
 
         public static string SurfaceOutput
         {

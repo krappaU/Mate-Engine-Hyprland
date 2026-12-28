@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using APIs.Wayland;
 using UnityEngine;
 
 /// <summary>
@@ -151,6 +152,7 @@ public partial class AvatarWindowHandler
         else
         {
             // (she holds on already: no reaching up)
+            LookForGap(was.Bar);
             _trip.Phase = 51;
             _trip.PhaseStart -= ReachJump.takeOff;
         }
@@ -263,6 +265,7 @@ public partial class AvatarWindowHandler
         SitDebug($"put down under {target.Name} ({hy - found.yMax:F0} px under its edge)", false);
         if (feet)
         {
+            LookForGap(found);
             animator.SetBool(isDraggingParam, false);
             animator.CrossFadeInFixedTime(reachState, 0.15f, 0, 0f);
             _trip.Phase = 51;
@@ -313,6 +316,7 @@ public partial class AvatarWindowHandler
         if (trip.Target.Upside)
         {
             trip.Phase = 52;
+            LookForGap(trip.Target.Bar);
             _lift = 3f * PushUnitPx();
             animator.Play(upsideState, 0, 0f);
             SitDebug($"out of the screen at {trip.Target.Spot.x:F0},{trip.Target.Bar.yMax}: turns over", false);
@@ -436,9 +440,36 @@ public partial class AvatarWindowHandler
         return px > 0f;
     }
 
+    // How far under the screen's top a bar begins (it floats): her legs show in the strip over it. The desktop only tells
+    // the bar's layer, margins included, so it is looked up in a picture of it, whenever she comes to hang there.
+    static readonly Dictionary<RectInt, float> _barGaps = new Dictionary<RectInt, float>();
+    static int _gapCapture;
+    static RectInt _gapBar;
+
+    void LookForGap(RectInt bar)
+    {
+        if (bar.height <= 0 || _gapCapture > 0 || !WaylandLayerHost.Active) return;
+        _gapCapture = WaylandLayerHost.Instance.RequestRegionAverage(bar);
+        _gapBar = bar;
+    }
+
+    void PollGap()
+    {
+        if (_gapCapture <= 0) return;
+        float edge = 0f;
+        int result = WaylandLayerHost.Active ? WaylandLayerHost.Instance.PollRegion(_gapCapture, out _, out edge) : -1;
+        if (result == 0) return;
+        _gapCapture = 0;
+        if (result < 0) return;
+        float gap = Mathf.Round(edge * _gapBar.height);
+        _barGaps[_gapBar] = gap >= 3f ? gap : 0f;
+        SitDebug($"the bar begins {gap} px under the screen's top", false);
+    }
+
     /// <summary>While she hangs: notices what ends it (<see cref="HoldGrip"/> keeps her hands on the edge).</summary>
     void UpdateHanging()
     {
+        PollGap();
         bool dragging = controller.isDragging;
         if (_hangWasDragging && !dragging) GrabBarIfNear();
         _hangWasDragging = dragging;
@@ -538,6 +569,17 @@ public partial class AvatarWindowHandler
         if (scale > 0f) boneHips.position += targetCamera.transform.up * (_lift / scale);
     }
 
+    /// <summary>The strip over the bar she hangs from, px (0: the bar is at the screen's top), and where it ends.</summary>
+    float CoverGap(out float barTop)
+    {
+        barTop = 0f;
+        if (_push != null || (_hanging?.Bar ?? _trip?.Target.Bar) is not { height: > 0 } bar) return 0f;
+        if (MonitorAt(WindowManager.Instance.GetAllMonitors().Values.ToList(), bar.center.x, bar.yMax + 1) is not { } monitor) return 0f;
+        // (what the desktop tells: a bar placed with a margin; what the picture tells: one drawn with a margin)
+        barTop = bar.y + (_barGaps.TryGetValue(bar, out float drawn) ? drawn : 0f);
+        return Mathf.Max(0f, barTop - monitor.y);
+    }
+
     /// <summary>
     /// While she hangs or grabs a bar, or a window is dropped over her: the occluder quad covers it, so what of her is
     /// over it (her fingers) is hidden at any depth. False when there is none (the sitting occluder is in charge).
@@ -547,8 +589,24 @@ public partial class AvatarWindowHandler
         if (CoverRect() is not { } cover) return false;
         if (_occluderSharedMat == null || targetCamera == null || !DrawnWindowRect(out RectInt u)) return false;
         var unityClient = new Rect(u.x, u.y, u.width, u.height);
+        // (upside down, her legs go up behind the bar: over one that floats they show, up to the screen's top)
+        float barTop = 0f, gap = _hanging is { Upside: true } || _trip is { Phase: 51 or 52 or 53 or 54 } ? CoverGap(out barTop) : 0f;
+        int others = 0;
+        if (gap > 0f)
+        {
+            // (nothing of her on a monitor above)
+            float top = barTop - gap;
+            var over = Intersect(new Rect(cover.x, cover.y, cover.width, top - cover.y), unityClient);
+            if (over.width > 0f && over.height > 0f)
+            {
+                EnsureOtherQuad(0);
+                UpdateQuadLocalFast(over, unityClient, 0.001f, otherMeshes[0], otherQuadGOs[0], verts4Other);
+                others = 1;
+            }
+            cover = new Rect(cover.x, barTop, cover.width, cover.yMax - barTop);
+        }
+        SetOtherQuadsActive(others);
         var inter = Intersect(cover, unityClient);
-        SetOtherQuadsActive(0);
         if (inter.width <= 0f || inter.height <= 0f)
         {
             SetTargetQuadActive(false);
