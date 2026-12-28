@@ -7,9 +7,9 @@ dances, and answers when you talk to her. Bring your own character: VRM and MMD 
 
 This is a fork of [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port), the unofficial
 Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre/Mate-Engine) (a free alternative to Desktop Mate).
-It is a **native Wayland client**: no XWayland, no window rules, and clicks go through everything but her. It runs on
-Hyprland. GNOME is not supported: it has no wlr-layer-shell, which she is shown with. X11 is not supported anymore: the last
-version for it is [5.0.0-hyprland5](https://github.com/krappaU/Mate-Engine-Hyprland/releases/tag/X5.0.0-hyprland5).
+It is a **native Wayland client**: no XWayland, no window rules, and clicks go through everything but her. It is
+made for Hyprland, also knows its way around KDE Plasma 6, and runs with fewer tricks on
+[some other desktops](#other-desktops). GNOME is not supported for now. X11 is not supported anymore: the last version for it is [5.0.0-hyprland5](https://github.com/krappaU/Mate-Engine-Hyprland/releases/tag/X5.0.0-hyprland5).
 
 It is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
 
@@ -19,6 +19,7 @@ It is not affiliated with or endorsed by the MateEngine project or the upstream 
 [Models, dances and mods](#models-dances-and-mods) ·
 [Talking to her](#talking-to-her) ·
 [On Hyprland](#on-hyprland) ·
+[Other desktops](#other-desktops) ·
 [Why it is made this way](#why-it-is-made-this-way) ·
 [MateEngine's versions](#mateengines-versions-and-this-fork) ·
 [If you own the Steam version](#if-you-own-the-steam-version) ·
@@ -75,7 +76,8 @@ Then start it from your launcher. To start it with Hyprland, run `mate-engine-hy
 
 ### Requirements
 
-- Hyprland (tested with 0.57, Lua config).
+- Hyprland (tested with 0.57, Lua config), KDE Plasma 6 on Wayland (tested with KWin 6.8), or one of the
+  [other desktops](#other-desktops).
 - Vulkan drivers.
 - `gtk3 glib2 libayatana-appindicator libpulse dbus wayland libxkbcommon`.
 - `pipewire-pulse` (or PulseAudio) for the dancing feature.
@@ -181,12 +183,27 @@ hitbox scripts), remove them.
 - **Ambient light** from your desktop falls on her.
 - **Keyboard**: typing, copying and pasting work in her chat and text fields.
 
+## Other desktops
+
+| | She | Your windows |
+|---|---|---|
+| **KDE Plasma 6** (Wayland) | all of it | sits on them, follows them, pushes them, hangs from a top panel |
+| **niri**, **COSMIC**, **Cinnamon** (its Wayland session), **MATE** on Wayfire | shows, can be dragged, menus, chat, stands on the bottom of the screen | she doesn't know where they are: no sitting on them |
+| **GNOME** | not supported | it has no wlr-layer-shell, which she is shown with |
+
+- **KDE Plasma**: there is nothing to set up. While she runs, a small script in KWin tells her about your windows and the
+  pointer; it goes when she quits. She takes the keyboard only while you type to her, and gives it back to your window after.
+- **The others** were only tried out so far, in test sessions with one screen; for MATE that was its compositor, Wayfire, not the
+  whole desktop. Reports are welcome.
+- Other compositors with wlr-layer-shell may work the same way.
+
 ## Why it is made this way
 
 - **A layer surface instead of a window.** Under XWayland a pet is a transparent window that has to be floated, pinned, kept out
   of focus and cut to shape with rules and scripts. A wlr-layer-shell surface is none of the compositor's windows, so none of that
   is needed. Unity can't make one, so a small C plugin (`Plugins/WaylandLayer`) shows Unity's frames on it, and Unity's own window
-  stays in a hidden special workspace. `launch.sh` adds the rules for that at runtime; your config is not touched.
+  stays in a hidden special workspace. `launch.sh` adds the rules for that at runtime; your config is not touched. On other
+  desktops Unity has no window at all.
 - **Only the part she covers is copied.** That and an integration that no longer polls every millisecond took one idle avatar from
   about 2 CPU cores to 0.5.
 - **She moves only floating windows.** Pushing a tiled one would rearrange your layout.
@@ -222,7 +239,7 @@ hanging upside down. What that means:
 Backported, some of it reworked for Wayland and for how she moves here:
 
 - 30 idles, 4 dances, a sit pose and the bouncy walk.
-- Pushing windows away (here floating ones only, on Hyprland).
+- Pushing windows away (here floating ones only, on Hyprland and KDE).
 - Hiding at a side edge of the screen, with its peeking animation.
 - Hearts for head pats, and for stroking her face on the big screen.
 - MMD models (`.pmx`) as avatars, with their physics, and MMD dances (`.vmd`), on any avatar.

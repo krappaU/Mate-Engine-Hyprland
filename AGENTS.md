@@ -6,17 +6,19 @@ is.
 ## Project in one paragraph
 
 A Unity 6000.2.6f2 desktop pet (fork of the unofficial MateEngine Linux port), Linux only, Wayland only (made for
-Hyprland). It is a native Wayland client: Unity renders into its own window, which is kept in a hidden special workspace, and a C plugin
-shows the frames on a wlr-layer-shell surface. X11 support was removed after 5.0.0-hyprland5.
+Hyprland; KDE Plasma 6 is supported too, niri, COSMIC, Cinnamon and Wayfire run without knowing about windows, GNOME can't). It is a
+native Wayland client: Unity renders into its own window, which is kept in a hidden special workspace (outside Hyprland it has none), and a
+C plugin shows the frames on a wlr-layer-shell surface. X11 support was removed after 5.0.0-hyprland5.
 
 ## Where things are
 
 | Path | What |
 |---|---|
-| `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `libMEPreload.so` (`mepreload.c`): preloaded by `launch.sh`, works around a crash in Unity's Wayland backend. `make`, `make test`, `make install` (copies stripped builds to `Assets/Plugins/x86_64/`). |
+| `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `libMEPreload.so` (`mepreload.c`): preloaded by `launch.sh`, works around a crash in Unity's Wayland backend, and outside Hyprland keeps Unity from making a window. `make`, `make test`, `make install` (copies stripped builds to `Assets/Plugins/x86_64/`). |
 | `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
 | `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
-| `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: her own surface through `WaylandLayerHost`; other windows, the pointer and workspaces through an `IWindowManagerImplementation` (`HyprlandManager`; `KWinManager` is an old one for KWin scripts, not used). Works without one, for her surface only. |
+| `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: her own surface through `WaylandLayerHost`; other windows, the pointer and workspaces through an `IWindowManagerImplementation`: `HyprlandManager`, or `KWinManager` on KDE. Works without one, for her surface only. |
+| `Assets/MATE ENGINE - Scripts/APIs/DesktopWindowManager.cs`, `KWinManager.cs`, `Assets/Resources/KWinScript.txt` | KDE. `DesktopWindowManager`: everything a desktop that can list its windows needs (stacking, visibility, screen bottoms, docks); a new desktop is a subclass that calls `Publish` and `SetPointer`. `KWinManager` loads the script into KWin, which reports over D-Bus and long-polls (`Next`) for what to do. `KWinScreenshot.cs`: the ambient light's colours. |
 | `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose, the occluder that hides what's behind the window. `AvatarWindowHandler.Moves.cs` (same class): walking along what she sits on, jumping (or floating) to another seat or a monitor's bottom by herself; `AvatarAutoMove` decides when and where. `AvatarWindowHandler.Bed.cs`: her bed (the macaron, the Sitting state) floating somewhere with her. `AvatarWindowHandler.Ground.cs`: her soles kept on the edge she stands on, whatever the idle or gesture. `AvatarWindowHandler.Spawn.cs`: where she starts (by a side of the screen). `AvatarWindowHandler.Preview.cs`: the Animations page's previews. `AvatarWindowHandler.Stand.cs`: put down standing near an edge, she steps onto it (and stays on a window that moves). `AvatarWindowHandler.Push.cs`: pushing away a floating window dropped over her. `AvatarWindowHandler.Lean.cs`: leaning on a window's side. `AvatarWindowHandler.Fall.cs`: falling when what holds her is gone; `.Leap.cs`: leaping from her seat; `.Follow.cs`: running after a dragged window; `.Squeeze.cs`: braced between two windows; `.Dance.cs`: standing up for a dance. Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
 | `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
@@ -71,11 +73,19 @@ Test in a nested Hyprland instead:
 7. Never run GUI test programs (e.g. the file dialog plugin's `build/main`) outside the nested environment: they
    open windows on the user's desktop.
 
+### Other desktops
+
+In Docker, never on the user's desktop: an Arch image with the compositor, the render node passed in, `--network none`. `kwin_wayland
+--virtual`; `wayfire` with `WLR_BACKENDS=headless`; niri and `cosmic-comp` nested in a headless sway; `cinnamon --wayland --nested` in Xvfb,
+with a `dbus-daemon` as system bus. Remove the file capabilities (`setcap -r`) of `kwin_wayland`, `sway` and the others, or they don't start.
+Look at a real panel too (plasmashell): a window that shows nothing can still have a taskbar button. In COSMIC's nested mode the first
+movement of a new virtual pointer is lost: move twice before a click.
+
 ## Useful environment variables
 
 `MATEENGINE_LAYER_DEBUG=1` (input, presenter, sitting and reaction bubble logs; frames the partial readback cut off), `MATEENGINE_LAYER_FPS`, `MATEENGINE_LAYER_FULL_READBACK=1`,
 `MATEENGINE_SIT_POSE=<index>`, `MATEENGINE_REACTIONS_FAST=1` (Ollama reactions: idle lines every ~6 s, away after 15 s),
-`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, on stderr), `MATEENGINE_WALK=<part of a clip name>` (always
+`MATEENGINE_AUTOMOVE_FAST=1` ("Move on her own": a pose change or a trip every ~10 s; an idle gesture every 10-20 s), `MATEENGINE_WORKSHOP_DIR=<dir>[:<dir>]`, `MATEENGINE_PRELOAD_DEBUG=1` (what `libMEPreload.so` hides from Unity, in the log), `MATEENGINE_WINDOWLESS=0` (outside Hyprland: Unity gets its window), `MATEENGINE_LAYER_PLACEMENT=0|1|2` (`MEW_PLACE_*` in `mewayland.h`), `MATEENGINE_WALK=<part of a clip name>` (always
 that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `feminine`, `Run_`, `Back_`, `Step`), `MATEENGINE_JUMP=<name>` (always that jump, e.g. `short`), `MATEENGINE_HANG=1` (she goes to hang under a top bar whenever there is one), `MATEENGINE_PEEK=1` (she goes to peek from a screen's side edge whenever she can), `MATEENGINE_LEAN=1` (she goes to lean on a window's side whenever there is one), `MATEENGINE_FOLLOW=1` (she follows every window dragged past her), `MATEENGINE_JUMP=leap` (always the leap), `MATEENGINE_BED=1` (every move is lying down on her bed or floating on with it). Per-process VRAM is in
 `/proc/<pid>/fdinfo/*` (`drm-memory-vram`, amdgpu); RAM in `/proc/<pid>/smaps_rollup` (`Pss`).
 
@@ -86,7 +96,14 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
 - Hyprland 0.57 gives special workspaces no `id` in `hyprctl -j` output and sends their name in place of the id in
   `movewindowv2`: compare workspaces by name.
 - `hyprctl` reports a window's client area; its border and hyprbars title bar are above it.
-- Layer surfaces show only on their own output: the plugin keeps one per output the avatar overlaps.
+- On Hyprland layer surfaces show only on their own output: the plugin keeps one per output the avatar overlaps. How her surface moves
+  differs by compositor (`mew_set_placement`): KWin and Muffin show it beyond its output, so one is enough. Smithay (niri, COSMIC) and
+  Wayfire tell the pointer's position relative to where a surface was when the button went down, so dragging a moving surface flings her off
+  the screen: there a see-through surface covers the output, and she is a subsurface of it.
+- Outside Hyprland Unity has no window: `libMEPreload.so` answers its lookups of libdecor's functions with stand-ins and gives it a Vulkan
+  surface without a window. An empty window is not enough, Plasma and Cinnamon show a taskbar button for it. Vulkan only.
+- KWin gives a layer surface the keyboard as soon as it may have it, and leaves it there: she asks only while a text field is focused, and the
+  script activates the window that had it before (`refocus`).
 - The avatar's Unity window is 1536x1024 (by default); UI must fit inside it, or it gets cut off. `APIs/WindowRoom.cs`
   grows it upwards (bottom in place, camera and canvases compensated so nothing zooms) for a tall avatar or an open
   menu that doesn't fit on screen, and downwards (`WindowRoom.Below`) when a menu finds no room above, as while she
@@ -143,8 +160,8 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   `PET_HIDE_SHOW_LOOP_RIGHT`, mirrored for the left (`AddMoveStates`); don't add its left twin (20 MB of the same
   curves). Her hands move in it: the point of hers kept on the edge is fixed once she is in the pose, so the window
   stays still. Don't follow the live hand bones there.
-- Pushing windows (`AvatarWindowHandler.Push.cs`, native Wayland on Hyprland only, setting `pushWindows`): upstream's
-  peek and push clips (x5.0) and distances. Hyprland doesn't tell when a drag starts or ends: it is inferred from the
+- Pushing windows (`AvatarWindowHandler.Push.cs`, on Hyprland and KDE, setting `pushWindows`): upstream's
+  peek and push clips (x5.0) and distances. No desktop tells when a drag starts or ends: it is inferred from the
   window list (a floating window of the same size that moves with the pointer, then stays put for 0.4 s). It moves the
   user's windows, so keep the checks: floating only, on the workspace shown, and only while the window is where she last
   put it. The clips' states come from `AddMoveStates.AddPushStates`.
