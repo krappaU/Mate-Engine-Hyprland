@@ -18,6 +18,13 @@ namespace APIs.Wayland
             (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? string.Empty).Contains("Hyprland", StringComparison.OrdinalIgnoreCase) ||
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE"));
 
+        /// <summary>Running on KDE Plasma, where KWin is asked about the windows (KWinManager).</summary>
+        public static bool IsKde { get; } = !IsHyprland &&
+            (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? string.Empty).Contains("KDE", StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsCinnamon { get; } = !IsHyprland &&
+            (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? string.Empty).Contains("Cinnamon", StringComparison.OrdinalIgnoreCase);
+
         static bool Detect()
         {
 #if UNITY_EDITOR

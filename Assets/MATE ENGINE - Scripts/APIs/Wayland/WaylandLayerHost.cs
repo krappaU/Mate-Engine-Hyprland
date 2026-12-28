@@ -198,6 +198,9 @@ namespace APIs.Wayland
                 return err;
             _connected = true;
             _hasScreencopy = MEWayland.mew_has_screencopy() != 0;
+            MEWayland.mew_set_placement(int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_PLACEMENT"), out var placement) ? placement
+                : NativeWayland.IsHyprland ? MEWayland.PlacePerOutput
+                : NativeWayland.IsKde || NativeWayland.IsCinnamon ? MEWayland.PlaceOne : MEWayland.PlaceCanvas);
             if (int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_ALPHA_THRESHOLD"), out var threshold))
                 MEWayland.mew_surface_set_alpha_threshold(threshold);
             return 0;

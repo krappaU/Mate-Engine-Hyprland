@@ -1,6 +1,7 @@
 /*
- * libMEPreload.so: a workaround for a crash in Unity's own Wayland backend, preloaded by launch.sh in native
- * Wayland mode.
+ * libMEPreload.so: two changes to Unity's own Wayland backend, preloaded by launch.sh.
+ *
+ * 1. Monitors that come back.
  *
  * The player (UnityPlayer.so, an SDL-based backend) frees a monitor's record when its wl_output global is
  * removed but leaves the record in its list of outputs. The next wl_output that appears walks that list into
@@ -16,6 +17,17 @@
  * wl_proxy_add_listener is never called: the hook is on dlsym. Only the player's own lookup of
  * wl_proxy_add_listener is answered with the wrapper; every other dlsym call is passed on as a tail call, so
  * glibc still sees the original caller (RTLD_NEXT lookups depend on it).
+ *
+ * 2. No window (MATEENGINE_WINDOWLESS=1, Vulkan only).
+ *
+ * The app shows Unity's frames on a surface of its own; Unity's window only has to exist. Hyprland can keep it in a
+ * hidden workspace, other desktops have no such place. A Wayland window shows only once something is drawn into it, so
+ * the player gets a Vulkan surface without a window (VK_EXT_headless_surface) in place of its window's: it renders and
+ * presents as always, and its window never appears. Where the driver can't do that, the player gets its window's surface.
+ * An empty window would still have a button in some taskbars (Plasma's, Cinnamon's), so there is none at all: launch.sh
+ * has the player make its window with libdecor, and its lookups of libdecor's functions are answered with stand-ins that
+ * tell it the window is there.
+ * mepreload_windowless() tells the app which of them it was.
  *
  * MATEENGINE_PRELOAD_DEBUG=1 logs what it does to stderr.
  */
@@ -157,12 +169,254 @@ __attribute__((noinline)) static void *lookup_add_listener(void *handle, const v
     return (void *)hook_add_listener;
 }
 
+/* --- no window: Unity's Vulkan calls, by hand (no build dependency on the Vulkan headers) --- */
+
+typedef int32_t vk_result;
+#define VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT 1000256000
+
+struct vk_instance_create_info { /* VkInstanceCreateInfo */
+    int32_t type;
+    const void *next;
+    uint32_t flags;
+    const void *application;
+    uint32_t layer_count;
+    const char *const *layers;
+    uint32_t extension_count;
+    const char *const *extensions;
+};
+
+struct vk_headless_create_info { /* VkHeadlessSurfaceCreateInfoEXT */
+    int32_t type;
+    const void *next;
+    uint32_t flags;
+};
+
+typedef wl_func (*vk_get_proc)(void *instance, const char *name);
+typedef vk_result (*vk_create_instance)(const struct vk_instance_create_info *, const void *, void **);
+typedef vk_result (*vk_create_surface)(void *instance, const void *info, const void *allocator, uint64_t *surface);
+
+static vk_get_proc real_get_proc;
+static vk_create_instance real_create_instance;
+static vk_create_surface real_create_wayland_surface;
+static void *headless_instance; /* the last instance made with VK_EXT_headless_surface */
+static int windowless;
+
+API int mepreload_windowless(void)
+{
+    return windowless;
+}
+
+static vk_result hook_create_instance(const struct vk_instance_create_info *info, const void *allocator, void **instance)
+{
+    uint32_t n = info->extension_count;
+    const char **names = malloc((n + 1) * sizeof *names);
+    if (names) {
+        struct vk_instance_create_info with = *info;
+        if (n)
+            memcpy(names, info->extensions, n * sizeof *names);
+        names[n] = "VK_EXT_headless_surface";
+        with.extensions = names;
+        with.extension_count = n + 1;
+        vk_result result = real_create_instance(&with, allocator, instance);
+        free(names);
+        if (result == 0) {
+            headless_instance = *instance;
+            return result;
+        }
+        LOG("no instance with VK_EXT_headless_surface (%d): try MATEENGINE_WINDOWLESS=0", result);
+    }
+    return real_create_instance(info, allocator, instance);
+}
+
+static vk_result hook_create_surface(void *instance, const void *info, const void *allocator, uint64_t *surface)
+{
+    if (instance == headless_instance) {
+        vk_create_surface create = (vk_create_surface)real_get_proc(instance, "vkCreateHeadlessSurfaceEXT");
+        struct vk_headless_create_info headless = { .type = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT };
+        vk_result result = create ? create(instance, &headless, allocator, surface) : -1;
+        if (result == 0) {
+            windowless = 1;
+            LOG("Unity renders without a window");
+            return result;
+        }
+        LOG("cannot make a surface without a window (%d): try MATEENGINE_WINDOWLESS=0", result);
+    }
+    windowless = 0;
+    return real_create_wayland_surface(instance, info, allocator, surface);
+}
+
+/* handed to the player in place of the Vulkan loader's vkGetInstanceProcAddr */
+static wl_func hook_get_proc(void *instance, const char *name)
+{
+    wl_func f = real_get_proc(instance, name);
+    if (!f || !name)
+        return f;
+    if (strcmp(name, "vkGetInstanceProcAddr") == 0)
+        return (wl_func)hook_get_proc;
+    if (strcmp(name, "vkCreateInstance") == 0) {
+        real_create_instance = (vk_create_instance)f;
+        return (wl_func)hook_create_instance;
+    }
+    if (strcmp(name, "vkCreateWaylandSurfaceKHR") == 0) {
+        real_create_wayland_surface = (vk_create_surface)f;
+        return (wl_func)hook_create_surface;
+    }
+    return f;
+}
+
+/* --- no window: libdecor's functions, as the player uses them --- */
+
+struct frame_interface { /* struct libdecor_frame_interface */
+    void (*configure)(void *frame, void *configuration, void *user_data);
+    void (*close)(void *frame, void *user_data);
+    void (*commit)(void *frame, void *user_data);
+    void (*dismiss_popup)(void *frame, const char *seat, void *user_data);
+};
+
+struct frame {
+    const struct frame_interface *interface;
+    void *user_data;
+};
+
+static char some_object; /* the context, the configurations and states: only ever handed back to these functions */
+
+static void *decor_new(void *display, void *interface)
+{
+    (void)display; (void)interface;
+    return &some_object;
+}
+
+static void *decor_decorate(void *context, void *surface, const struct frame_interface *interface, void *user_data)
+{
+    (void)context; (void)surface;
+    struct frame *f = calloc(1, sizeof *f);
+    if (f) {
+        f->interface = interface;
+        f->user_data = user_data;
+    }
+    return f;
+}
+
+/* the player waits for its window's first configure event: here it is, with the size left to the player */
+static void decor_map(struct frame *f)
+{
+    LOG("Unity's window is not made");
+    f->interface->configure(f, &some_object, f->user_data);
+}
+
+static void decor_unref(struct frame *f) { free(f); }
+static void *decor_state_new(int width, int height) { (void)width; (void)height; return &some_object; }
+static void decor_nothing(void) { }       /* any function without a result */
+static void *decor_null(void) { return NULL; } /* no such object */
+static _Bool decor_no(void) { return 0; }
+static _Bool decor_yes(void) { return 1; }
+
+static const struct { const char *name; void *function; } decor[] = {
+    { "libdecor_new", (void *)decor_new },
+    { "libdecor_decorate", (void *)decor_decorate },
+    { "libdecor_frame_map", (void *)decor_map },
+    { "libdecor_frame_unref", (void *)decor_unref },
+    { "libdecor_state_new", (void *)decor_state_new },
+    { "libdecor_dispatch", (void *)decor_no }, /* (0 events) */
+    { "libdecor_configuration_get_content_size", (void *)decor_no },
+    { "libdecor_configuration_get_window_state", (void *)decor_no },
+    { "libdecor_frame_get_xdg_surface", (void *)decor_null },
+    { "libdecor_frame_get_xdg_toplevel", (void *)decor_null },
+    { "libdecor_frame_has_capability", (void *)decor_yes },
+    { "libdecor_frame_is_floating", (void *)decor_yes },
+    { "libdecor_frame_is_visible", (void *)decor_yes },
+};
+
+struct vk_extension { /* VkExtensionProperties */
+    char name[256];
+    uint32_t version;
+};
+
+/* the loader lists what any driver has: see whether it works, there is no way back once the player has no window */
+static int try_headless(void *vulkan)
+{
+    vk_get_proc get = (vk_get_proc)real_dlsym(vulkan, "vkGetInstanceProcAddr");
+    vk_create_instance create = get ? (vk_create_instance)get(NULL, "vkCreateInstance") : NULL;
+    if (!create)
+        return 0;
+    const char *names[] = { "VK_KHR_surface", "VK_EXT_headless_surface" };
+    struct vk_instance_create_info info = { .type = 1 /* VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO */, .extension_count = 2, .extensions = names };
+    void *instance = NULL;
+    if (create(&info, NULL, &instance) != 0)
+        return 0;
+    vk_create_surface make = (vk_create_surface)get(instance, "vkCreateHeadlessSurfaceEXT");
+    void (*destroy_surface)(void *, uint64_t, const void *) = (void (*)(void *, uint64_t, const void *))get(instance, "vkDestroySurfaceKHR");
+    void (*destroy)(void *, const void *) = (void (*)(void *, const void *))get(instance, "vkDestroyInstance");
+    struct vk_headless_create_info headless = { .type = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT };
+    uint64_t surface = 0;
+    int works = make && make(instance, &headless, NULL, &surface) == 0;
+    if (works && destroy_surface)
+        destroy_surface(instance, surface, NULL);
+    if (destroy)
+        destroy(instance, NULL);
+    return works;
+}
+
+/* asked before there is a Vulkan instance: without this extension the player needs its window */
+static int can_be_windowless(void)
+{
+    static int known; /* 1 yes, -1 no */
+    if (known)
+        return known > 0;
+    known = -1;
+    const char *on = getenv("MATEENGINE_WINDOWLESS");
+    if (!on || strcmp(on, "1") != 0)
+        return 0;
+    void *vulkan = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    vk_result (*list)(const char *, uint32_t *, struct vk_extension *) = vulkan
+        ? (vk_result (*)(const char *, uint32_t *, struct vk_extension *))real_dlsym(vulkan, "vkEnumerateInstanceExtensionProperties")
+        : NULL;
+    uint32_t n = 0;
+    if (list && list(NULL, &n, NULL) == 0 && n) {
+        struct vk_extension *e = calloc(n, sizeof *e);
+        if (e && list(NULL, &n, e) >= 0)
+            for (uint32_t i = 0; i < n; i++)
+                if (strcmp(e[i].name, "VK_EXT_headless_surface") == 0)
+                    known = 1;
+        free(e);
+    }
+    if (known > 0 && !try_headless(vulkan))
+        known = -1;
+    if (known < 0)
+        LOG("no VK_EXT_headless_surface: Unity gets its window");
+    return known > 0;
+}
+
+__attribute__((noinline)) static void *lookup_decor(void *handle, const char *symbol, const void *caller)
+{
+    void *p = real_dlsym(handle, symbol);
+    if (!p || !from_unity_player(caller) || !can_be_windowless())
+        return p;
+    for (size_t i = 0; i < sizeof decor / sizeof *decor; i++)
+        if (strcmp(symbol, decor[i].name) == 0)
+            return decor[i].function;
+    return (void *)decor_nothing;
+}
+
+__attribute__((noinline)) static void *lookup_get_proc(void *handle, const void *caller)
+{
+    void *p = real_dlsym(handle, "vkGetInstanceProcAddr");
+    if (!p || !from_unity_player(caller) || !can_be_windowless())
+        return p;
+    real_get_proc = (vk_get_proc)p;
+    return (void *)hook_get_proc;
+}
+
 API void *dlsym(void *handle, const char *symbol)
 {
     if (!real_dlsym)
         init();
     if (handle != RTLD_NEXT && handle != RTLD_DEFAULT && strcmp(symbol, "wl_proxy_add_listener") == 0)
         return lookup_add_listener(handle, __builtin_return_address(0));
+    if (handle != RTLD_NEXT && handle != RTLD_DEFAULT && strcmp(symbol, "vkGetInstanceProcAddr") == 0)
+        return lookup_get_proc(handle, __builtin_return_address(0));
+    if (handle != RTLD_NEXT && handle != RTLD_DEFAULT && strncmp(symbol, "libdecor_", 9) == 0)
+        return lookup_decor(handle, symbol, __builtin_return_address(0));
     /* a tail call: glibc takes the caller from its return address, which must stay the original one */
     __attribute__((musttail)) return real_dlsym(handle, symbol);
 }

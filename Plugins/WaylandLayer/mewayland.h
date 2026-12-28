@@ -98,6 +98,18 @@ MEW_API int mew_dispatch(void);
 MEW_API const char *mew_last_error(void);
 
 MEW_API int mew_get_outputs(mew_output_info *outputs, int max);
+/* How her surface is put where she is. Set it before creating the surface. */
+enum {
+    /* a layer surface on each output she is on, moved by its margins (Hyprland) */
+    MEW_PLACE_PER_OUTPUT = 0,
+    /* one layer surface, moved by its margins, for compositors that show it outside of its own output too (KWin, Muffin) */
+    MEW_PLACE_ONE = 1,
+    /* a see-through layer surface over each output she is on, which stays put, and she on a subsurface of it. For all
+       others: while a button is held, some tell the pointer's position relative to where a surface was when it was
+       pressed (Smithay: niri, COSMIC) or was a while ago (Wayfire), which can't be told from here if it moves. */
+    MEW_PLACE_CANVAS = 2,
+};
+MEW_API void mew_set_placement(int placement);
 MEW_API int mew_has_screencopy(void);
 MEW_API int mew_has_cursor_shape(void);
 

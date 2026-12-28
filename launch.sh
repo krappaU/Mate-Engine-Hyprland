@@ -49,6 +49,14 @@ for arg in "$@"; do
   esac
 done
 
+# Outside Hyprland there is no hidden place for Unity's window: with this there is none (see mepreload.c). Vulkan only.
+if [[ -z "$HYPRLAND_INSTANCE_SIGNATURE" && " $* " != *" -force-gl"* && " $* " != *" -force-opengl"* ]]; then
+  export MATEENGINE_WINDOWLESS="${MATEENGINE_WINDOWLESS:-1}"
+  [[ "$MATEENGINE_WINDOWLESS" = 1 ]] && export SDL_VIDEO_WAYLAND_PREFER_LIBDECOR=1
+else
+  unset MATEENGINE_WINDOWLESS
+fi
+
 echo "\`\`\`"
 "$binary" -force-wayland "${graphics[@]}" "$@" | grep -v "\[Vulkan init\] extensions: "
 status=${PIPESTATUS[0]}

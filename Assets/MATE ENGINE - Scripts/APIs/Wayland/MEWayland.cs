@@ -10,6 +10,11 @@ namespace APIs.Wayland
     {
         const string Lib = "MEWayland";
 
+        // how her surface follows her (mewayland.h)
+        public const int PlacePerOutput = 0;
+        public const int PlaceOne = 1;
+        public const int PlaceCanvas = 2;
+
         public const int LayerBackground = 0;
         public const int LayerBottom = 1;
         public const int LayerTop = 2;
@@ -81,6 +86,7 @@ namespace APIs.Wayland
         public static string LastError => Marshal.PtrToStringAnsi(mew_last_error()) ?? string.Empty;
 
         [DllImport(Lib)] public static extern int mew_get_outputs([Out] OutputInfo[] outputs, int max);
+        [DllImport(Lib)] public static extern void mew_set_placement(int placement);
         [DllImport(Lib)] public static extern int mew_has_screencopy();
         [DllImport(Lib)] public static extern int mew_has_cursor_shape();
 
