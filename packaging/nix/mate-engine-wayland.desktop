@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Mate Engine (Wayland)
+Comment=Desktop pet with custom VRM support, for Wayland desktops
+Exec=mate-engine-wayland
+Icon=mateengine-wayland
+StartupWMClass=MateEngineX.x86_64
+Terminal=false
+Type=Application
+Categories=Game;
+Keywords=desktop;pet;anime;vrm;mateengine;
