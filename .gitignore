@@ -19,7 +19,7 @@ libdecor-cairo.so
 
 # Build leftovers: generated .csproj / solution files
 *.csproj
-Mate-Engine-Hyprland.sln
+Mate-Engine-*.sln
 
 # Addressables generated output
 Assets/AddressableAssetsData/link.xml
@@ -31,7 +31,7 @@ Assets/StreamingAssets/LLMManager.json.meta
 
 # Packaging artifacts (built by packaging scripts, not source)
 packaging/aur/*.tar.gz
-packaging/aur/mate-engine-hyprland-*.desktop
+packaging/aur/mate-engine-*-*.desktop
 packaging/aur/*.pkg.tar.zst
 packaging/aur/pkg/
 packaging/aur/src/
@@ -113,3 +113,11 @@ Assets/MATE\ ENGINE\ -\ Packages/StandaloneFileBrowser/Plugins/Linux/
 # Animations from the Steam version (their author doesn't allow publishing them): only in one's own builds. Never commit
 Assets/Private/
 Assets/Private.meta
+
+# Written by the editor and its tools (mod export, Poiyomi, per-user state)
+/UserSettings/
+/ExportedMods/
+/AssetBundles/
+/Thry/
+/Assets/scene_registry.json
+/Assets/__*Temp__*
