@@ -65,12 +65,14 @@ public partial class AvatarWindowHandler
         return StartTrip(target);
     }
 
-    /// <summary>She gets off the bed and stands where she is.</summary>
+    /// <summary>Her bed goes away: she falls from where it was (falling turned off: she stands there).</summary>
     public void LeaveBed()
     {
         if (!OnBed) return;
         SitDebug("gets off the bed", false);
         animator.SetBool(isSittingParam, false);
+        // (while it floats with her: UpdateBedTrip notices)
+        if (_trip == null) BeginFall("her bed is gone");
     }
 
     /// <summary>A trip on the bed starts: she lies down on it, from whatever she does (phase 60).</summary>
@@ -94,10 +96,12 @@ public partial class AvatarWindowHandler
     /// <summary>Phases 60 (lying down, where she is) and 61 (floating there).</summary>
     void UpdateBedTrip(Trip trip, float t)
     {
-        // (turned off in the menu meanwhile: she stands up where she is)
+        // (turned off in the menu meanwhile)
         if (!OnBed || !WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
         {
+            bool gone = !OnBed;
             EndTrip(false);
+            if (gone) BeginFall("her bed is gone");
             return;
         }
         if (trip.Phase == 60)
