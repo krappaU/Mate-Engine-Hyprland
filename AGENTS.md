@@ -6,7 +6,7 @@ is.
 ## Project in one paragraph
 
 A Unity 6000.2.6f2 desktop pet (fork of the unofficial MateEngine Linux port), Linux only, Wayland only (made for
-Hyprland; KDE Plasma 6 is supported too, niri, COSMIC, Cinnamon and Wayfire run without knowing about windows, GNOME can't). It is a
+Hyprland; KDE Plasma 6, Cinnamon and niri are supported too, COSMIC and Wayfire run without knowing about windows, GNOME can't). It is a
 native Wayland client: Unity renders into its own window, which is kept in a hidden special workspace (outside Hyprland it has none), and a
 C plugin shows the frames on a wlr-layer-shell surface. X11 support was removed after 5.0.0-hyprland5.
 
@@ -17,8 +17,10 @@ C plugin shows the frames on a wlr-layer-shell surface. X11 support was removed 
 | `Plugins/WaylandLayer/` | `libMEWayland.so`: layer-shell presenter, input, screencopy (C, libwayland-client). `libMEPreload.so` (`mepreload.c`): preloaded by `launch.sh`, works around a crash in Unity's Wayland backend, and outside Hyprland keeps Unity from making a window. `make`, `make test`, `make install` (copies stripped builds to `Assets/Plugins/x86_64/`). |
 | `Assets/MATE ENGINE - Scripts/APIs/Wayland/` | Unity side of the presenter: `WaylandLayerHost` (capture, readback, surface state), `LayerInput` and the `MEInput` facade (use it instead of `UnityEngine.Input`), `MEWayland` (P/Invoke), screencopy and portal screenshots. |
 | `Assets/MATE ENGINE - Scripts/APIs/Hyprland/` | hyprctl socket integration: windows, workspaces, layers, events (`HyprlandManager`, `HyprlandDispatcher`, `HyprlandEventReader`). |
-| `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: her own surface through `WaylandLayerHost`; other windows, the pointer and workspaces through an `IWindowManagerImplementation`: `HyprlandManager`, or `KWinManager` on KDE. Works without one, for her surface only. |
-| `Assets/MATE ENGINE - Scripts/APIs/DesktopWindowManager.cs`, `KWinManager.cs`, `Assets/Resources/KWinScript.txt` | KDE. `DesktopWindowManager`: everything a desktop that can list its windows needs (stacking, visibility, screen bottoms, docks); a new desktop is a subclass that calls `Publish` and `SetPointer`. `KWinManager` loads the script into KWin, which reports over D-Bus and long-polls (`Next`) for what to do. `KWinScreenshot.cs`: the ambient light's colours. |
+| `Assets/MATE ENGINE - Scripts/APIs/WindowManager.cs` | Window management facade: her own surface through `WaylandLayerHost`; other windows, the pointer and workspaces through an `IWindowManagerImplementation`: `HyprlandManager`, `KWinManager`, `CinnamonManager` or `NiriManager`. Works without one, for her surface only. |
+| `Assets/MATE ENGINE - Scripts/APIs/DesktopWindowManager.cs` | Everything a desktop that can list its windows needs (stacking, visibility, workspaces per monitor, screen bottoms, docks); a new desktop is a subclass that calls `Publish` and, if it can, `SetPointer`. |
+| `APIs/ScriptedWindowManager.cs`, `KWinManager.cs`, `CinnamonManager.cs`, `Assets/Resources/KWinScript.txt`, `CinnamonScript.txt` | KDE and Cinnamon: a script runs inside the desktop, reports over D-Bus (`org.mateengine.Desktop`) and long-polls (`Next`) for what to do; the subclasses only load it (KWin's scripting, `org.Cinnamon.Eval`). `KWinScreenshot.cs`: the ambient light's colours. |
+| `APIs/NiriManager.cs` | niri: its socket's event stream. |
 | `Assets/MATE ENGINE - Scripts/AvatarHandlers/AvatarWindowHandler.cs` | Sitting on windows, per-pose seat rules, switching the sit pose, the occluder that hides what's behind the window. `AvatarWindowHandler.Moves.cs` (same class): walking along what she sits on, jumping (or floating) to another seat or a monitor's bottom by herself; `AvatarAutoMove` decides when and where. `AvatarWindowHandler.Bed.cs`: her bed (the macaron, the Sitting state) floating somewhere with her. `AvatarWindowHandler.Ground.cs`: her soles kept on the edge she stands on, whatever the idle or gesture. `AvatarWindowHandler.Spawn.cs`: where she starts (by a side of the screen). `AvatarWindowHandler.Preview.cs`: the Animations page's previews. `AvatarWindowHandler.Stand.cs`: put down standing near an edge, she steps onto it (and stays on a window that moves). `AvatarWindowHandler.Push.cs`: pushing away a floating window dropped over her. `AvatarWindowHandler.Lean.cs`: leaning on a window's side. `AvatarWindowHandler.Fall.cs`: falling when what holds her is gone; `.Leap.cs`: leaping from her seat; `.Follow.cs`: running after a dragged window; `.Squeeze.cs`: braced between two windows; `.Dance.cs`: standing up for a dance. Radial menu items added at runtime: `Settings/RadialMenuItems.cs`. |
 | `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
@@ -102,6 +104,16 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   the screen: there a see-through surface covers the output, and she is a subsurface of it.
 - Outside Hyprland Unity has no window: `libMEPreload.so` answers its lookups of libdecor's functions with stand-ins and gives it a Vulkan
   surface without a window. An empty window is not enough, Plasma and Cinnamon show a taskbar button for it. Vulkan only.
+- Cinnamon draws its panels itself: they are no windows, the script reports them as docks. A window being closed stays in
+  `get_window_actors()` until its animation ends, without a signal then; "Show desktop" doesn't minimize (`showing_on_its_workspace`).
+  Workspaces have no id, so the script puts a key on them that outlives it. Nothing tells about pointer movement: it is polled.
+- niri: a window being dragged has no workspace and no position, and gets both back when dropped (`DroppedAt`, what starts a push there).
+  26.04 gives no position for tiled windows, later versions only for those in view. Windows can only be moved by a distance (a position
+  would count from the space bars leave, which it doesn't tell). A monitor that moves or changes its scale sends no event: monitors come
+  from the presenter (`WaylandLayerHost.OutputsChanged`).
+- Tmds.DBus crashes the player on a proxy method that returns a tuple, `Task<(bool, string)>`: use `Task`, or one value.
+- Cinnamon and niri give her the keyboard when she is clicked and leave it there: without a text field in use she lets it go after 0.5 s
+  (`UpdateSurfaceModes`).
 - KWin gives a layer surface the keyboard as soon as it may have it, and leaves it there: she asks only while a text field is focused, and the
   script activates the window that had it before (`refocus`).
 - The avatar's Unity window is 1536x1024 (by default); UI must fit inside it, or it gets cut off. `APIs/WindowRoom.cs`
@@ -160,8 +172,8 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   `PET_HIDE_SHOW_LOOP_RIGHT`, mirrored for the left (`AddMoveStates`); don't add its left twin (20 MB of the same
   curves). Her hands move in it: the point of hers kept on the edge is fixed once she is in the pose, so the window
   stays still. Don't follow the live hand bones there.
-- Pushing windows (`AvatarWindowHandler.Push.cs`, on Hyprland and KDE, setting `pushWindows`): upstream's
-  peek and push clips (x5.0) and distances. No desktop tells when a drag starts or ends: it is inferred from the
+- Pushing windows (`AvatarWindowHandler.Push.cs`, on Hyprland, KDE, Cinnamon and niri, setting `pushWindows`): upstream's
+  peek and push clips (x5.0) and distances. Only niri tells when a drag ends; elsewhere it is inferred from the
   window list (a floating window of the same size that moves with the pointer, then stays put for 0.4 s). It moves the
   user's windows, so keep the checks: floating only, on the workspace shown, and only while the window is where she last
   put it. The clips' states come from `AddMoveStates.AddPushStates`.

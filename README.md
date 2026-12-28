@@ -8,7 +8,7 @@ dances, and answers when you talk to her. Bring your own character: VRM and MMD 
 This is a fork of [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port), the unofficial
 Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre/Mate-Engine) (a free alternative to Desktop Mate).
 It is a **native Wayland client**: no XWayland, no window rules, and clicks go through everything but her. It is
-made for Hyprland, also knows its way around KDE Plasma 6, and runs with fewer tricks on
+made for Hyprland, also knows its way around KDE Plasma 6, Cinnamon and niri, and runs with fewer tricks on
 [some other desktops](#other-desktops). GNOME is not supported for now. X11 is not supported anymore: the last version for it is [5.0.0-hyprland5](https://github.com/krappaU/Mate-Engine-Hyprland/releases/tag/X5.0.0-hyprland5).
 
 It is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
@@ -76,7 +76,7 @@ Then start it from your launcher. To start it with Hyprland, run `mate-engine-hy
 
 ### Requirements
 
-- Hyprland (tested with 0.57, Lua config), KDE Plasma 6 on Wayland (tested with KWin 6.8), or one of the
+- Hyprland (tested with 0.57, Lua config), KDE Plasma 6 on Wayland (tested with KWin 6.8), Cinnamon 6 on Wayland, niri, or one of the
   [other desktops](#other-desktops).
 - Vulkan drivers.
 - `gtk3 glib2 libayatana-appindicator libpulse dbus wayland libxkbcommon`.
@@ -188,13 +188,18 @@ hitbox scripts), remove them.
 | | She | Your windows |
 |---|---|---|
 | **KDE Plasma 6** (Wayland) | all of it | sits on them, follows them, pushes them, hangs from a top panel |
-| **niri**, **COSMIC**, **Cinnamon** (its Wayland session), **MATE** on Wayfire | shows, can be dragged, menus, chat, stands on the bottom of the screen | she doesn't know where they are: no sitting on them |
+| **Cinnamon 6** (its Wayland session) | all of it | the same as on KDE |
+| **niri** | all of it, but she doesn't see bars and docks: she stands on the bottom of the screen and hangs from its top edge | sits on them, falls when you pull them away, pushes them. Up to 26.04 that is floating windows only; niri's development version also tells where the tiled ones are |
+| **COSMIC**, **MATE** on Wayfire | shows, can be dragged, menus, chat, stands on the bottom of the screen | she doesn't know where they are: no sitting on them |
 | **GNOME** | not supported | it has no wlr-layer-shell, which she is shown with |
 
 - **KDE Plasma**: there is nothing to set up. While she runs, a small script in KWin tells her about your windows and the
   pointer; it goes when she quits. She takes the keyboard only while you type to her, and gives it back to your window after.
-- **The others** were only tried out so far, in test sessions with one screen; for MATE that was its compositor, Wayfire, not the
-  whole desktop. Reports are welcome.
+- **Cinnamon**: nothing to set up either, she does it with a script in Cinnamon, like on KDE. Tested with 6.8.
+- **niri**: nothing to set up. A window isn't anywhere for niri while you drag it, so she can't ride along or run after it. When
+  the column she sits on scrolls out of view, she drops down and stays with you. Tested with 26.04 and the development version.
+- All of these were tested in nested test sessions, not in daily use. **COSMIC** and **MATE** were only tried out, with one screen; for
+  MATE that was its compositor, Wayfire, not the whole desktop. Reports are welcome.
 - Other compositors with wlr-layer-shell may work the same way.
 
 ## Why it is made this way
@@ -239,7 +244,7 @@ hanging upside down. What that means:
 Backported, some of it reworked for Wayland and for how she moves here:
 
 - 30 idles, 4 dances, a sit pose and the bouncy walk.
-- Pushing windows away (here floating ones only, on Hyprland and KDE).
+- Pushing windows away (here floating ones only, on Hyprland, KDE, Cinnamon and niri).
 - Hiding at a side edge of the screen, with its peeking animation.
 - Hearts for head pats, and for stroking her face on the big screen.
 - MMD models (`.pmx`) as avatars, with their physics, and MMD dances (`.vmd`), on any avatar.
