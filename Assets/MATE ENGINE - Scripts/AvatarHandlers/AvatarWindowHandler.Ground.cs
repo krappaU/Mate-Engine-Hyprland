@@ -26,6 +26,9 @@ public partial class AvatarWindowHandler
     List<SolePoint> _solePoints;
     bool _grounded;
     RectInt _groundMonitor;
+    // on the bottom of a monitor, and nothing took her off it since (a dance or the big screen don't): she goes back onto it
+    // however far off her soles are, as when the chibi effect came or went meanwhile
+    bool _onBottom;
     float _nextGroundLook, _groundVel, _groundRest;
     float _hipsHeight, _jumpSince = -1f, _jumpLanded = -1f;
     bool _groundMoving;
@@ -51,6 +54,9 @@ public partial class AvatarWindowHandler
         }
         var wm = WindowManager.Instance;
         if (!stands || !wm.GetWindowRect(unityHWND, out RectInt win))
+        if (_trip != null || _preview != null || controller.isDragging || snappedHWND != IntPtr.Zero || _hanging != null ||
+            _stand != null && _stand.Window != IntPtr.Zero || OnBed)
+            _onBottom = false;
         {
             LeaveGround();
             return;
@@ -63,9 +69,11 @@ public partial class AvatarWindowHandler
             if (_stand == null)
             {
                 if (!ComputeZoneDesktop(out float hx, out float hy) ||
-                    MonitorAt(wm.GetAllMonitors().Values.ToList(), hx, hy) is not { } on || Mathf.Abs(at - on.yMax) > GroundReach) return;
+                    MonitorAt(wm.GetAllMonitors().Values.ToList(), hx, hy) is not { } on ||
+                    (!_onBottom && Mathf.Abs(at - on.yMax) > GroundReach)) return;
                 _groundMonitor = on;
             }
+                _onBottom = true;
             _grounded = true;
             _hipsHeight = ComputeDesktopFromWorld(GetHipWorld(), out _, out float hipsY) ? Mathf.Max(0f, at - hipsY) : 0f;
         }

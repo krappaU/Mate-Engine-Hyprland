@@ -22,6 +22,7 @@ public partial class AvatarWindowHandler
             else if (animator.GetCurrentAnimatorStateInfo(0).IsName("Idle") && !animator.IsInTransition(0))
             {
                 _spawnSettle = false;
+                _onBottom = true;
                 FindEdgeToStandOn();
             }
         }
