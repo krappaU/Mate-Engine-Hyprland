@@ -575,11 +575,16 @@ public class AvatarRandomMessages : MonoBehaviour
         {
             if (activeBubble == null) return;
             if (string.IsNullOrEmpty(text)) RemoveBubble();
-            else StartStreaming(text);
+            else
+            {
+                StartStreaming(text);
+                if (text == line) ChatOllama.AddReaction(line);
+            }
         }
         else if (!string.IsNullOrEmpty(text) && (!isBubbleActive || (replaceIdle && bubbleIsIdle)) && !IsBlockedByObjects())
         {
             ShowText(text, idle);
+            if (text == line) ChatOllama.AddReaction(line);
         }
     }
 

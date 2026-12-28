@@ -49,6 +49,78 @@ namespace ollama
                 SetSystemPrompt(system);
         }
 
+        /// <summary>
+        /// Mate Engine: what she said by herself (a reaction). In the history for the dialogue shown and saved; the model
+        /// gets it with the user's next message (<see cref="Messages"/>), as models expect the two to take turns.
+        /// </summary>
+        public const string ReactionRole = "reaction";
+        /// <summary>Mate Engine: from here on another system prompt (its hash). What was said before stays, but isn't sent.</summary>
+        public const string PromptRole = "prompt";
+        const int MaxReactions = 20;
+
+        /// <summary>Whether a message of the history is something to show (the marks: as a notice).</summary>
+        public static bool IsDialogue(ChatMessage m) => m.role != "system";
+
+        /// <summary>Adds what she said by herself (after <see cref="UsePrompt"/>); the oldest ones go, so that they don't push the dialogue out.</summary>
+        public static void AddReaction(string text)
+        {
+            ChatHistory.Add(new ChatMessage { role = ReactionRole, content = text });
+            if (ChatHistory.FindAll(m => m.role == ReactionRole).Count > MaxReactions)
+                ChatHistory.RemoveAt(ChatHistory.FindIndex(m => m.role == ReactionRole));
+            TrimHistory();
+        }
+
+        /// <summary>
+        /// Sets the system prompt. If it isn't the one of the dialogue so far, that is left behind: a model goes on in the
+        /// manner of the replies it is shown, whatever the prompt says. Returns whether there was anything to leave.
+        /// </summary>
+        public static bool UsePrompt(string system)
+        {
+            if (ChatHistory == null) LoadChatHistory(null, HistoryLimit > 0 ? HistoryLimit : 100);
+            if (string.IsNullOrWhiteSpace(system)) RemoveSystemPrompt();
+            else SetSystemPrompt(system);
+            string hash = IO.Hash(system ?? "");
+            int first = HasSystemPrompt() ? 1 : 0;
+            int last = ChatHistory.FindLastIndex(m => m.role == PromptRole);
+            if (last >= 0 && ChatHistory[last].content == hash) return false;
+            var mark = new ChatMessage { role = PromptRole, content = hash };
+            if (last < 0)
+            {
+                // a dialogue from before there were marks
+                ChatHistory.Insert(first, mark);
+                return false;
+            }
+            bool said = ChatHistory.Count > last + 1;
+            ChatHistory.Add(mark);
+            return said;
+        }
+
+        /// <summary>What the model gets: the system prompt, the dialogue since it is in use, and <paramref name="prompt"/>.</summary>
+        static List<ChatMessage> Messages(string prompt)
+        {
+            var messages = new List<ChatMessage>();
+            if (HasSystemPrompt()) messages.Add(ChatHistory[0]);
+            var remarks = new List<string>();
+            void AddUser(string content)
+            {
+                int most = OllamaReactions.RecentCount;
+                if (remarks.Count > most) remarks.RemoveRange(0, remarks.Count - most);
+                if (remarks.Count > 0)
+                    content = "(Before this message you said by yourself, on the desktop: \"" + string.Join("\" / \"", remarks) + "\")\n\n" + content;
+                remarks.Clear();
+                messages.Add(new ChatMessage { role = playerName, content = content });
+            }
+            for (int i = ChatHistory.FindLastIndex(m => m.role == PromptRole) + 1; i < ChatHistory.Count; i++)
+            {
+                var m = ChatHistory[i];
+                if (m.role == ReactionRole) remarks.Add(m.content);
+                else if (m.role == playerName) AddUser(m.content);
+                else if (m.role != "system") messages.Add(m);
+            }
+            AddUser(prompt);
+            return messages;
+        }
+
         static string DefaultHistoryPath => Path.Combine(Application.persistentDataPath, "ZomeAI.json");
 
         /// <summary>Save the current Chat History (without the system prompt, like LLMUnity, which shares the file)</summary>
@@ -105,7 +177,13 @@ namespace ollama
             bool system = HasSystemPrompt();
             int limit = HistoryLimit + (system ? 1 : 0);
             while (ChatHistory.Count > limit)
-                ChatHistory.RemoveAt(system ? 1 : 0);
+            {
+                // (the last mark stays)
+                int first = system ? 1 : 0;
+                if (ChatHistory[first].role == PromptRole && ChatHistory.FindLastIndex(m => m.role == PromptRole) == first) first++;
+                if (first >= ChatHistory.Count) break;
+                ChatHistory.RemoveAt(first);
+            }
         }
 
         static readonly ConcurrentDictionary<string, object> thinkByModel = new();
@@ -142,7 +220,7 @@ namespace ollama
             Action<string> onThinking = null, CancellationToken token = default, int keep_alive = 300)
         {
             if (ChatHistory == null) InitChat();
-            var messages = new List<ChatMessage>(ChatHistory) { new ChatMessage { role = playerName, content = prompt } };
+            var messages = Messages(prompt);
 
             var request = new Request.Chat(model, messages, true, keep_alive, null)
             {
@@ -204,7 +282,7 @@ namespace ollama
         public static async Task<string> Chat(string model, string prompt, int keep_alive = 300, Texture2D image = null)
         {
             if (ChatHistory == null) InitChat();
-            var messages = new List<ChatMessage>(ChatHistory) { new ChatMessage { role = playerName, content = prompt } };
+            var messages = Messages(prompt);
             string reply = await Complete(model, messages, null, default, keep_alive);
             if (reply != null) AddExchange(prompt, reply);
             return reply;
@@ -230,7 +308,10 @@ namespace ollama
             {
                 if (ChatHistory[i].role != playerName) continue;
                 string prompt = ChatHistory[i].content;
-                ChatHistory.RemoveRange(i, ChatHistory.Count - i);
+                // (what she said by herself since then was no reply)
+                ChatHistory.RemoveRange(i, 1);
+                int reply = ChatHistory.FindIndex(i, m => m.role == AIName);
+                if (reply >= 0) ChatHistory.RemoveAt(reply);
                 return prompt;
             }
             return null;
