@@ -90,7 +90,7 @@ Architecture: amd64
 Maintainer: $packager
 Installed-Size: $(du -sk --exclude=DEBIAN "$deb" | cut -f1)
 Depends: libc6, libgtk-3-0t64 | libgtk-3-0, libglib2.0-0t64 | libglib2.0-0, libayatana-appindicator3-1,
- libpulse0, libxkbcommon0, libwayland-client0, libvulkan1
+ libpulse0, libxkbcommon0, libwayland-client0, libvulkan1, libgl1
 Suggests: pipewire-pulse, xdg-desktop-portal
 Section: games
 Priority: optional

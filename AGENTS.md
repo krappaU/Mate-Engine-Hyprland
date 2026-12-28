@@ -103,7 +103,9 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   Wayfire tell the pointer's position relative to where a surface was when the button went down, so dragging a moving surface flings her off
   the screen: there a see-through surface covers the output, and she is a subsurface of it.
 - Outside Hyprland Unity has no window: `libMEPreload.so` answers its lookups of libdecor's functions with stand-ins and gives it a Vulkan
-  surface without a window. An empty window is not enough, Plasma and Cinnamon show a taskbar button for it. Vulkan only.
+  surface without a window. An empty window is not enough, Plasma and Cinnamon show a taskbar button for it. Vulkan only. Mesa 25.2 (Ubuntu
+  24.04, Mint 22) offers no sRGB formats for such a surface, and Unity then draws nothing without an error: it adds them. Test on Ubuntu's
+  Mesa too, not only on Arch's. Unity makes no window without `libGL.so.1`, also with Vulkan (it crashes then): the packages depend on it.
 - Cinnamon draws its panels itself: they are no windows, the script reports them as docks. A window being closed stays in
   `get_window_actors()` until its animation ends, without a signal then; "Show desktop" doesn't minimize (`showing_on_its_workspace`).
   Workspaces have no id, so the script puts a key on them that outlives it. Nothing tells about pointer movement: it is polled.

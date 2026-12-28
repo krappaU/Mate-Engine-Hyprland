@@ -23,6 +23,7 @@ Requires:       libpulse.so.0()(64bit)
 Requires:       libxkbcommon.so.0()(64bit)
 Requires:       libwayland-client.so.0()(64bit)
 Requires:       libvulkan.so.1()(64bit)
+Requires:       libGL.so.1()(64bit)
 Requires:       bash
 Suggests:       xdg-desktop-portal
 

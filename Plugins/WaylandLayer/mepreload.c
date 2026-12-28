@@ -191,13 +191,20 @@ struct vk_headless_create_info { /* VkHeadlessSurfaceCreateInfoEXT */
     uint32_t flags;
 };
 
+struct vk_surface_format { /* VkSurfaceFormatKHR */
+    int32_t format;
+    int32_t color_space;
+};
+
 typedef wl_func (*vk_get_proc)(void *instance, const char *name);
 typedef vk_result (*vk_create_instance)(const struct vk_instance_create_info *, const void *, void **);
 typedef vk_result (*vk_create_surface)(void *instance, const void *info, const void *allocator, uint64_t *surface);
+typedef vk_result (*vk_surface_formats)(void *device, uint64_t surface, uint32_t *count, struct vk_surface_format *formats);
 
 static vk_get_proc real_get_proc;
 static vk_create_instance real_create_instance;
 static vk_create_surface real_create_wayland_surface;
+static vk_surface_formats real_surface_formats;
 static void *headless_instance; /* the last instance made with VK_EXT_headless_surface */
 static int windowless;
 
@@ -245,6 +252,48 @@ static vk_result hook_create_surface(void *instance, const void *info, const voi
     return real_create_wayland_surface(instance, info, allocator, surface);
 }
 
+/*
+ * Mesa before 25.3 or so has no sRGB formats for a surface without a window (Ubuntu 24.04 and Mint 22 have 25.2). The
+ * player only takes those, and without one makes a swapchain without a format: she'd be invisible. The images are the
+ * same ones, only read and written another way, so it is told about the sRGB twins of the formats there are, and the
+ * driver makes the swapchain.
+ */
+static vk_result hook_surface_formats(void *device, uint64_t surface, uint32_t *count, struct vk_surface_format *formats)
+{
+    enum { MOST = 64, INCOMPLETE = 5 };
+    static const int32_t twins[][2] = { { 37, 43 } /* R8G8B8A8_UNORM, _SRGB */, { 44, 50 } /* B8G8R8A8 */ };
+    struct vk_surface_format all[MOST + 2];
+    uint32_t n = MOST;
+    if (!windowless)
+        return real_surface_formats(device, surface, count, formats);
+    vk_result result = real_surface_formats(device, surface, &n, all);
+    if (result != 0)
+        return real_surface_formats(device, surface, count, formats);
+    uint32_t had = n;
+    for (int t = 0; t < 2; t++) {
+        const struct vk_surface_format *plain = NULL;
+        int there = 0;
+        for (uint32_t i = 0; i < had; i++) {
+            if (all[i].format == twins[t][0] && !plain)
+                plain = &all[i];
+            there |= all[i].format == twins[t][1];
+        }
+        if (plain && !there)
+            all[n++] = (struct vk_surface_format){ .format = twins[t][1], .color_space = plain->color_space };
+    }
+    if (n > had)
+        LOG("no sRGB formats without a window: added %u", n - had);
+    if (!formats) {
+        *count = n;
+        return 0;
+    }
+    if (*count < n)
+        n = *count, result = INCOMPLETE;
+    memcpy(formats, all, n * sizeof *all);
+    *count = n;
+    return result;
+}
+
 /* handed to the player in place of the Vulkan loader's vkGetInstanceProcAddr */
 static wl_func hook_get_proc(void *instance, const char *name)
 {
@@ -260,6 +309,10 @@ static wl_func hook_get_proc(void *instance, const char *name)
     if (strcmp(name, "vkCreateWaylandSurfaceKHR") == 0) {
         real_create_wayland_surface = (vk_create_surface)f;
         return (wl_func)hook_create_surface;
+    }
+    if (strcmp(name, "vkGetPhysicalDeviceSurfaceFormatsKHR") == 0) {
+        real_surface_formats = (vk_surface_formats)f;
+        return (wl_func)hook_surface_formats;
     }
     return f;
 }
