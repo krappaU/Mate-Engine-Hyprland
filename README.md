@@ -50,7 +50,7 @@ Good to know:
    nix build "path:$PWD/packaging/nix"
    ```
    ```bash
-   rev="$(git subtree split --prefix packaging/nix)" && [ -n "$rev" ] && git push origin "$rev:refs/heads/nix"
+   rev="$(git subtree split --prefix packaging/nix)" && [ -n "$rev" ] && git push origin "${rev}:refs/heads/nix"
    ```
    (The check matters: pushing an empty `$rev` would delete the branch.)
 
