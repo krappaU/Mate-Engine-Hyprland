@@ -396,6 +396,7 @@ namespace Xamin
         }
         bool ShouldHideButton(Xamin.Button btn)
         {
+            if (btn.TryGetComponent<IButtonCondition>(out var condition) && !condition.Shown) return true;
             if (animatorReceiver == null || animatorReceiver.avatarAnimator == null) return false;
             var animator = animatorReceiver.avatarAnimator;
 

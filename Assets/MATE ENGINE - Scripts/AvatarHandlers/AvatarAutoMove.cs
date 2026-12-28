@@ -135,6 +135,12 @@ public class AvatarAutoMove : MonoBehaviour
         // hanging: she lets go, onto a seat mostly, or down to the bottom of the monitor
         if (handler.IsHanging)
         {
+            // (now and then the other way of hanging first)
+            if (Random.value < 0.25f && handler.SwitchHangPose())
+            {
+                Debug.Log("[AutoMove] she hangs another way");
+                return true;
+            }
             if (seats.Count > 0 && (roll < 0.7f || stands.Count == 0)) return Go(handler, seats);
             if (stands.Count > 0) return Go(handler, stands);
             return false;
