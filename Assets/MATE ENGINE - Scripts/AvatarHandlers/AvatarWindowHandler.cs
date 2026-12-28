@@ -1,4 +1,5 @@
 ﻿using UnityEngine;
+using MateEngine.Mmd;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -1082,6 +1083,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             if (t != null) bones.Add(t);
         }
         if (bones.Count == 0) return false;
+        var pmx = animator.GetComponent<PmxRig>();
         if (!_skinnedCached || skinned == null) { skinned = GetComponentsInChildren<SkinnedMeshRenderer>(true); _skinnedCached = true; }
 
         float lowestScreenY = float.PositiveInfinity, leftScreenX = float.PositiveInfinity, rightScreenX = float.NegativeInfinity;
@@ -1093,7 +1095,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             if (mesh == null || !mesh.isReadable || smrBones == null || smrBones.Length == 0) continue;
             bool[] wanted = null;
             for (int i = 0; i < smrBones.Length; i++)
-                if (smrBones[i] != null && bones.Contains(smrBones[i])) { wanted ??= new bool[smrBones.Length]; wanted[i] = true; }
+                if (smrBones[i] != null && bones.Contains(PmxRig.AvatarBone(pmx, smrBones[i]))) { wanted ??= new bool[smrBones.Length]; wanted[i] = true; }
             if (wanted == null) continue;
             var weights = mesh.boneWeights;
             var bindposes = mesh.bindposes;
@@ -1102,6 +1104,13 @@ public partial class AvatarWindowHandler : MonoBehaviour
             var skin = new Matrix4x4[smrBones.Length];
             for (int i = 0; i < smrBones.Length; i++)
                 skin[i] = smrBones[i] != null ? smrBones[i].localToWorldMatrix * bindposes[i] : Matrix4x4.zero;
+            // (an MMD model's copies of leg bones only get their pose at the end of the frame)
+            if (pmx != null)
+                for (int i = 0; i < smrBones.Length; i++)
+                {
+                    int of = Array.IndexOf(smrBones, PmxRig.AvatarBone(pmx, smrBones[i]));
+                    if (of >= 0 && of != i) skin[i] = smrBones[of].localToWorldMatrix * bindposes[of];
+                }
             mesh.GetVertices(_meshVertices);
             int n = Mathf.Min(_meshVertices.Count, weights.Length);
             for (int v = 0; v < n; v++)

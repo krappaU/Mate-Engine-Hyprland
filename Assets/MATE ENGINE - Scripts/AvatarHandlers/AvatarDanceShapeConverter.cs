@@ -26,6 +26,7 @@ namespace CustomDancePlayer
         private AnimationClip boundClip;
         private bool built;
         private bool lastPlaying;
+        internal bool IsConverting => lastPlaying;
         private bool bypassForThisAvatar;
 
         void Awake()
@@ -44,6 +45,7 @@ namespace CustomDancePlayer
 
         void OnDisable()
         {
+            if (lastPlaying) ZeroOut();
             TearDownGraph();
             TearDownProxy();
             targetAnimator = null;
@@ -68,7 +70,7 @@ namespace CustomDancePlayer
             EnsureProxyIfNeeded();
             if (!built || ub == null) return;
 
-            bool playing = dancePlayer.IsPlaying;
+            bool playing = dancePlayer.DrivesDanceFace && dancePlayer.GetCurrentClip() != null;
             if (!playing)
             {
                 if (lastPlaying)
@@ -86,7 +88,7 @@ namespace CustomDancePlayer
             if (clip != boundClip) EnsureGraph(clip);
             if (!clipPlayable.IsValid()) return;
 
-            double t = dancePlayer.GetPlaybackTime();
+            double t = dancePlayer.GetMotionTime();
             clipPlayable.SetTime(t);
             graph.Evaluate(0);
 
@@ -134,6 +136,7 @@ namespace CustomDancePlayer
             var anim = model.GetComponentInChildren<Animator>(true);
             if (anim == null || !anim.isActiveAndEnabled) return;
 
+            if (lastPlaying) ForceReset();
             targetAnimator = anim;
             lastModel = model;
 
@@ -238,6 +241,13 @@ namespace CustomDancePlayer
             {
                 graph.Stop();
                 graph.Destroy();
+                // A following clip may omit channels keyed by the previous one.
+                foreach (var smr in proxySmrs)
+                {
+                    if (!smr || !smr.sharedMesh) continue;
+                    int count = smr.sharedMesh.blendShapeCount;
+                    for (int i = 0; i < count; ++i) smr.SetBlendShapeWeight(i, 0f);
+                }
             }
             clipPlayable = default;
             boundClip = null;

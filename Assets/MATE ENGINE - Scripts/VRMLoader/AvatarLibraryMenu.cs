@@ -455,8 +455,12 @@ public class AvatarLibraryMenu : MonoBehaviour
             }
             catch { }
         }
-        if (entries.Exists(e => e.filePath == filePath))
+        string thumbnailPath = Path.Combine(thumbnailsFolder, ThumbnailName(filePath));
+        var listed = entries.Find(e => e.filePath == filePath);
+        if (listed != null)
         {
+            if (FillIn(listed, displayName, version, fileType, thumbnail, thumbnailPath, polygonCount))
+                File.WriteAllText(avatarsJsonPath, JsonConvert.SerializeObject(entries, Formatting.Indented));
             Debug.Log($"[AvatarLibraryMenu] VRM already exists in library, skipping: {displayName}");
             return;
         }
@@ -471,14 +475,13 @@ public class AvatarLibraryMenu : MonoBehaviour
             var item = SteamWorkshop.Find(workshopId);
             if (item != null && !item.IsMod && item.File == filePath)
             {
-                entries.Add(WorkshopEntry(item));
+                var entry = WorkshopEntry(item);
+                FillIn(entry, displayName, version, fileType, thumbnail, thumbnailPath, polygonCount);
+                entries.Add(entry);
                 File.WriteAllText(avatarsJsonPath, JsonConvert.SerializeObject(entries, Formatting.Indented));
                 return;
             }
         }
-
-        string thumbnailFileName = Path.GetFileNameWithoutExtension(filePath) + "_thumb.png";
-        string thumbnailPath = Path.Combine(thumbnailsFolder, thumbnailFileName);
 
         if (thumbnail != null)
         {
@@ -505,6 +508,44 @@ public class AvatarLibraryMenu : MonoBehaviour
 
         string newJson = JsonConvert.SerializeObject(entries, Formatting.Indented);
         File.WriteAllText(avatarsJsonPath, newJson);
+    }
+
+    // (many MMD models are called model.pmx: theirs are told apart by their path)
+    private static string ThumbnailName(string filePath)
+    {
+        string name = Path.GetFileNameWithoutExtension(filePath);
+        if (MateEngine.Mmd.MmdWorkshop.IsPmx(filePath)) name += "_" + Hash128.Compute(filePath);
+        return name + "_thumb.png";
+    }
+
+    /// <summary>What a Workshop item's own files didn't tell, now that the model is loaded: an MMD model's name and picture.</summary>
+    private static bool FillIn(AvatarEntry entry, string displayName, string version, string fileType, Texture2D thumbnail, string thumbnailPath, int polygonCount)
+    {
+        if (!MateEngine.Mmd.MmdWorkshop.IsPmx(entry.filePath)) return false;
+        bool changed = false;
+        if (entry.displayName == Path.GetFileNameWithoutExtension(entry.filePath) && entry.displayName != displayName)
+        {
+            entry.displayName = displayName;
+            changed = true;
+        }
+        if (string.IsNullOrEmpty(entry.version) || entry.version == "Unknown")
+        {
+            entry.version = version;
+            entry.fileType = fileType;
+            changed = true;
+        }
+        if (entry.polygonCount == 0 && polygonCount > 0)
+        {
+            entry.polygonCount = polygonCount;
+            changed = true;
+        }
+        if (thumbnail != null && !File.Exists(entry.thumbnailPath))
+        {
+            File.WriteAllBytes(thumbnailPath, thumbnail.EncodeToPNG());
+            entry.thumbnailPath = thumbnailPath;
+            changed = true;
+        }
+        return changed;
     }
 
     public void ReloadAvatars()

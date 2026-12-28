@@ -26,6 +26,12 @@ public static class RadialMenuItems
         after = Add(selector, chat, after, "Move On Her Own", "automove", typeof(RadialAutoMoveToggle));
         // only while she sits
         Add(selector, chat, after, "Sit Pose", "sitpose", typeof(RadialSitPoseButton), "isWindowSit");
+
+        // she gets up from her seat or her bed for a dance (AvatarWindowHandler.ReadyToDance)
+        var dances = selector.Buttons.FirstOrDefault(b => b != null && b.name == "Dances")?.GetComponent<Xamin.Button>();
+        if (dances == null) return;
+        dances.hideIfAnimatorBool = dances.hideIfAnimatorBool.Where(b => b != "isSitting").ToArray();
+        dances.hideIfStateName = dances.hideIfStateName.Where(b => b != "Sitting" && b != "WindowSit").ToArray();
     }
 
     static GameObject Add(Xamin.CircleSelector selector, GameObject chat, GameObject after, string name, string id,

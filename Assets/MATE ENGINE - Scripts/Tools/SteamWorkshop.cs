@@ -11,8 +11,8 @@ using UnityEngine;
 /// app is installed in. Libraries are read from Steam's libraryfolders.vdf (native, Flatpak and Snap Steam), so a
 /// library anywhere on disk is found; MATEENGINE_WORKSHOP_DIR (colon-separated) adds folders by hand.
 ///
-/// Each item folder holds the item's file, a thumbnail and a metadata.json: models (.vrm, .me avatar bundles) with
-/// displayName/author/version/fileType/polygonCount, mods (.me archives, .unity3d bundles) with
+/// Each item folder holds the item's file, a thumbnail and a metadata.json: models (.vrm, .me avatar bundles, .pmx) with
+/// displayName/author/version/fileType/polygonCount, mods (.me archives, .unity3d bundles, .vmd dances) with
 /// title/author/description/isDance/isNSFW/originalFile.
 ///
 /// Steam owns these files: nothing here deletes or moves them. Removing an item in the app hides it
@@ -329,6 +329,15 @@ public static class SteamWorkshop
             }
         }
 
+        // MMD models (.pmx) and dances (.vmd, with their music beside them)
+        if (model == null && mod == null)
+        {
+            string mmd = null;
+            try { mmd = MateEngine.Mmd.MmdWorkshop.FindSource(dir); } catch { }
+            if (MateEngine.Mmd.MmdWorkshop.IsPmx(mmd)) model = mmd;
+            else mod = mmd;
+        }
+
         bool isMod = model == null || metaSaysMod && mod != null;
         string file = isMod ? mod : model;
         if (file == null) return null;
@@ -336,6 +345,7 @@ public static class SteamWorkshop
         string stem = Path.GetFileNameWithoutExtension(file);
         string thumb = Path.Combine(dir, stem + "_thumb.png");
         if (!System.IO.File.Exists(thumb)) thumb = Path.Combine(dir, "thumb.png");
+        if (!System.IO.File.Exists(thumb)) thumb = Path.Combine(dir, "mate-model-preview.png"); // (MMD models')
         if (!System.IO.File.Exists(thumb)) thumb = null;
 
         string ext2 = Path.GetExtension(file).ToLowerInvariant();
@@ -349,7 +359,7 @@ public static class SteamWorkshop
             Title = Str("displayName") ?? Str("title") ?? stem,
             Author = Str("author") ?? "Unknown",
             Version = Str("version") ?? "Unknown",
-            FileType = Str("fileType") ?? (ext2 == ".vrm" ? "VRM" : ext2 == ".me" ? ".ME" : "Unity3D"),
+            FileType = Str("fileType") ?? (ext2 == ".vrm" ? "VRM" : ext2 == ".me" ? ".ME" : ext2 == ".pmx" ? "PMX" : ext2 == ".vmd" ? "VMD" : "Unity3D"),
             PolygonCount = meta?["polygonCount"]?.Type == JTokenType.Integer ? (int)meta["polygonCount"] : 0,
             IsNSFW = meta?["isNSFW"]?.Type == JTokenType.Boolean && (bool)meta["isNSFW"],
         };

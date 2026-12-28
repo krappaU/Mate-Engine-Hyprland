@@ -24,7 +24,12 @@ public class ModRemoveButton : MonoBehaviour
         }
         else if (!string.IsNullOrEmpty(filePath))
         {
-            try { if (File.Exists(filePath)) File.Delete(filePath); } catch { }
+            try
+            {
+                if (File.Exists(filePath)) File.Delete(filePath);
+                MateEngine.Mmd.VmdSong.RemoveCompanions(filePath);
+            }
+            catch (IOException e) { Debug.LogWarning(e.Message); }
         }
 
         var modHandler = FindFirstObjectByType<MEModHandler>();

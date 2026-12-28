@@ -1,4 +1,6 @@
 ﻿using System.IO;
+using MateEngine.Mmd;
+using CustomDancePlayer;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
@@ -106,7 +108,7 @@ public class VRMLoader : MonoBehaviour
 
         isLoading = true;
         WindowManager.Instance.SetTopmost(false);
-        var extensions = new[] { new ExtensionFilter("Model Files", "vrm", "me", "prefab") };
+        var extensions = new[] { new ExtensionFilter("Model Files", "vrm", "me", "pmx", "prefab") };
         string[] paths = StandaloneFileBrowser.OpenFilePanel("Select Model File", "", extensions, false);
         WindowManager.Instance.SetTopmost(SaveLoadHandler.Instance.data.isTopmost);
         if (paths.Length > 0 && !string.IsNullOrEmpty(paths[0]))
@@ -122,6 +124,12 @@ public class VRMLoader : MonoBehaviour
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         int version = ++loadVersion;
+        if (MmdWorkshop.IsPmx(path))
+        {
+            await LoadPmx(path, version);
+            return;
+        }
+
         if (path.EndsWith(".me", StringComparison.OrdinalIgnoreCase))
         {
             LoadAssetBundleModel(path);
@@ -229,6 +237,37 @@ public class VRMLoader : MonoBehaviour
         }
     }
 
+    private async Task LoadPmx(string path, int version)
+    {
+        GameObject model = null;
+        try
+        {
+            // Validate and build first. A bad model must not replace the current one.
+            var data = await Task.Run(() =>
+            {
+                if (new FileInfo(path).Length > 384L * 1024 * 1024) throw new InvalidDataException("PMX is too large.");
+                return PmxReader.Read(File.ReadAllBytes(path));
+            });
+            if (this == null || version != loadVersion) return;
+            model = PmxImporter.Build(data, path);
+            var rig = model.GetComponent<PmxRig>();
+            PmxPhysics.Install(rig, data);
+            model.AddComponent<PmxExpressions>();
+            FinalizeLoadedModel(model, path, pmx: data);
+            currentGltf = null;
+            if (SaveLoadHandler.Instance != null)
+            {
+                SaveLoadHandler.Instance.data.selectedModelPath = path;
+                SaveLoadHandler.Instance.SaveToDisk();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (model && model != currentModel) Destroy(model);
+            Debug.LogError("[PMX] Cannot load " + Path.GetFileName(path) + ": " + ex.Message);
+        }
+    }
+
     private void LoadAssetBundleModel(string path)
     {
         var bundle = AssetBundle.LoadFromFile(path);
@@ -250,7 +289,7 @@ public class VRMLoader : MonoBehaviour
         FinalizeLoadedModel(instance, path, bundle);
     }
 
-    private void FinalizeLoadedModel(GameObject loadedModel, string path, AssetBundle bundle = null)
+    private void FinalizeLoadedModel(GameObject loadedModel, string path, AssetBundle bundle = null, PmxData pmx = null)
     {
         DisableMainModel();
         ClearPreviousCustomModel();
@@ -266,6 +305,9 @@ public class VRMLoader : MonoBehaviour
         EnableSkinnedMeshRenderers(currentModel);
         AssignAnimatorController(currentModel);
         InjectComponentsFromPrefab(componentTemplatePrefab, currentModel);
+        if (pmx != null && !currentModel.GetComponent<UniversalBlendshapes>())
+            currentModel.AddComponent<UniversalBlendshapes>();
+        FindFirstObjectByType<AvatarDanceHandler>()?.AvatarChanged(currentModel);
 
         var changer = FindFirstObjectByType<MEValueChanger>();
         if (changer != null)
@@ -301,7 +343,15 @@ public class VRMLoader : MonoBehaviour
             }
         }
 
-        Texture2D safeThumbnail = MakeReadableCopy(thumbnail);
+        Texture2D safeThumbnail;
+        if (pmx != null)
+        {
+            if (!string.IsNullOrWhiteSpace(pmx.Name)) displayName = pmx.Name;
+            version = pmx.Version.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+            fileType = "PMX " + version;
+            safeThumbnail = PmxThumbnail.Create(loadedModel.GetComponent<PmxRig>());
+        }
+        else safeThumbnail = MakeReadableCopy(thumbnail);
         int polyCount = GetTotalPolygons(loadedModel);
         OptimizeModelTextures(loadedModel);
 
@@ -450,6 +500,7 @@ public class VRMLoader : MonoBehaviour
         ++loadVersion; // (a model still loading isn't wanted any more)
         if (mainModel != null)
             mainModel.SetActive(true);
+        if (mainModel != null) FindFirstObjectByType<AvatarDanceHandler>()?.AvatarChanged(mainModel);
     }
 
     private void ClearPreviousCustomModel(bool skipRawImageCleanup = false)
@@ -610,7 +661,7 @@ public class VRMLoader : MonoBehaviour
         if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
             return true;
 #endif
-        if (!File.Exists(path) && !path.EndsWith(".vrm") && !path.EndsWith(".me"))
+        if (!File.Exists(path) && !path.EndsWith(".vrm") && !path.EndsWith(".me") && !MmdWorkshop.IsPmx(path))
             return true;
         return false;
     }

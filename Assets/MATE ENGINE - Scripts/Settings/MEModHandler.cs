@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Linq;
+using MateEngine.Mmd;
 
 public class MEModHandler : MonoBehaviour
 {
@@ -29,8 +30,8 @@ public class MEModHandler : MonoBehaviour
         Directory.CreateDirectory(modFolderPath);
         if (loadModButton != null) loadModButton.onClick.AddListener(OpenFileDialogAndLoadMod);
         AddWorkshopRefresh();
-        StartCoroutine(BootLoadMods());
         AddSearch();
+        StartCoroutine(BootLoadMods());
     }
 
     /// <summary>Rescans the Steam Workshop folders and rebuilds the mod list (the Refresh buttons).</summary>
@@ -54,7 +55,6 @@ public class MEModHandler : MonoBehaviour
         rt.anchoredPosition = src.anchoredPosition - new Vector2(src.rect.width * src.localScale.x + 12f, 0f);
     }
 
-    System.Collections.IEnumerator BootLoadMods()
     InputField searchInput;
 
     /// <summary>A search field left of the buttons (upstream's, a copy of the dance player's): only mods with the text in what their card says are shown.</summary>
@@ -102,6 +102,7 @@ public class MEModHandler : MonoBehaviour
         mod.slot.gameObject.SetActive(Has(mod.name) || Has(mod.author) || Has(mod.typeText));
     }
 
+    System.Collections.IEnumerator BootLoadMods()
     {
         yield return null;
         LoadAllModsInFolder();
@@ -116,6 +117,7 @@ public class MEModHandler : MonoBehaviour
         loadedThumbnails.Clear();
 
         var files = new List<string>();
+        var mmdFolders = new HashSet<string>();
         try
         {
             foreach (var f in Directory.EnumerateFiles(modFolderPath, "*", SearchOption.AllDirectories))
@@ -124,6 +126,7 @@ public class MEModHandler : MonoBehaviour
                 if (string.IsNullOrEmpty(ext)) continue;
                 if (ext.Equals(".me", StringComparison.OrdinalIgnoreCase) || ext.Equals(".unity3d", StringComparison.OrdinalIgnoreCase))
                     files.Add(f);
+                else if (MmdWorkshop.IsVmd(f)) mmdFolders.Add(Path.GetDirectoryName(f));
             }
         }
         catch { }
@@ -134,6 +137,7 @@ public class MEModHandler : MonoBehaviour
         var names = new HashSet<string>(files.Select(f => Path.GetFileNameWithoutExtension(f)), StringComparer.OrdinalIgnoreCase);
         foreach (var item in SteamWorkshop.Mods())
         {
+            if (MmdWorkshop.IsVmd(item.File)) continue; // (below)
             if (names.Add(Path.GetFileNameWithoutExtension(item.File))) files.Add(item.File);
             else Debug.Log("[MEModHandler] Skipping Workshop item " + item.Id + ", a mod with the same name is loaded: " + item.File);
         }
@@ -146,6 +150,11 @@ public class MEModHandler : MonoBehaviour
             else if (path.EndsWith(".unity3d", StringComparison.OrdinalIgnoreCase))
                 LoadUnity3D(path, true, true);
         }
+
+        var mmdFiles = new List<string>();
+        foreach (var folder in mmdFolders)
+            try { mmdFiles.AddRange(Directory.GetFiles(folder)); } catch { }
+        foreach (var song in MmdWorkshop.Songs(mmdFiles)) AddVmd(song);
 
         // objects of mods that were removed or hidden
         foreach (var id in GlobalInstances.Keys.ToList())
@@ -171,7 +180,7 @@ public class MEModHandler : MonoBehaviour
 
     void OpenFileDialogAndLoadMod()
     {
-        var ext = new[] { new ExtensionFilter("MateEngine Files", "me", "unity3d") };
+        var ext = new[] { new ExtensionFilter("MateEngine Files", "me", "unity3d", "vmd") };
         var paths = StandaloneFileBrowser.OpenFilePanel("Select Mod or Dance Asset", ".", ext, false);
         if (paths.Length == 0 || string.IsNullOrEmpty(paths[0])) return;
 
@@ -181,6 +190,15 @@ public class MEModHandler : MonoBehaviour
         {
             // a Workshop item is loaded from its folder, not copied: show it again if it was hidden
             SteamWorkshop.Unhide(workshopId);
+            LoadAllModsInFolder();
+            return;
+        }
+
+        if (MmdWorkshop.IsVmd(src))
+        {
+            // copied with its music and its facial motions
+            try { VmdSong.Install(src, modFolderPath); }
+            catch (Exception ex) { Debug.LogWarning("[VMD] Import failed: " + ex.Message); }
             LoadAllModsInFolder();
             return;
         }
@@ -199,6 +217,14 @@ public class MEModHandler : MonoBehaviour
 
         var dance = FindFirstObjectByType<CustomDancePlayer.AvatarDanceHandler>();
         if (dance != null) dance.RescanMods();
+    }
+
+    void AddVmd(VmdSong song)
+    {
+        string key = MmdWorkshop.DanceKey(song);
+        var mod = new ModEntry { name = song.Title, stateKey = key, localPath = song.MotionPath, type = ModType.Vmd, author = "MMD", typeText = "Type: VMD" };
+        loadedMods.Add(mod);
+        AddToModListUI(mod, GetSavedStateOrDefault(key, true));
     }
 
     void LoadUnity3D(string path, bool addToUI, bool respectSavedState)
@@ -550,6 +576,7 @@ public class MEModHandler : MonoBehaviour
         mod.slot = new GameObject("Mod_" + mod.name, typeof(RectTransform)).GetComponent<RectTransform>();
         mod.slot.gameObject.layer = modListContainer.gameObject.layer;
         mod.slot.SetParent(modListContainer, false);
+        ApplySearch(mod);
         slotsPlaced = false;
     }
 
@@ -576,7 +603,6 @@ public class MEModHandler : MonoBehaviour
     void DropCard(ModEntry mod)
     {
         if (mod.card != null) Destroy(mod.card);
-        ApplySearch(mod);
         if (mod.thumbnail != null)
         {
             loadedThumbnails.Remove(mod.thumbnail);
@@ -603,7 +629,7 @@ public class MEModHandler : MonoBehaviour
             PersistState(mod.name, on);
             return;
         }
-        PersistState(mod.name, on);
+        PersistState(mod.stateKey ?? mod.name, on);
         var dance = FindFirstObjectByType<CustomDancePlayer.AvatarDanceHandler>();
         if (dance != null) dance.RescanMods();
     }
@@ -704,7 +730,12 @@ public class MEModHandler : MonoBehaviour
         }
         else
         {
-            try { if (File.Exists(mod.localPath)) File.Delete(mod.localPath); } catch { }
+            try
+            {
+                if (File.Exists(mod.localPath)) File.Delete(mod.localPath);
+                if (mod.type == ModType.Vmd) VmdSong.RemoveCompanions(mod.localPath);
+            }
+            catch { }
             try
             {
                 string thumb = GetThumbPath(mod.name);
@@ -744,11 +775,11 @@ public class MEModHandler : MonoBehaviour
         return null;
     }
 
-    [Serializable] class ModEntry { public string name; public GameObject instance; public string localPath; public string extractedPath; public ModType type; public bool enabled; public string author; public string typeText; public AssetBundle retainedBundle; public bool isVoicePack; public Toggle toggle; public RectTransform slot; public GameObject card; public Texture2D thumbnail; }
+    [Serializable] class ModEntry { public string name; public string stateKey; public GameObject instance; public string localPath; public string extractedPath; public ModType type; public bool enabled; public string author; public string typeText; public AssetBundle retainedBundle; public bool isVoicePack; public Toggle toggle; public RectTransform slot; public GameObject card; public Texture2D thumbnail; }
     [Serializable] class ModInfo { public string name; public string author; public string description; public string weblink; public string buildTarget; public string timestamp; }
     [Serializable] class ModTypeInfo { public string type; }
 
-    enum ModType { MEObject, Unity3D, MEDance }
+    enum ModType { MEObject, Unity3D, MEDance, Vmd }
     [Serializable] class RefPathMap { public List<string> keys = new List<string>(); public List<string> values = new List<string>(); }
     [Serializable] class SceneLinkMap { public List<string> keys = new List<string>(); public List<string> values = new List<string>(); }
 

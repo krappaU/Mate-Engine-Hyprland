@@ -66,6 +66,11 @@ public class ChibiToggle : MonoBehaviour
         head.localScale = becomingChibi ? chibiHeadScale : Vector3.one;
         if (leftUpperLeg) leftUpperLeg.localScale = becomingChibi ? chibiUpperLegScale : Vector3.one;
         if (rightUpperLeg) rightUpperLeg.localScale = becomingChibi ? chibiUpperLegScale : Vector3.one;
+        // (an MMD model's visible legs may hang on copies of the leg bones)
+        if (TryGetComponent(out MateEngine.Mmd.PmxRig pmx))
+            foreach (var copy in pmx.StandsFor)
+                if (copy.Value == leftUpperLeg || copy.Value == rightUpperLeg)
+                    copy.Key.localScale = becomingChibi ? chibiUpperLegScale : Vector3.one;
 
         isChibi = becomingChibi;
         PlayRandomSound(becomingChibi);

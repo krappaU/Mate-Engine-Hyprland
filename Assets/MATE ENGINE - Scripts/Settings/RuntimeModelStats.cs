@@ -64,6 +64,14 @@ public class RuntimeModelStats : MonoBehaviour
         }
 
         polyText.text = "Polys: " + GetPolyCount(currentCustomModel);
+        // (an MMD model has its own bone names, and the same shader as VRM 0.X here)
+        if (currentCustomModel.GetComponentInChildren<MateEngine.Mmd.PmxRig>(true) is { } pmx)
+        {
+            var animator = pmx.GetComponent<Animator>();
+            boneText.text = "Bones: " + (animator != null && animator.isHuman ? "Perfect" : "Failure");
+            vrmVersionText.text = "MMD: PMX";
+            return;
+        }
         boneText.text = "Bones: " + (HasProperArmature(currentCustomModel) ? "Perfect" : "Failure");
         vrmVersionText.text = "VRM: " + GetVrmVersion(currentCustomModel);
     }

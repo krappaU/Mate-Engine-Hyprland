@@ -512,6 +512,17 @@ public static class AddMoveStates
         if (dance != null) Append(SubTree(dance, "Female"), DanceExtras);
         else Debug.LogWarning("[AddMoveStates] no Dance state: no more dances");
 
+        // custom dances: the player sets where in the clip she is (AvatarDancePlayer: seeking, speed, in step with the music)
+        var customDance = Find("Custom Dance");
+        if (customDance != null)
+        {
+            if (controller.parameters.All(p => p.name != "customDanceTime"))
+                controller.AddParameter("customDanceTime", AnimatorControllerParameterType.Float);
+            customDance.timeParameterActive = true;
+            customDance.timeParameter = "customDanceTime";
+        }
+        else Debug.LogWarning("[AddMoveStates] no Custom Dance state");
+
         // hanging by the hands from the bottom edge of a bar (GlbClips): started and left by the code, one clip per
         // HangIndex (whole numbers, like the walks)
         var hangClips = AssetDatabase.FindAssets("t:AnimationClip", new[] { HangDir })

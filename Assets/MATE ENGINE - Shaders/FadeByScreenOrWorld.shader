@@ -9,6 +9,7 @@
 
         _FadeTopStart ("Fade Top Start (0-1)", Range(0,1)) = 0.90
         _FadeTopEnd   ("Fade Top End (0-1)",   Range(0,1)) = 1.00
+        _FadeFromBottom ("Fade heights count from the bottom on every graphics API", Float) = 0
 
         _OverlayTex     ("Overlay Gradient", 2D) = "white" {}
         _OverlayColor   ("Overlay Color (tint)", Color) = (1,1,1,1)
@@ -45,6 +46,7 @@
 
             float _FadeBottomStart, _FadeBottomEnd;
             float _FadeTopStart,    _FadeTopEnd;
+            float _FadeFromBottom;
 
             sampler2D _OverlayTex;
             float4 _OverlayColor;
@@ -102,7 +104,8 @@
                 o.color   = v.color;
 
                 float2 ndc = (o.vertex.xy / o.vertex.w) * 0.5 + 0.5;
-                o.fadePosY = ndc.y;
+                // (upside down where the projection is flipped, as on Vulkan: the fixed heights of the bubbles are set for that)
+                o.fadePosY = _FadeFromBottom > 0.5 && _ProjectionParams.x < 0 ? 1 - ndc.y : ndc.y;
 
                 if (_OverlaySpaceMode < 0.5) {
                     o.uvBase = ndc;

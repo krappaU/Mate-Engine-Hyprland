@@ -84,7 +84,8 @@ public class SettingsMenuPosition : MonoBehaviour
         // (panels hanging off their side included) stays on screen: inside the window (mirrored to the left of the
         // avatar, the instances panel hung out of its left edge) and on the monitor (sitting on the screen's bottom
         // edge, the window reaches below it)
-        foreach (var group in menus.Where(m => m.settingsMenu).GroupBy(m => m.settingsMenu.GetComponentInParent<Canvas>()?.rootCanvas))
+        // (not a canvas itself, the dance player's is in the list: its position is the middle of the window)
+        foreach (var group in menus.Where(m => m.settingsMenu && !IsRootCanvas(m.settingsMenu)).GroupBy(m => m.settingsMenu.GetComponentInParent<Canvas>()?.rootCanvas))
         {
             var entries = group.ToList();
             Vector2 shift = group.Key != null ? ShiftIntoView(group.Key, entries, atRightEdge, winRect, screen) : Vector2.zero;
@@ -100,6 +101,8 @@ public class SettingsMenuPosition : MonoBehaviour
             }
         }
     }
+
+    static bool IsRootCanvas(RectTransform menu) => menu.TryGetComponent<Canvas>(out var canvas) && canvas.isRootCanvas;
 
     [Header("Keep inside the window (pixels)")]
     public float windowMargin = 8f;

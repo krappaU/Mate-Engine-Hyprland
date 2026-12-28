@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using MateEngine.Mmd;
 
 /// <summary>
 /// Keeping her soles on what she stands on (the bottom of a monitor, or a window's top edge) while she stands idle,
@@ -25,10 +26,10 @@ public partial class AvatarWindowHandler
 
     List<SolePoint> _solePoints;
     bool _grounded;
-    RectInt _groundMonitor;
     // on the bottom of a monitor, and nothing took her off it since (a dance or the big screen don't): she goes back onto it
     // however far off her soles are, as when the chibi effect came or went meanwhile
     bool _onBottom;
+    RectInt _groundMonitor;
     float _nextGroundLook, _groundVel, _groundRest;
     float _hipsHeight, _jumpSince = -1f, _jumpLanded = -1f;
     bool _groundMoving;
@@ -53,10 +54,10 @@ public partial class AvatarWindowHandler
             stands = next.IsName("Idle") || next.fullPathHash == gestureState || IsLeanOrStumble(next) || IsBraceOrRecover(next);
         }
         var wm = WindowManager.Instance;
-        if (!stands || !wm.GetWindowRect(unityHWND, out RectInt win))
         if (_trip != null || _preview != null || controller.isDragging || snappedHWND != IntPtr.Zero || _hanging != null ||
             _stand != null && _stand.Window != IntPtr.Zero || OnBed)
             _onBottom = false;
+        if (!stands || !wm.GetWindowRect(unityHWND, out RectInt win))
         {
             LeaveGround();
             return;
@@ -72,8 +73,8 @@ public partial class AvatarWindowHandler
                     MonitorAt(wm.GetAllMonitors().Values.ToList(), hx, hy) is not { } on ||
                     (!_onBottom && Mathf.Abs(at - on.yMax) > GroundReach)) return;
                 _groundMonitor = on;
-            }
                 _onBottom = true;
+            }
             _grounded = true;
             _hipsHeight = ComputeDesktopFromWorld(GetHipWorld(), out _, out float hipsY) ? Mathf.Max(0f, at - hipsY) : 0f;
         }
@@ -176,11 +177,14 @@ public partial class AvatarWindowHandler
             .Select(b => animator.GetBoneTransform(b)).Where(b => b != null).ToList();
         var byBone = feet.ToDictionary(b => b, _ => new List<Vector3>()); // in the bone's space
         var ups = new Dictionary<Transform, Vector3>();                    // the model's up, in the bone's space at rest
+        var pmx = animator.GetComponent<PmxRig>();
         foreach (var smr in GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
             var mesh = smr != null && smr.enabled && smr.gameObject.activeInHierarchy ? smr.sharedMesh : null;
             var bones = smr != null ? smr.bones : null;
-            if (mesh == null || !mesh.isReadable || bones == null || !bones.Any(b => b != null && byBone.ContainsKey(b))) continue;
+            // (an MMD model's feet may hang on copies of the foot bones)
+            var of = bones?.Select((b, i) => pmx != null && Array.IndexOf(bones, PmxRig.AvatarBone(pmx, b)) is >= 0 and var at ? at : i).ToArray();
+            if (mesh == null || !mesh.isReadable || bones == null || !of.Select(i => bones[i]).Any(b => b != null && byBone.ContainsKey(b))) continue;
             var weights = mesh.boneWeights;
             var bind = mesh.bindposes;
             var vertices = mesh.vertices;
@@ -192,6 +196,7 @@ public partial class AvatarWindowHandler
                 if (w.weight1 > bw) { b = w.boneIndex1; bw = w.weight1; }
                 if (w.weight2 > bw) { b = w.boneIndex2; bw = w.weight2; }
                 if (w.weight3 > bw) b = w.boneIndex3;
+                if (b < of.Length) b = of[b];
                 if (b >= bones.Length || b >= bind.Length || bones[b] == null || !byBone.TryGetValue(bones[b], out var list)) continue;
                 list.Add(bind[b].MultiplyPoint3x4(vertices[v]));
                 if (!ups.ContainsKey(bones[b])) ups[bones[b]] = bind[b].MultiplyVector(Vector3.up).normalized;
