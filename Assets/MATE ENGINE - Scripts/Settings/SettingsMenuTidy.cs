@@ -208,7 +208,7 @@ public static class SettingsMenuTidy
             "when you hold it still. Needs sitting on windows.",
             data.windowFollowing, v => data.windowFollowing = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
-        if (NativeWayland.IsHyprland || NativeWayland.IsKde)
+        if (NativeWayland.KnowsWindows)
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen.",
                 data.allowHyprlandMonitorSitting, v => data.allowHyprlandMonitorSitting = v);

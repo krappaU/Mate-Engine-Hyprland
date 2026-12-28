@@ -1183,6 +1183,7 @@ namespace APIs.Hyprland
         volatile bool _WatchWindows;
 
         public bool CanMoveWindows => WaylandLayerHost.Active;
+        public bool KnowsPointer => true;
 
         int _WindowsVersion;
         /// <summary>Counts the changes of the window list.</summary>

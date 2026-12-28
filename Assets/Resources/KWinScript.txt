@@ -1,6 +1,6 @@
 // Loaded into KWin by MateEngine (KWinManager.cs) while it runs: tells it about windows, virtual desktops and the
 // pointer when they change, and moves windows it asks to move. KWin 6 (Plasma 6).
-const SERVICE = "@SERVICE@", PID = @PID@, PATH = "/org/mateengine/KWin", FACE = "org.mateengine.KWin";
+const SERVICE = "@SERVICE@", PID = @PID@, PATH = "/org/mateengine/Desktop", FACE = "org.mateengine.Desktop";
 const EVERY = 16; // ms between two reports
 
 let stopped = false, windowsDirty = false, pointerDirty = false, lastWindows = "", lastPointer = "";

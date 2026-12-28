@@ -8,7 +8,7 @@ using UnityEngine;
 
 /// <summary>
 /// What every desktop needs that can tell about its windows: her own surface (WaylandLayerHost), which workspace she
-/// belongs to, and the queries about a list of windows. The desktop's own class (KWinManager) fills in the list with
+/// belongs to, and the queries about a list of windows. The desktop's own class (KWinManager, CinnamonManager, NiriManager) fills in the list with
 /// <see cref="Publish"/>, from any thread, and the pointer.
 /// </summary>
 public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisposable
@@ -22,15 +22,17 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
         public RectInt Rect;          // with its title bar
         public bool Hidden, Fullscreen, Maximized, Floating, Dock;
         public string[] Workspaces;   // null: on all of them
+        public DateTime DroppedAt;    // when the user let go of it after dragging it, where the desktop tells (UTC)
     }
 
     protected sealed class Desktop
     {
         public Window[] Windows = Array.Empty<Window>(); // bottom to top, without the app's own
-        public string Workspace = "";                    // the one shown
+        public string Workspace = "";                    // the one shown (the focused one)
+        public Dictionary<string, string> ShownOn;       // by monitor, where each shows its own; else null
         public string[] Workspaces = Array.Empty<string>(); // all there are, if known
         public string Active = "";                       // key of the window with the keyboard focus
-        public Dictionary<string, RectInt> WorkAreas = new(); // by monitor: what bars leave free
+        public Dictionary<string, RectInt> WorkAreas = new(); // by monitor (its name, or "x,y"): what bars leave free
     }
 
     /// <summary>Stands for the bottom edge of a monitor in the window list ("sit on the screen's bottom").</summary>
@@ -47,9 +49,11 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
     IntPtr _sitsOn;
     string _home;       // her workspace; null: on all of them
     bool _homeKnown;
+    string _homeMonitor; // where each monitor has its own workspace: hers
     volatile bool _dragging;
 
     protected volatile bool PointerKnown;
+    public bool KnowsPointer => PointerKnown || LayerInput.HasGlobalPosition;
     Vector2Int _pointer;
 
     protected static WaylandLayerHost Host => WaylandLayerHost.Active ? WaylandLayerHost.Instance : null;
@@ -76,6 +80,7 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
 
     protected void Publish(Desktop desktop)
     {
+        var monitor = HerMonitor;
         lock (_lock)
         {
             var keys = new HashSet<string>(desktop.Windows.Select(w => w.Key));
@@ -85,14 +90,15 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
             if (!_homeKnown)
             {
                 _homeKnown = true;
-                _home = desktop.Workspace;
+                _home = ShownAt(monitor);
             }
             // the window she sits on went to another workspace: she goes with it
             if (_sitsOn != IntPtr.Zero && Find(_sitsOn) is { Dock: false } seat)
                 _home = HomeOn(seat);
-            // hers was removed
-            if (_home != null && desktop.Workspaces.Length > 0 && !desktop.Workspaces.Contains(_home))
-                _home = desktop.Workspace;
+            // hers was removed, or went to another monitor without her
+            else if (_home != null && (desktop.Workspaces.Length > 0 && !desktop.Workspaces.Contains(_home) ||
+                                       desktop.ShownOn != null && desktop.ShownOn.Any(s => s.Value == _home && s.Key != monitor)))
+                _home = ShownAt(monitor);
         }
         Interlocked.Increment(ref _version);
         UpdateVisibility();
@@ -104,6 +110,15 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
         PointerKnown = true;
     }
 
+    string HerMonitor => Host is { } host ? MonitorAt(CenterOf(host.Rect)).Name : null;
+
+    /// <summary>The workspace a monitor shows.</summary>
+    string ShownAt(string monitor) =>
+        _desktop is var d && d.ShownOn != null && monitor != null && d.ShownOn.TryGetValue(monitor, out var workspace) ? workspace : _desktop.Workspace;
+
+    static bool Shows(Desktop desktop, string workspace) =>
+        workspace == null || (desktop.ShownOn?.ContainsValue(workspace) ?? workspace == desktop.Workspace);
+
     string HomeOn(Window window) => window.Workspaces == null ? null :
         window.Workspaces.Contains(_desktop.Workspace) ? _desktop.Workspace : window.Workspaces.FirstOrDefault();
 
@@ -114,8 +129,17 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
     void UpdateVisibility()
     {
         bool visible;
+        var monitor = _desktop.ShownOn != null ? HerMonitor : null;
         lock (_lock)
-            visible = _dragging || !_homeKnown || _home == null || OnAllWorkspaces || _home == _desktop.Workspace;
+        {
+            // she went to another monitor by herself, to what that shows
+            if (monitor != _homeMonitor && !_dragging && _homeKnown && _sitsOn == IntPtr.Zero)
+            {
+                if (_homeMonitor != null) _home = ShownAt(monitor);
+                _homeMonitor = monitor;
+            }
+            visible = _dragging || !_homeKnown || OnAllWorkspaces || Shows(_desktop, _home);
+        }
         Host?.SetVisible(visible);
     }
 
@@ -138,8 +162,9 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
 
     void ComeHere()
     {
+        var monitor = HerMonitor;
         lock (_lock)
-            _home = _desktop.Workspace;
+            _home = ShownAt(monitor);
         UpdateVisibility();
     }
 
@@ -154,10 +179,11 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
     {
         if (window != _sitsOn)
         {
+            var monitor = HerMonitor;
             lock (_lock)
             {
                 _sitsOn = window;
-                _home = Find(window) is { Dock: false } seat ? HomeOn(seat) : _desktop.Workspace;
+                _home = Find(window) is { Dock: false } seat ? HomeOn(seat) : ShownAt(monitor);
             }
         }
         UpdateVisibility(); // (the "show on all workspaces" setting may have changed)
@@ -176,6 +202,7 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
         // the events of her own surface are exact, and go on during a drag wherever the pointer is
         if (LayerInput.HasGlobalPosition && (!_dragging || Time.unscaledTime - LayerInput.LastMotionTime < 0.05f || !PointerKnown))
             return LayerInput.GlobalPosition;
+        if (!PointerKnown) return LayerInput.GlobalPosition; // (where it was last seen on her)
         lock (_lock) return _pointer;
     }
 
@@ -208,7 +235,8 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
     }
 
     RectInt WorkArea(Desktop desktop, (string Name, RectInt Rect) monitor) =>
-        monitor.Name != null && desktop.WorkAreas.TryGetValue(monitor.Name, out var work) ? work : monitor.Rect;
+        monitor.Name != null && (desktop.WorkAreas.TryGetValue(monitor.Name, out var work) ||
+                                 desktop.WorkAreas.TryGetValue($"{monitor.Rect.x},{monitor.Rect.y}", out work)) ? work : monitor.Rect;
 
     static Vector2Int CenterOf(RectInt r) => new(r.x + r.width / 2, r.y + r.height / 2);
 
@@ -219,6 +247,8 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
     Window Find(IntPtr window) => Array.Find(_desktop.Windows, w => w.Id == window);
 
     static bool On(Window window, string workspace) => window.Workspaces == null || workspace == null || window.Workspaces.Contains(workspace);
+
+    static bool Shows(Desktop desktop, Window window) => window.Workspaces == null || window.Workspaces.Any(w => Shows(desktop, w));
 
     public int GetWindowPid(IntPtr window) => IsHers(window) ? OwnPid : Find(window)?.Pid ?? -1;
     public List<IntPtr> FindWindowsByPid(int targetPid) => _desktop.Windows.Where(w => w.Pid == targetPid).Select(w => w.Id).ToList();
@@ -270,13 +300,14 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
 
     static bool IsScreenBottom(IntPtr window) => window.ToInt64() is >= ScreenBottomIds and < ScreenBottomIds + 64;
 
+    /// <summary>The windows of a workspace, or (null) all that show.</summary>
     List<IntPtr> Stacking(string workspace)
     {
         var desktop = _desktop;
         var stacking = new List<IntPtr>();
         foreach (var w in desktop.Windows)
         {
-            if (w.Hidden || !On(w, workspace)) continue;
+            if (w.Hidden || !(workspace == null ? Shows(desktop, w) : On(w, workspace))) continue;
             // a panel along the top or a side is nothing to sit on
             if (w.Dock && (w.Rect.y <= MonitorAt(CenterOf(w.Rect)).Rect.y || w.Rect.height > w.Rect.width)) continue;
             stacking.Add(w.Id);
@@ -292,12 +323,13 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
     public List<IntPtr> GetClientStackingList()
     {
         string workspace;
+        var monitor = HerMonitor;
         lock (_lock)
-            workspace = _home == null || (OnAllWorkspaces && _sitsOn == IntPtr.Zero) ? _desktop.Workspace : _home;
+            workspace = _home == null || (OnAllWorkspaces && _sitsOn == IntPtr.Zero) ? ShownAt(monitor) : _home;
         return Stacking(workspace);
     }
 
-    public List<IntPtr> GetVisibleStackingList() => Stacking(_desktop.Workspace);
+    public List<IntPtr> GetVisibleStackingList() => Stacking(null);
 
     public RectInt[] GetTopBars()
     {
@@ -330,11 +362,12 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
         var area = WorkArea(desktop, monitor);
         foreach (var w in desktop.Windows)
         {
-            if (!w.Floating || w.Hidden || w.Dock || w.Fullscreen || w.Maximized || !On(w, desktop.Workspace) ||
+            if (!w.Floating || w.Hidden || w.Dock || w.Fullscreen || w.Maximized || !Shows(desktop, w) ||
                 MonitorAt(CenterOf(w.Rect)).Name != monitor.Name) continue;
             found.Add(new WindowManager.FloatingWindow
             {
                 Id = w.Id,
+                DroppedAt = w.DroppedAt,
                 Client = w.Rect,
                 Frame = new Rect(w.Rect.x, w.Rect.y, w.Rect.width, w.Rect.height),
                 Work = new Rect(area.x, area.y, area.width, area.height),

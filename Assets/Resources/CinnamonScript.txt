@@ -1,0 +1,277 @@
+// Run inside Cinnamon by MateEngine (CinnamonManager.cs) while it is open: tells it about windows, workspaces, panels and
+// the pointer when they change, and moves windows it asks to move. Cinnamon 6, its Wayland session.
+(() => {
+const SERVICE = "@SERVICE@", PID = @PID@, PATH = "/org/mateengine/Desktop", FACE = "org.mateengine.Desktop";
+const EVERY = 16; // ms between two reports
+const { Gio, GLib, Meta } = imports.gi;
+const Main = imports.ui.main;
+
+if (global.mateengine) global.mateengine.stop(); // one that a crash left behind
+
+const display = global.display, workspaces = global.workspace_manager;
+const connections = [];  // [object, handler]
+const known = new Set(); // windows and panels that are watched
+let stopped = false, windowsDirty = false, lastWindows = "", lastPointer = "", timer = 0, retry = 0, ask = 0;
+let lastActive = 0, wantsKeyboard = false; // she has a text field to type into
+
+// Cinnamon must not notice when something goes wrong in here
+function safely(f) {
+    return (...args) => {
+        if (stopped) return undefined;
+        try {
+            return f(...args);
+        } catch (e) {
+            global.logError("MateEngine: " + e);
+            return undefined;
+        }
+    };
+}
+
+function connect(object, signals, f) {
+    for (const signal of signals) {
+        try {
+            connections.push([object, object.connect(signal, safely(f))]);
+        } catch (e) {
+            global.log("MateEngine: no signal " + signal);
+        }
+    }
+}
+
+function call(method, text, answered) {
+    Gio.DBus.session.call(SERVICE, PATH, FACE, method, new GLib.Variant("(s)", [text]), null, Gio.DBusCallFlags.NO_AUTO_START, 20000, null,
+        answered ? (bus, result) => {
+            let answer = null;
+            try {
+                answer = bus.call_finish(result).deep_unpack()[0];
+            } catch (e) { /* no answer */ }
+            if (!stopped) safely(answered)(answer);
+        } : null);
+}
+
+function rect(r) {
+    return [r.x, r.y, r.width, r.height];
+}
+
+// (They have no id of their own, and their numbers change when one is removed. The keys stay on them when the app is
+// closed, so the count goes on when it is started again.)
+function workspaceKey(workspace) {
+    if (!workspace) return "";
+    if (!workspace.mateengineKey) {
+        global.mateengineWorkspaces = (global.mateengineWorkspaces || 0) + 1;
+        workspace.mateengineKey = "w" + global.mateengineWorkspaces;
+    }
+    return workspace.mateengineKey;
+}
+
+function windows() {
+    return display.sort_windows_by_stacking(global.get_window_actors().map(a => a.get_meta_window()).filter(w => w));
+}
+
+// what one can sit on or that covers something: no menus, tooltips, notifications, no wallpaper
+function shown(w) {
+    const T = Meta.WindowType;
+    return w.get_pid() !== PID && !w.is_override_redirect() && [T.NORMAL, T.DIALOG, T.MODAL_DIALOG, T.UTILITY, T.DOCK].includes(w.get_window_type());
+}
+
+// minimized, or put away by "Show desktop"
+function hidden(w) {
+    return !w.showing_on_its_workspace();
+}
+
+function tiled(w) {
+    return w.maximized_horizontally || w.maximized_vertically || !!w.tile_mode;
+}
+
+function describe(w) {
+    const type = w.get_window_type();
+    return {
+        id: String(w.get_stable_sequence()),
+        class: w.get_wm_class() || "",
+        title: w.get_title() || "",
+        pid: w.get_pid(),
+        rect: rect(w.get_frame_rect()),
+        hidden: hidden(w),
+        full: w.is_fullscreen(),
+        max: w.maximized_horizontally && w.maximized_vertically,
+        float: type === Meta.WindowType.NORMAL && w.allows_move() && !tiled(w),
+        dock: type === Meta.WindowType.DOCK,
+        desktops: w.is_on_all_workspaces() ? [] : [workspaceKey(w.get_workspace())],
+    };
+}
+
+// Cinnamon draws its panels itself, they are no windows
+function panels() {
+    const found = [];
+    for (const panel of Main.panelManager ? Main.panelManager.getPanels() : []) {
+        if (!panel) continue;
+        const actor = panel.actor || panel;
+        if (!known.has(actor)) {
+            known.add(actor);
+            connect(actor, ["notify::allocation", "notify::visible", "notify::y", "notify::x"], windowsChanged);
+            connect(actor, ["destroy"], () => {
+                forget(actor);
+                windowsChanged();
+            });
+        }
+        const [x, y] = actor.get_transformed_position(), [width, height] = actor.get_transformed_size();
+        if (![x, y, width, height].every(Number.isFinite)) continue; // (just added: it has no place yet)
+        const monitor = Main.layoutManager.monitors[panel.monitorIndex];
+        found.push({
+            id: "panel" + panel.panelId,
+            class: "cinnamon-panel", title: "", pid: 0,
+            rect: [x, y, width, height],
+            hidden: !actor.visible || !!panel._hidden || !!panel._disabled || !monitor || monitor.inFullscreen,
+            full: false, max: false, float: false, dock: true, desktops: [],
+        });
+    }
+    return found;
+}
+
+function report() {
+    timer = 0;
+    if (windowsDirty) {
+        windowsDirty = false;
+        const active = display.get_focus_window();
+        const workspace = workspaces.get_active_workspace();
+        const all = [];
+        for (let i = 0; i < workspaces.n_workspaces; i++) all.push(workspaceKey(workspaces.get_workspace_by_index(i)));
+        const monitors = Main.layoutManager.monitors;
+        const state = JSON.stringify({
+            desktop: workspaceKey(workspace),
+            desktops: all,
+            active: active ? String(active.get_stable_sequence()) : "",
+            screen: rect(monitors[display.get_current_monitor()] || Main.layoutManager.primaryMonitor),
+            screens: monitors.map((m, i) => ({ name: m.x + "," + m.y, work: rect(workspace.get_work_area_for_monitor(i)) })),
+            // (one that is being closed is still among them while its animation plays: it isn't watched anymore)
+            windows: windows().filter(w => known.has(w) && shown(w)).map(describe).concat(panels()),
+        });
+        if (state !== lastWindows) {
+            lastWindows = state;
+            call("Windows", state);
+        }
+    }
+    return GLib.SOURCE_REMOVE;
+}
+
+function windowsChanged() {
+    windowsDirty = true;
+    if (!timer) timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, EVERY, () => {
+        safely(report)();
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
+function forget(object) {
+    known.delete(object);
+    for (let i = connections.length - 1; i >= 0; i--)
+        if (connections[i][0] === object) connections.splice(i, 1);
+}
+
+function watch(w) {
+    if (known.has(w)) return;
+    known.add(w);
+    connect(w, ["position-changed", "size-changed", "notify::minimized", "notify::title", "notify::fullscreen", "notify::maximized-horizontally",
+        "notify::maximized-vertically", "notify::window-type", "notify::on-all-workspaces", "workspace-changed"], windowsChanged);
+    connect(w, ["unmanaged"], () => {
+        forget(w);
+        windowsChanged();
+    });
+}
+
+function next() {
+    call("Next", "", answer => {
+        if (answer === null) { // (the app hangs, or it is just being closed: the bus tells when it is gone)
+            ask = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2000, () => {
+                ask = 0;
+                safely(next)();
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+        for (const line of answer.split("\n")) {
+            const c = line.split(" ");
+            if (c[0] === "keyboard") wantsKeyboard = true;
+            else if (c[0] === "refocus") {
+                wantsKeyboard = false;
+                refocus(false);
+            }
+            else if (c[0] === "move") move(c[1], parseInt(c[2]), parseInt(c[3]));
+        }
+        next();
+    });
+}
+
+function find(id) {
+    return windows().find(w => String(w.get_stable_sequence()) === id);
+}
+
+function move(id, x, y) {
+    const w = find(id);
+    if (!w || hidden(w) || w.is_fullscreen() || tiled(w) || !w.allows_move() || display.get_grab_op() !== Meta.GrabOp.NONE) return;
+    w.move_frame(true, x, y);
+}
+
+// She had the keyboard for a text field: it goes back to the window that had it before, or the topmost one.
+function refocus(again) {
+    const now = display.get_focus_window();
+    if (now && now.get_pid() !== PID) return;
+    const here = workspaces.get_active_workspace();
+    const usable = windows().filter(w => shown(w) && w.get_window_type() !== Meta.WindowType.DOCK && known.has(w) && !hidden(w) && w.located_on_workspace(here));
+    const w = usable.find(o => o.get_stable_sequence() === lastActive) || usable[usable.length - 1];
+    if (!w) return;
+    w.focus(global.get_current_time());
+    if (!again && !retry) retry = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+        retry = 0;
+        if (!wantsKeyboard) safely(refocus)(true);
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
+function focusChanged() {
+    const w = display.get_focus_window();
+    if (w && w.get_pid() !== PID) lastActive = w.get_stable_sequence();
+    windowsChanged();
+}
+
+function stop() {
+    if (stopped) return;
+    stopped = true;
+    for (const id of [timer, retry, ask, pointer]) if (id) GLib.source_remove(id);
+    for (const [object, handler] of connections) {
+        try {
+            object.disconnect(handler);
+        } catch (e) { /* it is gone */ }
+    }
+    Gio.bus_unwatch_name(gone);
+    if (global.mateengine === self) delete global.mateengine;
+}
+
+const self = { stop };
+global.mateengine = self;
+
+connect(display, ["restacked", "workareas-changed", "in-fullscreen-changed"], windowsChanged);
+connect(display, ["notify::focus-window"], focusChanged);
+connect(display, ["window-created"], (d, w) => {
+    watch(w);
+    windowsChanged();
+});
+connect(workspaces, ["active-workspace-changed", "notify::n-workspaces", "showing-desktop-changed"], windowsChanged);
+connect(Main.layoutManager, ["monitors-changed"], windowsChanged);
+connect(global.settings, ["changed::panels-enabled", "changed::panels-autohide"], windowsChanged);
+
+// (nothing tells about every movement of the pointer)
+const pointer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, EVERY, () => {
+    if (stopped) return GLib.SOURCE_REMOVE;
+    const [x, y] = global.get_pointer(), p = Math.floor(x) + "," + Math.floor(y);
+    if (p !== lastPointer) {
+        lastPointer = p;
+        call("Pointer", p);
+    }
+    return GLib.SOURCE_CONTINUE;
+});
+const gone = Gio.bus_watch_name(Gio.BusType.SESSION, SERVICE, Gio.BusNameWatcherFlags.NONE, null, () => stop());
+
+windows().forEach(watch);
+focusChanged();
+next();
+})()

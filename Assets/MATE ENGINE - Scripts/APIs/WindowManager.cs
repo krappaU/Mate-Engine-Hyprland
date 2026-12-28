@@ -112,8 +112,9 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
                 Application.Quit(12);
             }
         }
-        if (NativeWayland.IsKde && !NativeWayland.IsHyprland)
-            _windowManagerImplementation = new KWinManager(); // (after the presenter: it tells that where to start)
+        // (after the presenter: they tell that where to start)
+        if (NativeWayland.IsKde) _windowManagerImplementation = new KWinManager();
+        else if (NativeWayland.IsCinnamon) _windowManagerImplementation = new CinnamonManager();
 #endif
         QueryMonitors();
         print($"{GetType()} initialization completed (presenter {WaylandLayerHost.Active}).");
@@ -296,7 +297,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         if (_windowManagerImplementation != null)
         {
             position = _windowManagerImplementation.GetMousePosition();
-            return true;
+            return _windowManagerImplementation.KnowsPointer;
         }
         position = LayerInput.HasGlobalPosition ? LayerInput.GlobalPosition : Vector2Int.zero;
         return LayerInput.HasGlobalPosition;
@@ -490,6 +491,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         public RectInt Client;  // what MoveOtherWindow places
         public Rect Frame;      // with its border and title bar
         public Rect Work;       // its monitor without the space bars reserve
+        public DateTime DroppedAt; // when the user let go of it after dragging it, on desktops that tell (UTC)
     }
 
     /// <summary>How wide the border around windows is (Hyprland; their rectangles are without it).</summary>

@@ -41,9 +41,11 @@ namespace APIs.Wayland
         /// gave the layer surface focus without coordinates. Set by the window manager integration.
         /// </summary>
         public static Func<Vector2Int?> CursorPositionFallback;
-        /// <summary>KWin: she wants the keyboard (a text field is focused), or not anymore.</summary>
+        /// <summary>KWin, Cinnamon: she wants the keyboard (a text field is focused), or not anymore.</summary>
         public static Action<bool> KeyboardWanted;
-        const float KeyboardKeptSeconds = 0.25f;
+        /// <summary>A monitor came, went, moved or changed its size (<see cref="Outputs"/>).</summary>
+        public static Action OutputsChanged;
+        const float KeyboardKeptSeconds = 0.25f, KeyboardBackSeconds = 0.5f;
         float _keyboardUntil = -1;
 
         /// <summary>MATEENGINE_LAYER_DEBUG=1: log the layer surface's input events (except motion).</summary>
@@ -530,7 +532,10 @@ namespace APIs.Wayland
                     if (_events[i].type == MEWayland.EvPointerButton || _events[i].type == MEWayland.EvKey || _events[i].type == MEWayland.EvPointerAxis)
                         _fullReadUntil = Time.unscaledTime + FullReadAfterInputSeconds;
                     if (_events[i].type == MEWayland.EvOutputsChanged)
+                    {
                         RefreshOutputs();
+                        OutputsChanged?.Invoke();
+                    }
                 }
             }
             if (LayerInput.PointerInside && !LayerInput.PositionKnown && CursorPositionFallback?.Invoke() is Vector2Int cursor)
@@ -572,6 +577,8 @@ namespace APIs.Wayland
                 _eventSystemFocus.SetValue(es, true);
         }
 
+        bool _typing;
+
         void UpdateSurfaceModes()
         {
             if (!_surfaceCreated)
@@ -582,15 +589,23 @@ namespace APIs.Wayland
             // KWin gives a surface the keyboard as soon as it may have it, not when it is clicked: only while there is
             // something to type into there.
             // (A field lets go for a moment when what is in it is sent: not that.)
-            if (!NativeWayland.IsKde || TextFieldFocused()) _keyboardUntil = Time.unscaledTime + KeyboardKeptSeconds;
+            // Cinnamon gives it to her when she is clicked, and leaves it there: without anything to type into she
+            // doesn't want it for a moment, and it goes back to the window that had it.
+            bool typing = TextFieldFocused();
+            bool may = NativeWayland.IsKde ? typing
+                : !NativeWayland.IsCinnamon || typing || !LayerInput.KeyboardFocus || LayerInput.AnyButtonHeld;
+            if (may) _keyboardUntil = Time.unscaledTime + (NativeWayland.IsKde ? KeyboardKeptSeconds : KeyboardBackSeconds);
             var keyboard = Time.unscaledTime < _keyboardUntil ? MEWayland.KeyboardOnDemand : MEWayland.KeyboardNone;
             if (keyboard != _keyboardMode)
             {
                 bool had = _keyboardMode > MEWayland.KeyboardNone;
                 _keyboardMode = keyboard;
                 MEWayland.mew_surface_set_keyboard(keyboard);
-                if (had || keyboard != MEWayland.KeyboardNone) KeyboardWanted?.Invoke(keyboard != MEWayland.KeyboardNone);
+                if (keyboard == MEWayland.KeyboardNone && had) KeyboardWanted?.Invoke(false);
             }
+            // (she may have it already, or be allowed to: what gives it back has to know)
+            if (typing && !_typing) KeyboardWanted?.Invoke(true);
+            _typing = typing;
             // exact input region from alpha (in big screen mode too: its window is about as wide as the monitor, and
             // would keep clicks from the windows next to her)
             var input = MEWayland.InputAlpha;

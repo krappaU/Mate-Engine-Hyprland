@@ -25,6 +25,9 @@ namespace APIs.Wayland
         public static bool IsCinnamon { get; } = !IsHyprland &&
             (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? string.Empty).Contains("Cinnamon", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>A desktop that tells about the user's windows.</summary>
+        public static bool KnowsWindows => IsHyprland || IsKde || IsCinnamon;
+
         static bool Detect()
         {
 #if UNITY_EDITOR

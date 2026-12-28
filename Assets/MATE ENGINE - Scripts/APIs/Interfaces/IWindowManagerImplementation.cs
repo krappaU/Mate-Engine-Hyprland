@@ -38,6 +38,8 @@ public interface IWindowManagerImplementation
     RectInt[] GetTopBars();
     /// <summary>How wide the border around windows is, if their rectangles are without it.</summary>
     int BorderSize { get; }
+    /// <summary>GetMousePosition knows where the pointer is now (on some desktops only while it is over her).</summary>
+    bool KnowsPointer { get; }
     /// <summary>Keep the window list fresher than usual.</summary>
     bool WatchWindows { set; }
     /// <summary>Counts the changes of the window list.</summary>
