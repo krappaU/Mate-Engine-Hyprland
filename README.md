@@ -1,113 +1,131 @@
 # Mate Engine for Hyprland
 
-A Hyprland-focused fork of [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port), the
-unofficial Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre/Mate-Engine): a free desktop pet
-(Desktop Mate alternative) with custom VRM support.
+**A desktop pet that lives on your Hyprland desktop.** She sits on your windows, jumps between them, hangs from your bar,
+dances, and answers when you talk to her. Bring your own character: VRM and MMD models both work.
 
-On Hyprland it runs as a **native Wayland client**: the avatar is a wlr-layer-shell surface instead of an XWayland
-window, so it needs no window rules, clicks go through everything but the avatar itself, and it can sit on your windows.
-On other desktops it runs as an X11 app (XWayland on Wayland desktops), like the upstream Linux port.
+![Three avatars on a Hyprland desktop: one sits on a window, one hangs from the bar, one lies on another window](docs/images/desktop.webp)
 
-She can also move around by herself: she walks along your windows, jumps from one to another, hangs from the bar at the
-top of the screen, peeks out from its side, and waves when you come back. With [Ollama](https://ollama.com) she comments
-on what happens, in a character you write for each model.
+This is a fork of [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port), the unofficial
+Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre/Mate-Engine) (a free alternative to Desktop Mate).
+On Hyprland it is a **native Wayland client**: no XWayland, no window rules, and clicks go through everything but her. On
+other desktops it runs as an X11 app, like the port it is based on.
 
-![](Screenshot.png)
+It is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
 
-It started from the Linux port of MateEngine X3.2 and has since taken over much of upstream's newest public code, the
-`x5.0` branch: see [What comes from upstream x5.0](#what-comes-from-upstream-x50).
-
-This project is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
+**Contents:**
+[Quick start](#quick-start) ·
+[What she does](#what-she-does) ·
+[Models, dances and mods](#models-dances-and-mods) ·
+[Talking to her](#talking-to-her) ·
+[On Hyprland](#on-hyprland) ·
+[Why it is made this way](#why-it-is-made-this-way) ·
+[MateEngine's versions](#mateengines-versions-and-this-fork) ·
+[If you own the Steam version](#if-you-own-the-steam-version) ·
+[Options](#options) ·
+[Building](#building-from-source) ·
+[Known issues](#known-issues) ·
+[Credits](#credits-and-license)
 
 > [!NOTE]
-> **Made with AI assistance.** Most of the code this fork adds on top of the upstream Linux port (the native Wayland
-> presenter, the Hyprland integration, the fixes and optimizations listed below) was written by an AI coding assistant,
-> [Claude Code](https://claude.com/claude-code) by Anthropic, directed, reviewed and tested by the maintainer. Commits
-> written with it carry a `Co-Authored-By: Claude` trailer. If that matters to you, that's the information you need;
-> the upstream project is linked above.
+> **Made with AI assistance.** Most of the code this fork adds on top of the upstream Linux port was written by an AI
+> coding assistant, [Claude Code](https://claude.com/claude-code) by Anthropic, directed, reviewed and tested by the
+> maintainer. Commits written with it carry a `Co-Authored-By: Claude` trailer.
 
-## What this fork adds
+## Quick start
 
-On Hyprland (native Wayland mode):
+**Debian, Ubuntu**: download `mate-engine-hyprland_<version>_amd64.deb` from
+[Releases](https://github.com/krappaU/Mate-Engine-Hyprland/releases) and install it with
+`sudo apt install ./mate-engine-hyprland_<version>_amd64.deb`.
 
-- **Layer-shell presenter**: a small C plugin (`Plugins/WaylandLayer`) shows Unity's frames on a wlr-layer-shell
-  surface. "Always on top" puts it on the overlay layer, otherwise on the bottom layer. Unity's own window is kept
-  in a hidden special workspace.
-- **Pixel-exact click-through**: the input region follows the avatar's pixels; the empty space around it never
-  catches clicks.
-- **Multi-monitor**: the avatar can stand across two monitors and be dragged between them.
-- **Workspaces**: the avatar belongs to the workspace it was dropped on (or the window it sits on), and follows that
-  window to other workspaces, special workspaces included. A special workspace opened over it covers it. A setting
-  shows it on all workspaces instead. It disappears and comes back with its workspace at once, without fading over
-  the workspace animation (`launch.sh` adds a layer rule without animations for it).
-- **Window sitting**: sits on a window's visible top edge (border and hyprbars title bar included), rests each sit
-  and lie pose on the right body part, and hides what's behind the window it sits on.
-- **Desktop ambient light** sampled with wlr-screencopy (xdg-desktop-portal as a fallback).
-- **Keyboard input** to the avatar's UI (chat, text fields) through the layer surface, with copy and paste
-  (Ctrl+C/X/V, Shift+Insert).
-- **Sitting on the screen's bottom edge or a bar** keeps the whole radial menu (upstream's "taskbar" menu only had
-  "jump off"), and menus stay on the monitor there.
-- **Monitors coming and going**: a monitor that is unplugged and plugged back in, or drops off in deep sleep and
-  comes back when it wakes, no longer crashes the app (a bug in Unity's Wayland backend; `launch.sh` preloads a small
-  workaround), and the presenter reconnects after a compositor error.
+**Fedora, openSUSE**: download `mate-engine-hyprland-<version>.x86_64.rpm` and install it with
+`sudo dnf install ./mate-engine-hyprland-<version>.x86_64.rpm` (openSUSE: `sudo zypper install`).
 
-What she does (the settings are in Window Feature):
+Both install to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command and a "Mate Engine (Hyprland)"
+launcher entry, and are removed like any other package.
 
-- **Moving on her own** (also an item in the radial menu): every few minutes she does one of these. How often is set
-  separately for sitting and standing.
-  - Takes another pose where she sits.
-  - Walks along what she is on: a window's top edge, a bar or the bottom of the screen. She runs when it's far, and
-    steps sideways or backwards when it's very near. Her feet keep their place on the ground.
-  - Jumps to another window, a bar or the bottom of the screen, and sits down or stands there.
-    With every jump turned off she floats over instead.
-  - Jumps up to a bar along the top of the screen, hangs from it by her hands, and drops again.
-  - Hides behind a side edge of the screen and peeks out ("Peek from screen sides").
-  - Lies down on her bed, the giant macaron, and floats slowly somewhere on the screen with it ("Rest on her bed").
+**Any distribution**: download `MateEngineX-Hyprland_<version>.tar.gz`, unpack it and run `install.sh` from the
+unpacked folder. It installs to `/opt/MateEngineX` and adds a `mateengine`
+command and a "Mate Engine" launcher entry (`install.sh --uninstall` removes them).
 
-  She only goes where she can be seen: windows on the workspaces shown, at a spot no other window covers, never
-  maximized or fullscreen ones. She stays on her monitor unless "Move to other monitors" is on, and stays put while a
-  menu is open or she is talking, dancing or sleeping. Grabbing her ends a trip.
-- **Placing her**: drag her onto a window, a bar or the bottom of the screen to sit; put her down with her feet near the
-  bottom of the screen or a window's top edge to stand on it; let go of her just under a bar at the top of the screen to
-  hang from it. Dragged against an outer side of the screen, she hides there and peeks out. She stays on a window that moves, until it is
-  closed, hidden, maximized or fullscreen. While she sits, a radial menu item switches to her next pose.
-- **Pushing windows** (Hyprland, native Wayland): drop a floating window over her while she stands, and she peeks out from
-  behind it, pushes it a little aside and waves. Tiled windows are never moved. Turn it off with "Push windows off her".
-- **Leaning on windows**, tiled ones too: put her down standing beside a window, or move or resize one so that its side
-  ends up near her, and she leans on it; pull it away and she stumbles. With "Move on her own" she also goes there herself.
-  Only in builds with two animations of MateEngine's Steam version, which may not be published: the releases don't have it.
-- **Falling**: close or minimize the window she sits or stands on, or move away the one she is jumping to, and she falls onto
-  the next window under her, or lands on her feet at the bottom of the screen. Catch her on the way if you can.
-- **Following windows**: drag a window past her while she stands at the bottom of the screen, and now and then she runs after it.
-  Hold it still for a moment and she jumps onto it, even before you let go.
-- **Getting squeezed**\*: slide two windows together with her between them; she braces against both and gets narrower.
-- **Hanging upside down**\*: drag her to the top of the screen and let go; she jumps out of it and peeks in
-  from above. She also goes there by herself.
-- **Leaping**\* straight from her seat onto another window.
+**Arch Linux**: an AUR package (`mate-engine-hyprland-bin`) is prepared in [`packaging/aur`](packaging/aur). It
+installs to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command, next to the upstream `mateengine`
+package if you have it. To build and install a package from your own checkout instead, see
+[Building from source](#building-from-source).
 
-  \* These, and leaning, need animations of the Steam version that may not be published: a released build doesn't have them, and
-  leaves them out. Each of these has its own switch in Window Feature (leaping: on the Animations page).
-- **Hearts**: pat her head for hearts; on the big screen, hold the left button and stroke her face.
-- **Gestures**: she waves when you come back to the computer, with one arm if she is sitting. Standing, she now and then
-  bows, calls out, responds, or shows the way to the mouse pointer.
-- **Animations page**: every walk (15 motion-captured styles and upstream's bouncy one), run, step, jump, sit
-  pose (18), gesture, idle (55) and dance (17), and the hang, has a button that plays it on her. Those that don't suit a
-  model can be turned off for that model.
+Then start it from your launcher. To start it with Hyprland, run `mate-engine-hyprland` (or `mateengine`, if you used
+`install.sh`) from your config.
 
-Everywhere:
+- **Drag** her with the left button, onto a window to seat her.
+- **Right-click** her for the menu: settings, dances, chat, alarm, bed and more.
+- Turn on **Move on her own** in that menu, and she finds her own places.
 
-- Less CPU: the Hyprland integration no longer polls every millisecond, and the presenter only reads back, copies
-  and uploads the part of the frame the avatar covers (one idle avatar went from ~2 cores to ~0.5).
-- Less VRAM and RAM: custom VRM textures are compressed and get mipmaps, the bundled DLC avatars load only when
-  picked, and decompressed shader data is capped (a VRM avatar went from ~650 to ~310 MB of VRAM and from ~1.3 GB
-  to ~0.7 GB of RAM).
-- **Steam Workshop**: if you own MateEngine on Steam, the models and mods you subscribed to show up in the avatar
-  library and the mod list, read from Steam's download folder. Steam libraries are found through Steam's
-  `libraryfolders.vdf`, so a library on another drive works; Steam doesn't need to be running. Flatpak and Snap
-  Steam folders are checked too (untested).
-  Removing a Workshop item in the app hides it (unsubscribe in Steam to delete it; picking its file in the import
-  dialog brings it back). The library and the mod list rescan when opened, and have a Refresh button. Importing
-  files by hand works as before.
+![The radial menu around an avatar](docs/images/menu.webp)
+
+### Requirements
+
+- Hyprland for the native Wayland mode (tested with 0.57, Lua config). Any compositing X11 desktop works in X11 mode.
+- Vulkan drivers.
+- `gtk3 glib2 libayatana-appindicator libpulse dbus wayland libxkbcommon` and the X11 libraries the upstream port
+  lists (`libx11 libxext libxrender libxdamage libxcursor libxrandr libxcomposite`).
+- `pipewire-pulse` (or PulseAudio) for the dancing feature.
+
+## What she does
+
+![She gets up, jumps to another window and sits down there](docs/images/jump.webp)
+
+**By herself**, with "Move on her own" on, every few minutes:
+
+- She walks along what she is on: a window's top edge, a bar or the bottom of the screen. She runs when it's far.
+- She jumps to another window, or takes another pose where she sits.
+- She hangs by her hands from the bar at the top of the screen.
+- She hides behind a side edge of the screen and peeks out.
+- She floats about on her bed, a giant macaron.
+
+She only goes where you can see her, and stays put while a menu is open or she is talking, dancing or sleeping. How often she
+moves is set separately for sitting and standing.
+
+**With you and your windows:**
+
+- **Put her** on a window or a bar to sit, with her feet near an edge to stand, just under the bar to hang, or against an
+  outer side of the screen to hide.
+- **Move a window** and she stays on it. **Close it** and she falls to the next one below, or to the bottom of the screen.
+  Catch her on the way if you can.
+- **Drag a window past her** while she stands at the bottom of the screen, and now and then she runs after it and jumps on.
+- **Drop a floating window over her** and she peeks out, pushes it a little aside and waves.
+- **Pat her head** for hearts. On the big screen, hold the left button and stroke her face.
+- **Come back to the computer** and she waves.
+
+Leaning on windows, getting squeezed between two of them, hanging upside down and leaping from her seat need animations that
+can't be published. See [If you own the Steam version](#if-you-own-the-steam-version).
+
+**All of it can be turned off.** The behaviors have switches in Settings > Window Feature. The Animations page plays every walk,
+jump, sit pose, gesture, idle and dance on her, and turns off those that don't suit a model, for that model only.
+
+![The settings menu next to an avatar](docs/images/settings.webp)
+
+## Models, dances and mods
+
+- **VRM models**: import a `.vrm`, or start with the bundled avatars. Textures are compressed and the bundled avatars load only
+  when picked: one VRM avatar went from about 650 to 310 MB of VRAM, and from 1.3 to 0.7 GB of RAM.
+- **MMD models**: pick a `.pmx` in the same import dialog, keeping it in its folder with its textures. Its physics work.
+- **Dances**: the dance player has playback speed, seeking, search and favourites. MMD dances (`.vmd`) are added with Load Mod in
+  the mod list and play on any avatar; music (`.mp3`, `.ogg`, `.wav`) and a separate facial motion are taken from the same
+  folder. Camera motions are not used. She gets up from her seat first.
+- **Steam Workshop**: if you own MateEngine on Steam, the models and mods you subscribed to show up by themselves. Steam doesn't
+  need to be running, and libraries on other drives are found. Removing an item in the app only hides it: unsubscribe in Steam to
+  delete it. (Flatpak and Snap Steam folders are checked too, but untested.)
+- **Voice packs** are switched one at a time, since they replace the same sounds.
+
+Japanese names in the menus need a font for them on the system, such as Noto Sans CJK.
+
+## Talking to her
+
+She can chat, and comment on what happens, through [Ollama](https://ollama.com) or the built-in LLMUnity engine. Both run on
+your own machine. Each avatar can have her own character: the system prompt is kept per model.
+
+<details>
+<summary><b>Chat, Ollama parameters and reactions in detail</b></summary>
+
 - **AI chat**: the engine (LLMUnity, Ollama or ask) is a setting (Settings > AI > Chat engine) instead of a question
   every time. Buttons and commands under the input: Stop (or Esc), Retry, Undo, Clear, and `/help`, `/model`,
   `/engine`; Shift+Enter makes a new line. The Ollama chat says when Ollama can't be reached or a model is
@@ -133,18 +151,62 @@ Everywhere:
   a bubble replaced by a new one drifts away and fades. The timings and chances are in Settings > AI > Reaction
   settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
   prompt for that many lines. A radial menu item pauses and resumes the reactions.
-- **Settings menu**: the options of the old "Linux-specific settings" window are in Window Feature (those for the
-  running session); the buttons linking to the upstream Linux port's issues and discussions are gone; the icon
-  buttons have tooltips.
-- **Voice packs** are switched one at a time: turning one on in the mod list turns the others off (they replace
-  the same sounds).
-- Fixes: Big Screen mode on a second monitor, the settings menu's side panels at the screen edge, dragging along
-  screen edges, and a crash on exit.
 
-## What comes from upstream x5.0
+</details>
 
-The version number, X5.0, names the upstream code this fork has caught up with: the `x5.0` branch of
-[MateEngine](https://github.com/shinyflvre/Mate-Engine), its newest public code. Not everything in it was taken over.
+## On Hyprland
+
+There is nothing to set up. If you had rules for the XWayland version (float, no focus, special workspace, keep-on-top hooks,
+hitbox scripts), remove them.
+
+- **Click-through to the pixel**: the empty space around her never catches clicks.
+- **Real windows, real edges**: she sits on a window's visible top, border and hyprbars title bar included, and hides what is
+  behind that window.
+- **Workspaces**: she belongs to the workspace, or the window, you put her on, and follows that window to other workspaces. A
+  setting shows her on all of them.
+- **Monitors**: she can stand across two, and be dragged between them. Unplugging one, or waking from deep sleep, doesn't crash
+  the app.
+- **Layers**: "Always on top" puts her over your windows, otherwise she is below them.
+- **Ambient light** from your desktop falls on her.
+- **Keyboard**: typing, copying and pasting work in her chat and text fields.
+
+## Why it is made this way
+
+- **A layer surface instead of a window.** Under XWayland a pet is a transparent window that has to be floated, pinned, kept out
+  of focus and cut to shape with rules and scripts. A wlr-layer-shell surface is none of the compositor's windows, so none of that
+  is needed. Unity can't make one, so a small C plugin (`Plugins/WaylandLayer`) shows Unity's frames on it, and Unity's own window
+  stays in a hidden special workspace. `launch.sh` adds the rules for that at runtime; your config is not touched.
+- **Only the part she covers is copied.** That and an integration that no longer polls every millisecond took one idle avatar from
+  about 2 CPU cores to 0.5.
+- **She moves only floating windows.** Pushing a tiled one would rearrange your layout.
+- **She goes somewhere, not just around.** Upstream's stroll in a random direction was left out: here she picks a place, and
+  walks or jumps there.
+- **Animations from free sources.** Walks, jumps and the hang come from open motion data (see
+  [Credits](#credits-and-license)), so the releases can include them.
+- **The AI stays on your machine.** Upstream's cloud chat providers were left out, at least for now.
+
+## MateEngine's versions, and this fork
+
+| | Code | Here |
+|---|---|---|
+| MateEngine X3.2, Linux port | public | what this fork started from |
+| MateEngine `x5.0` branch | public, upstream's newest public code | caught up with, except for the list below |
+| MateEngine 2, the current Steam version | closed | nothing from it is in this repository or its releases |
+
+The version number names the upstream code the fork has caught up with: X5.0.
+
+**The Steam version is a different program now.** MateEngine went on as a closed-source app on Steam, so its new features can't be
+merged. Some of what it does was written anew for this fork: falling, following windows, leaning, squeezing, leaping and
+hanging upside down. What that means:
+
+- The code for these is here, but the Steam version's animations are not: their author doesn't allow publishing them.
+- In a released build she falls and follows windows with animations that are free to share. Leaning, squeezing, leaping
+  and hanging upside down are left out, together with their settings.
+- The Steam version's new avatars are not included either.
+- New Steam updates don't show up here by themselves.
+
+<details>
+<summary><b>What came from upstream's x5.0, and what was left out</b></summary>
 
 Backported, some of it reworked for Wayland and for how she moves here:
 
@@ -152,54 +214,54 @@ Backported, some of it reworked for Wayland and for how she moves here:
 - Pushing windows away (here floating ones only, on Hyprland).
 - Hiding at a side edge of the screen, with its peeking animation.
 - Hearts for head pats, and for stroking her face on the big screen.
+- MMD models (`.pmx`) as avatars, with their physics, and MMD dances (`.vmd`), on any avatar.
+- The dance player's playback speed and seeking, and the search in the mod list.
 - Fixes: a slowly loading model no longer replaces one picked after it, an empty settings file no longer breaks
   loading, and turns and jumps in the idles are not cut off.
 
 Left out, at least for now:
 
-- MMD models and dances (`.pmx`, `.vmd`), and the dance player's playback speed and seeking.
-- Groq, OpenAI and Claude as chat providers, and the search in the mod list.
+- Groq, OpenAI and Claude as chat providers.
+- Uploading to the Steam Workshop.
 - The new icons and settings layout.
 - Upstream's walking, a stroll in a random direction: "Move on her own" does more.
 
-MateEngine 2, the current Steam version, is not open source, and nothing from it is in this repository or its releases.
+</details>
 
-## Installation
+## If you own the Steam version
 
-**Debian, Ubuntu**: download `mate-engine-hyprland_<version>_amd64.deb` from
-[Releases](https://github.com/krappaU/Mate-Engine-Hyprland/releases) and install it with
-`sudo apt install ./mate-engine-hyprland_<version>_amd64.deb`.
+You can add its window animations to **a build of your own**. That turns on:
 
-**Fedora, openSUSE**: download `mate-engine-hyprland-<version>.x86_64.rpm` and install it with
-`sudo dnf install ./mate-engine-hyprland-<version>.x86_64.rpm` (openSUSE: `sudo zypper install`).
+- **Leaning**: put her down beside a window, tiled ones too, or bring its side near her, and she leans on it. Pull it away and she
+  stumbles.
+- **Getting squeezed**: slide two windows together with her between them.
+- **Hanging upside down**: drag her to the top of the screen and let go.
+- **Leaping** straight from her seat onto another window.
+- The Steam version's own animations for falling and landing.
 
-Both install to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command and a "Mate Engine (Hyprland)"
-launcher entry, and are removed like any other package.
+The released packages can't be changed afterwards: the animations are built into the app, so you need Unity.
 
-**Any distribution**: download `MateEngineX-Hyprland_<version>.tar.gz`, unpack it and run `install.sh` from the
-unpacked folder. It installs to `/opt/MateEngineX` and adds a `mateengine`
-command and a "Mate Engine" launcher entry (`install.sh --uninstall` removes them).
+1. Install MateEngine from your Steam library. It is a Windows program, so Steam may need Steam Play (Proton) turned on for it.
+   It doesn't have to run, only its files are needed.
+2. Get this repository and do steps 1 and 2 of [Building from source](#building-from-source).
+3. Get the animations out of your copy. This needs only Python 3, and changes nothing in the game's folder:
+   ```bash
+   python3 Tools/steam-clips.py
+   ```
+   If it doesn't find the game, give its folder: `python3 Tools/steam-clips.py /path/to/steamapps/common/MateEngine`.
+4. Build the player (step 4 there), or the Arch package with `PKGBUILD.local`. The new switches are in Settings > Window Feature
+   (leaping: on the Animations page).
 
-**Arch Linux**: an AUR package (`mate-engine-hyprland-bin`) is prepared in [`packaging/aur`](packaging/aur). It
-installs to `/opt/mate-engine-hyprland` with a `mate-engine-hyprland` command, next to the upstream `mateengine`
-package if you have it. To build and install a package from your own checkout instead, see
-[Building from source](#building-from-source).
+> [!IMPORTANT]
+> **Keep the animations, and any build made with them, to yourself.** They belong to MateEngine's author, who doesn't allow
+> publishing them. They go to `Assets/Private`, which git ignores. Such a build has a file named `PRIVATE_CLIPS_DO_NOT_PUBLISH`
+> next to the executable, and the packaging script refuses it.
 
-### Requirements
+The script reads the game's files as they were in December 2026. A later Steam update may change them; the script then stops with a
+message instead of writing broken animations. To go back to a build without them, move `Assets/Private` and
+`Assets/Private.meta` out of the project and build again.
 
-- Hyprland for the native Wayland mode (tested with 0.57, Lua config). Any compositing X11 desktop works in X11 mode.
-- Vulkan drivers.
-- `gtk3 glib2 libayatana-appindicator libpulse dbus wayland libxkbcommon` and the X11 libraries the upstream port
-  lists (`libx11 libxext libxrender libxdamage libxcursor libxrandr libxcomposite`).
-- `pipewire-pulse` (or PulseAudio) for the dancing feature.
-
-### Hyprland setup
-
-None is needed in native mode: no window rules, no keybinds. If you had rules for the XWayland version (float, no
-focus, special workspace, keep-on-top hooks, hitbox scripts), remove them. `launch.sh` adds one runtime rule that keeps
-Unity's own (hidden) window out of sight.
-
-### Options
+## Options
 
 `launch.sh` and the app read these environment variables:
 
@@ -253,6 +315,8 @@ cd packaging/aur && makepkg -fsi -p PKGBUILD.local
 - Floating windows are assumed to have a hyprbars title bar when the plugin is loaded (a per-window `no_bar` rule
   can't be queried), so the avatar sits ~20 px too high on floating windows without one. Give those windows the tag
   `nobar` with a window rule and turn on "No title bar on 'nobar' windows" (Settings > Window Feature).
+- She hangs only from a bar that touches the top of the screen and reserves its space: not from a floating bar with a gap
+  above it, or one that hides by itself.
 - Every extra avatar ("Open Avatar 1-8") is a whole separate copy of the app: each takes roughly 0.5 CPU core at
   60-90 fps, 260-320 MB of VRAM and 0.7 GB of RAM.
 - Mods: only voice packs have been tested (they load, Windows-built Workshop ones included). Upstream lists mods as
