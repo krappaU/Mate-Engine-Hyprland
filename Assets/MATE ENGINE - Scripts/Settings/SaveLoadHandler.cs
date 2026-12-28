@@ -263,7 +263,7 @@ public class SaveLoadHandler : MonoBehaviour
         // (both need clips that aren't published: PrivateClips)
         public bool windowSqueezing = true;
         public bool screenHanging = true;
-        // animations turned off, per model (Settings > Window Feature > Animations; AnimationPrefs)
+        // animations turned off, per model (Settings > Movement > Animations; AnimationPrefs)
         public List<ModelAnimations> animationsOff = new List<ModelAnimations>();
         // the AI's system prompt, per model (AIPrompt; models without one use ZomeAI_prompt.txt)
         public List<ModelPrompt> modelPrompts = new List<ModelPrompt>();

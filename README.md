@@ -111,7 +111,7 @@ moves is set separately for sitting and standing.
 Leaning on windows, getting squeezed between two of them, hanging upside down and leaping from her seat need animations that
 can't be published. See [If you own the Steam version](#if-you-own-the-steam-version).
 
-**All of it can be turned off.** The behaviors have switches in Settings > Window Feature. The Animations page plays every walk,
+**All of it can be turned off.** The behaviors have switches in Settings > On her own and Settings > Window Feature. The Animations page (Settings > Movement) plays every walk,
 jump, sit pose, gesture, idle and dance on her, and turns off those that don't suit a model, for that model only.
 
 ![The settings menu next to an avatar on a window, while another one hangs from the bar](docs/images/settings.webp)

@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Runtime changes to the settings menu: the options of the old "Linux-specific settings" window (a separate GTK
-/// window) move into Window Feature, showing those for the running session; buttons linking to upstream's issue
+/// window) become rows of the menu, showing those for the running session; buttons linking to upstream's issue
 /// tracker and discussions go; icon-only buttons get a tooltip.
 /// </summary>
 public static class SettingsMenuTidy
@@ -31,7 +31,9 @@ public static class SettingsMenuTidy
         var tipStyle = SettingsMenuLayout.FindDeep(mainMenu, "Discord RPC")?.GetComponent<UiTooltip>();
 
         RemoveUpstreamButtons(canvas, mainMenu);
-        MoveLinuxOptions(mainMenu, tipStyle);
+        AddRows(mainMenu, tipStyle);
+        AlignDropdownTitles(mainMenu);
+        SettingsMenuOrder.Arrange(mainMenu, Text("LSS_ON_HER_OWN", "ON HER OWN"));
         AddTooltips(canvas, mainMenu, tipStyle);
     }
 
@@ -105,7 +107,7 @@ public static class SettingsMenuTidy
     public static Toggle AutoMoveToggle;
 
     /// <summary>A button for the page that turns walks, the jump, sit poses and idles on and off (per model).</summary>
-    static void AnimationsButton(Transform mainMenu, Transform window, GameObject toggleTemplate, UiTooltip tipStyle, ref float y)
+    static void AnimationsButton(Transform mainMenu, Transform window, GameObject toggleTemplate, UiTooltip tipStyle)
     {
         var template = SettingsMenuLayout.FindDeep(mainMenu, "Delete AI History");
         Transform canvas = mainMenu;
@@ -119,37 +121,39 @@ public static class SettingsMenuTidy
         // as big as where it comes from (the AI section is scaled otherwise), in the middle of the column (scales from
         // the menu down: lossyScale is still 0 before the canvas is first laid out)
         rt.localScale = Vector3.one * (SettingsMenuLayout.ScaleBetween(template, mainMenu) / SettingsMenuLayout.ScaleBetween(window, mainMenu));
-        float height = rt.sizeDelta.y * rt.localScale.y;
-        y -= height / 2f - 10f;
-        rt.anchoredPosition = new Vector2(((RectTransform)toggleTemplate.transform).anchoredPosition.x + 170f, y); // like the sliders
         SettingsMenuLayout.SetLabel(button, "ANIMATIONS");
         SettingsMenuLayout.SetTooltip(button, Text("LSS_ANIMATIONS_TIP",
             "Which walks, sit poses and idles she uses with this model, and her jump: turn them on or off, and play them."), tipStyle);
         button.GetComponent<UnityEngine.UI.Button>().onClick.AddListener(AnimationSettingsMenu.Open);
-        y -= height / 2f + 40f;
     }
 
-    /// <summary>The Linux-specific options as rows at the end of Window Feature; the old window's button goes.</summary>
-    static void MoveLinuxOptions(Transform mainMenu, UiTooltip tipStyle)
+    /// <summary>The AI section's dropdowns: titles like the other rows' (theirs are smaller, with wide gaps between the letters).</summary>
+    static void AlignDropdownTitles(Transform mainMenu)
+    {
+        var like = SettingsMenuLayout.FindDeep(mainMenu, "FPSLimit")?.Find("Text")?.GetComponent<TMP_Text>();
+        var section = mainMenu.Find("= AI/AI INPUT");
+        if (like == null || section == null) return;
+        foreach (var dropdown in section.GetComponentsInChildren<TMP_Dropdown>(true))
+        {
+            if (dropdown.transform.Find("Title")?.GetComponent<TMP_Text>() is not { } title) continue;
+            title.fontSize = like.fontSize / SettingsMenuLayout.ScaleBetween(title.transform, mainMenu);
+            title.characterSpacing = like.characterSpacing;
+            title.fontStyle = like.fontStyle;
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+        }
+    }
+
+    /// <summary>The options without a row in the scene (SettingsMenuOrder puts them where they belong); the old window's button goes.</summary>
+    static void AddRows(Transform mainMenu, UiTooltip tipStyle)
     {
         var window = mainMenu.Find("= WINDOW FEATURE");
         var toggleTemplate = window?.Find("SystemStart")?.gameObject;
         var data = SaveLoadHandler.Instance?.data;
         if (window == null || toggleTemplate == null || data == null) return;
 
-        // below the last row
-        float lowest = 0f, toggleX = ((RectTransform)toggleTemplate.transform).anchoredPosition.x;
-        foreach (Transform row in window)
-            if (row is RectTransform rt && row.gameObject.activeSelf) lowest = Mathf.Min(lowest, rt.anchoredPosition.y);
-        float y = lowest - 70f, start = y;
-
-        UnityEngine.UI.Toggle Toggle(string label, string key, string tip, bool value, Action<bool> set)
-        {
-            var toggle = SettingsMenuLayout.AddToggle(toggleTemplate, window, new Vector2(toggleX, y), label, Text(key + "_TIP", tip), value,
+        UnityEngine.UI.Toggle Toggle(string label, string key, string tip, bool value, Action<bool> set) =>
+            SettingsMenuLayout.AddToggle(toggleTemplate, window, Vector2.zero, label, Text(key + "_TIP", tip), value,
                 v => { set(v); Apply(); }, tipStyle);
-            y -= 60f;
-            return toggle;
-        }
 
         Toggle("SAVE MEMORY", "LSS_PMO", "Releases memory MateEngine does not use, now and then.",
             data.enableAutoMemoryTrim, v => data.enableAutoMemoryTrim = v);
@@ -161,10 +165,8 @@ public static class SettingsMenuTidy
         void Minutes(string label, string key, string tip, float value, Action<float> set)
         {
             if (sliderTemplate == null) return;
-            y -= 26f; // the label is above the bar
-            SettingsMenuLayout.AddSlider(sliderTemplate, window, new Vector2(toggleX + 170f, y), label, Text(key + "_TIP", tip),
+            SettingsMenuLayout.AddSlider(sliderTemplate, window, Vector2.zero, label, Text(key + "_TIP", tip),
                 0.5f, 30f, false, value, v => $"{Mathf.Round(v * 2f) / 2f:0.#} MIN", v => { set(Mathf.Round(v * 2f) / 2f); Apply(); }, tipStyle);
-            y -= 46f;
         }
         Minutes("MOVES WHILE SITTING EVERY", "LSS_AUTOMOVE_SIT",
             "With Move on her own: about how often she changes pose or goes somewhere else while she sits (minutes).",
@@ -207,7 +209,7 @@ public static class SettingsMenuTidy
             "Drag a window past her while she stands at the bottom of the screen: now and then she runs after it, and jumps onto it " +
             "when you hold it still. Needs sitting on windows.",
             data.windowFollowing, v => data.windowFollowing = v);
-        AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
+        AnimationsButton(mainMenu, window, toggleTemplate, tipStyle);
         if (NativeWayland.KnowsWindows)
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen.",
@@ -232,21 +234,7 @@ public static class SettingsMenuTidy
                 "Shows the avatar on every workspace. Otherwise it stays on the workspace it was dropped on, or follows the window it sits on.",
                 data.hyprlandShowOnAllWorkspaces, v => data.hyprlandShowOnAllWorkspaces = v);
         }
-        SettingsMenuLayout.MakeRoom(window, (start - y) * window.localScale.y);
-
-        // the old window's button (the last row of Debug), and its space
-        var debug = mainMenu.Find("= DEBUG");
-        var linux = debug?.Find("Linux Specific Settings") as RectTransform;
-        if (linux != null)
-        {
-            float above = float.NegativeInfinity;
-            foreach (Transform row in debug)
-                if (row != linux && row is RectTransform r && row.gameObject.activeSelf && r.anchoredPosition.y > linux.anchoredPosition.y)
-                    above = above == float.NegativeInfinity ? r.anchoredPosition.y : Mathf.Min(above, r.anchoredPosition.y);
-            Hide(linux);
-            if (above != float.NegativeInfinity)
-                SettingsMenuLayout.MakeRoom(debug, -(above - linux.anchoredPosition.y) * debug.localScale.y);
-        }
+        Hide(mainMenu.Find("= DEBUG/Linux Specific Settings"));
     }
 
     static void AddTooltips(Transform canvas, Transform mainMenu, UiTooltip tipStyle)

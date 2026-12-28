@@ -4,7 +4,7 @@ using UnityEngine;
 using Random = UnityEngine.Random;
 
 /// <summary>
-/// "Move on her own" (Window Feature, and the radial menu): now and then she changes pose where she sits, walks to
+/// "Move on her own" (Settings > On her own, and the radial menu): now and then she changes pose where she sits, walks to
 /// another spot of what she sits or stands on (the window, bar or screen edge; the bottom of the screen) and sits down
 /// there, floats over to another window's top edge, a bar or the screen's bottom edge, or gets up and stands on the
 /// bottom of the screen; standing, she goes to sit somewhere after a while. On her monitor, or on all of them with "Move to other

@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Settings > Window Feature > Animations: the walks, the jump, the sit poses and the idles, each turned on or off for
+/// Settings > Movement > Animations: the walks, the jump, the sit poses and the idles, each turned on or off for
 /// the current model (AnimationPrefs), with a button that plays it on her now.
 /// </summary>
 public static class AnimationSettingsMenu

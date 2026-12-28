@@ -5,7 +5,7 @@ using Newtonsoft.Json;
 using UnityEngine;
 
 /// <summary>
-/// Which animations the current model uses (Settings > Window Feature > Animations): each walk, sit pose, idle and
+/// Which animations the current model uses (Settings > Movement > Animations): each walk, sit pose, idle and
 /// the jump can be turned off, per model (a model is its selectedModelPath; "default" before one is picked). The
 /// clips are named as in the controller; which blend tree index plays which clip comes from
 /// Resources/AnimationCatalog.json, written by AddMoveStates (the runtime can't look into blend trees).
