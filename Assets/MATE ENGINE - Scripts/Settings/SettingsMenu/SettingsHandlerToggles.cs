@@ -187,9 +187,6 @@ public class SettingsHandlerToggles : MonoBehaviour
 
         foreach (var amm in Resources.FindObjectsOfTypeAll<AvatarMinecraftMessages>())
             amm.enableMinecraftMessages = data.enableMinecraftMessages;
-
-        WindowManager.Instance.SetWindowType(data.windowType);
-        WindowManager.Instance.SetOverrideRedirect(data.overrideRedirect);
     }
 
     public void ResetToDefaults()
@@ -234,12 +231,8 @@ public class SettingsHandlerToggles : MonoBehaviour
         data.enableFeedSystem = false;
         data.enableMinecraftMessages = false;
         data.enableRandomAvatar = false;
-        data.useLegacyMoveResizeCalls = false;
         data.verboseDiscordRPCLog = false;
-        data.windowType = WindowType.Normal;
-        data.useKWinApi = false;
         data.allowHyprlandMonitorSitting = false;
-        data.overrideRedirect = false;
         
         SaveLoadHandler.Instance.SaveToDisk();
         ApplySettings();

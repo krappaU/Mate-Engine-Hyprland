@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using APIs.Wayland;
 
@@ -35,40 +34,6 @@ public class DesktopAmbientProbe : MonoBehaviour
     [Range(0f, 4f)] public float maxColorIntensity = 0.8f;
     [Range(0.5f, 3f)] public float saturationGamma = 1.3f;
 
-    [DllImport("libX11.so.6")]
-    static extern int XGetWindowAttributes(IntPtr display, IntPtr window, out XWindowAttributes attributes);
-    
-    [DllImport("libX11.so.6")]
-    static extern IntPtr XGetImage(IntPtr display, IntPtr drawable, int x, int y, uint width, uint height, ulong plane_mask, int format);
-    
-    [DllImport("libX11.so.6")]
-    static extern int XDestroyImage(IntPtr image);
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct XWindowAttributes
-    {
-        public int x, y, width, height, border_width, depth;
-        public IntPtr visual, root;
-        public int class_, bit_gravity, win_gravity, backing_store;
-        public ulong backing_planes, backing_pixel;
-        public int save_under;
-        public ulong colormap;
-        public int map_installed, map_state;
-        public long all_event_masks, your_event_mask, do_not_propagate_mask;
-        public int override_redirect;
-        public IntPtr screen;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct XImage
-    {
-        public int width, height, xoffset, format;
-        public IntPtr data;
-        public int byte_order, bitmap_unit, bitmap_bit_order, bitmap_pad, depth, bytes_per_line, bits_per_pixel;
-        public ulong red_mask, green_mask, blue_mask;
-        public IntPtr obdata;
-    }
-
     float nextTick;
     static readonly Vector3 DefaultHsv = new Vector3(0f, 0f, 1f);
     Vector3 hsvTop = DefaultHsv;
@@ -88,12 +53,15 @@ public class DesktopAmbientProbe : MonoBehaviour
     int[] screencopyIds;
     readonly Color[] screencopyColors = new Color[4];
     float screencopyDeadline;
+    const float KWinIntervalSeconds = 0.5f;
+    KWinScreenshot kwin;
+    Task<Color[]> kwinTask;
+    float nextKWin;
     PortalScreenshot portal;
     Task<string> portalTask;
     RectInt[] portalBands;
     Vector2Int portalOrigin;
     float nextPortal;
-    static readonly bool WaylandSession = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
     string loggedMethod;
     bool loggedSample;
 
@@ -152,6 +120,7 @@ public class DesktopAmbientProbe : MonoBehaviour
         if (!enabledAuto) return;
         PollScreencopy();
         PollPortal();
+        PollKWinScreenshot();
         if (Time.unscaledTime >= nextTick)
         {
             nextTick = Time.unscaledTime + 1f / Mathf.Max(1f, captureHz);
@@ -166,38 +135,23 @@ public class DesktopAmbientProbe : MonoBehaviour
         var wm = WindowManager.Instance;
         if (wm == null) return;
 
-        // Under Wayland (native or XWayland) the X11 root window has no desktop content: reading it fails or crashes.
-        if (WaylandSession)
+        if (WaylandScreencopy.Available)
         {
-            if (WaylandScreencopy.Available)
-            {
-                LogMethod("wlr-screencopy");
-                StartScreencopy(wm);
-            }
-            else
-            {
-                LogMethod("xdg-desktop-portal screenshots");
-                StartPortalScreenshot(wm);
-            }
-            return;
+            LogMethod("wlr-screencopy");
+            StartScreencopy(wm);
         }
-
-        if (wm.Display == IntPtr.Zero) return;
-        LogMethod("the X11 root window");
-
-        bool haveWnd = wm.GetWindowRect(out var wr);
-        
-        XGetWindowAttributes(wm.Display, wm.RootWindow, out var rootAttr);
-        int screenW = rootAttr.width, screenH = rootAttr.height;
-
-        CalculateSampleRects(screenW, screenH, wr.x, wr.y, wr.width, wr.height, 
-            bandThicknessPx, excludeMarginPx, haveWnd, 
-            out var topRect, out var botRect, out var leftRect, out var rightRect);
-
-        SetHSVTargets(AvgColor(topRect), AvgColor(botRect), 
-            AvgColor(leftRect), AvgColor(rightRect));
+        else if (NativeWayland.IsKde)
+        {
+            LogMethod("KWin's screenshots");
+            StartKWinScreenshot(wm);
+        }
+        else
+        {
+            LogMethod("xdg-desktop-portal screenshots");
+            StartPortalScreenshot(wm);
+        }
     }
-    
+
     /// <summary>The four bands around the avatar, in global coordinates, within the monitor it is on.</summary>
     bool CalculateGlobalBands(WindowManager wm, out RectInt[] bands)
     {
@@ -264,6 +218,28 @@ public class DesktopAmbientProbe : MonoBehaviour
             Debug.Log($"[DesktopAmbientProbe] first sample: top {screencopyColors[0]}, bottom {screencopyColors[1]}, left {screencopyColors[2]}, right {screencopyColors[3]}");
         }
         SetHSVTargets(screencopyColors[0], screencopyColors[1], screencopyColors[2], screencopyColors[3]);
+    }
+
+    void StartKWinScreenshot(WindowManager wm)
+    {
+        kwin ??= new KWinScreenshot();
+        if (kwin.Broken || kwinTask != null || Time.unscaledTime < nextKWin || !CalculateGlobalBands(wm, out var bands)) return;
+        nextKWin = Time.unscaledTime + KWinIntervalSeconds;
+        kwinTask = Task.Run(() => kwin.AverageAsync(bands));
+    }
+
+    void PollKWinScreenshot()
+    {
+        if (kwinTask == null || !kwinTask.IsCompleted) return;
+        var colors = kwinTask.Status == TaskStatus.RanToCompletion ? kwinTask.Result : null;
+        kwinTask = null;
+        if (colors == null) return;
+        if (!loggedSample)
+        {
+            loggedSample = true;
+            Debug.Log($"[DesktopAmbientProbe] first sample: top {colors[0]}, bottom {colors[1]}, left {colors[2]}, right {colors[3]}");
+        }
+        SetHSVTargets(colors[0], colors[1], colors[2], colors[3]);
     }
 
     void StartPortalScreenshot(WindowManager wm)
@@ -409,45 +385,6 @@ public class DesktopAmbientProbe : MonoBehaviour
         if (c.width * c.height > best.width * best.height) best = c;
         if (d.width * d.height > best.width * best.height) best = d;
         r = best.width > 0 && best.height > 0 ? best : new RectInt(r.x, r.y, 1, 1);
-    }
-
-    unsafe Color AvgColor(RectInt r)
-    {
-        var wm = WindowManager.Instance;
-        if (wm == null || wm.Display == IntPtr.Zero || r.width <= 0 || r.height <= 0) return Color.black;
-
-        IntPtr imgPtr = XGetImage(wm.Display, wm.RootWindow, r.x, r.y, (uint)r.width, (uint)r.height, 0xFFFFFFFF, 2); // 2 = ZPixmap
-        if (imgPtr == IntPtr.Zero) return Color.black;
-
-        XImage img = Marshal.PtrToStructure<XImage>(imgPtr);
-        long rb = 0, gb = 0, bb = 0, count = 0;
-        bool isLSB = img.byte_order == 0;
-
-        for (int y = 0; y < img.height; y++)
-        {
-            byte* row = (byte*)img.data + y * img.bytes_per_line;
-            for (int x = 0; x < img.width; x++)
-            {
-                byte r8 = 0, g = 0, b = 0, a = 255;
-                if (img.bits_per_pixel == 32)
-                {
-                    if (isLSB) { b = row[x * 4]; g = row[x * 4 + 1]; r8 = row[x * 4 + 2]; a = row[x * 4 + 3]; }
-                    else       { a = row[x * 4]; r8 = row[x * 4 + 1]; g = row[x * 4 + 2]; b = row[x * 4 + 3]; }
-                    if (a == 0) continue;
-                }
-                else if (img.bits_per_pixel == 24)
-                {
-                    int offset = x * 3;
-                    if (isLSB) { b = row[offset]; g = row[offset + 1]; r8 = row[offset + 2]; }
-                    else       { r8 = row[offset]; g = row[offset + 1]; b = row[offset + 2]; }
-                }
-                rb += r8; gb += g; bb += b; count++;
-            }
-        }
-        XDestroyImage(imgPtr);
-
-        if (count == 0) return Color.black;
-        return new Color(rb / (255f * count), gb / (255f * count), bb / (255f * count), 1f);
     }
 
     void SmoothTowardsTargets(float dt)

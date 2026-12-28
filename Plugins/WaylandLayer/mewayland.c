@@ -22,6 +22,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "cursor-shape-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
@@ -96,8 +97,13 @@ struct capture {
 struct view {
     int used;
     struct output *output;
-    struct wl_surface *wl;
+    struct wl_surface *wl; /* shows the frames */
     struct zwlr_layer_surface_v1 *layer;
+    /* canvas placement: the layer surface is this one, as large as the output, see-through and never moving; wl is a
+       subsurface of it. It has the input region, so the pointer's position doesn't depend on where she is. */
+    struct wl_surface *base;
+    struct wl_subsurface *sub;
+    struct wp_viewport *viewport;
     struct wl_callback *frame_cb;
     uint64_t frame_cb_ms;
     int configured;
@@ -170,6 +176,9 @@ static struct {
     struct zwlr_screencopy_manager_v1 *screencopy;
     uint32_t screencopy_version;
     struct zxdg_output_manager_v1 *xdg_output_manager;
+    struct wl_subcompositor *subcompositor;
+    struct wp_viewporter *viewporter;
+    struct shm_buffer pixel; /* one see-through pixel: what the canvases are made of */
     struct wp_cursor_shape_manager_v1 *cursor_shape_manager;
     struct wp_cursor_shape_device_v1 *cursor_shape_device;
     int has_abgr8888;
@@ -185,6 +194,9 @@ static struct {
     uint32_t pointer_serial;
     struct view *pointer_view; /* view with pointer focus */
     int buttons_down;
+    int placement;             /* MEW_PLACE_*, see mew_set_placement */
+    float pointer_gx, pointer_gy; /* the pointer's last global position (canvas placement) */
+    int layout_changed;        /* an output has moved, perhaps: canvases have to place her again */
     int reconcile;             /* views need to be recomputed (after a release or a closed surface) */
 
     int pending_v120[2];
@@ -375,6 +387,7 @@ static void wl_output_mode(void *data, struct wl_output *wl, uint32_t flags, int
 static void wl_output_done(void *data, struct wl_output *wl)
 {
     (void)data; (void)wl;
+    g.layout_changed = 1;
     push_event(MEW_EV_OUTPUTS_CHANGED, 0, 0, 0, 0, 0);
 }
 
@@ -504,9 +517,40 @@ static void apply_cursor(void)
 
 static struct view *view_for_surface(struct wl_surface *surface);
 
+/* the surface that gets the input */
+static struct wl_surface *input_surface(const struct view *v)
+{
+    return v->base ? v->base : v->wl;
+}
+
+/* everything that is pending for a view, at once (the subsurface's state and place come with its parent's commit) */
+static void view_commit(struct view *v)
+{
+    wl_surface_commit(v->wl);
+    if (v->base)
+        wl_surface_commit(v->base);
+}
+
+/* canvas placement: the pointer relative to where she is now */
+static void push_canvas_pointer(int type, uint32_t time)
+{
+    mew_event *e = push_event(type, 0, 0, g.pointer_gx - (float)g.s.x, g.pointer_gy - (float)g.s.y, time);
+    e->gx = g.pointer_gx;
+    e->gy = g.pointer_gy;
+}
+
 static void push_pointer(int type, struct view *v, wl_fixed_t sx, wl_fixed_t sy, uint32_t time)
 {
     float x = (float)wl_fixed_to_double(sx), y = (float)wl_fixed_to_double(sy);
+    if (v->base) {
+        int ox = 0, oy = 0, ow, oh;
+        if (v->output)
+            output_logical(v->output, &ox, &oy, &ow, &oh);
+        g.pointer_gx = (float)ox + x;
+        g.pointer_gy = (float)oy + y;
+        push_canvas_pointer(type, time);
+        return;
+    }
     mew_event *e = push_event(type, 0, 0, x, y, time);
     /* global = where the compositor had this surface when it sent the event + surface coordinates */
     e->gx = (float)v->applied_x + x;
@@ -529,7 +573,7 @@ static void pointer_enter(void *data, struct wl_pointer *p, uint32_t serial, str
 static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surface)
 {
     (void)data; (void)p; (void)serial;
-    if (!g.pointer_view || (surface && g.pointer_view->wl != surface))
+    if (!g.pointer_view || (surface && input_surface(g.pointer_view) != surface))
         return;
     g.pointer_view = NULL;
     push_event(MEW_EV_POINTER_LEAVE, 0, 0, 0, 0, 0);
@@ -778,7 +822,14 @@ static void seat_capabilities(void *data, struct wl_seat *seat, uint32_t caps)
         }
         wl_pointer_release(g.pointer);
         g.pointer = NULL;
+        /* the last mouse is gone: no leave or release comes for what it was doing */
+        for (int b = 0; g.buttons_down > 0 && b < 3; b++)
+            push_event(MEW_EV_POINTER_BUTTON, b, 0, 0, 0, (uint32_t)now_ms());
+        if (g.pointer_view)
+            push_event(MEW_EV_POINTER_LEAVE, 0, 0, 0, 0, 0);
         g.pointer_view = NULL;
+        if (g.buttons_down)
+            g.reconcile = 1;
         g.buttons_down = 0;
     }
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !g.keyboard) {
@@ -787,6 +838,8 @@ static void seat_capabilities(void *data, struct wl_seat *seat, uint32_t caps)
     } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && g.keyboard) {
         wl_keyboard_release(g.keyboard);
         g.keyboard = NULL;
+        if (g.keyboard_focus)
+            push_event(MEW_EV_KEYBOARD_LEAVE, 0, 0, 0, 0, 0);
         g.keyboard_focus = 0;
         g.repeat_key = 0;
     }
@@ -1061,6 +1114,10 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name, 
         o->wl = wl_registry_bind(reg, name, &wl_output_interface, min_u32(version, 4));
         wl_output_add_listener(o->wl, &output_listener, o);
         output_attach_xdg(o);
+    } else if (strcmp(iface, wl_subcompositor_interface.name) == 0) {
+        g.subcompositor = wl_registry_bind(reg, name, &wl_subcompositor_interface, 1);
+    } else if (strcmp(iface, wp_viewporter_interface.name) == 0) {
+        g.viewporter = wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
     } else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0) {
         g.layer_shell_version = min_u32(version, 4);
         g.layer_shell = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, g.layer_shell_version);
@@ -1104,7 +1161,7 @@ static struct view *view_for_surface(struct wl_surface *surface)
     if (!surface)
         return NULL;
     for (int i = 0; i < MAX_OUTPUTS; i++)
-        if (g.s.views[i].used && g.s.views[i].wl == surface)
+        if (g.s.views[i].used && input_surface(&g.s.views[i]) == surface)
             return &g.s.views[i];
     return NULL;
 }
@@ -1127,6 +1184,15 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *layer, uin
     }
     v->configured = 1;
     v->size_pending = 0;
+    if (v->base) {
+        /* the output's size: the canvas covers it */
+        if (w > 0 && h > 0)
+            wp_viewport_set_destination(v->viewport, (int32_t)w, (int32_t)h);
+        wl_surface_attach(v->base, g.pixel.wl, 0, 0);
+        wl_surface_damage_buffer(v->base, 0, 0, 1, 1);
+        wl_surface_commit(v->base);
+        return;
+    }
     push_event(MEW_EV_SURFACE_CONFIGURED, 0, 0, (float)(w ? (int)w : g.s.width), (float)(h ? (int)h : g.s.height), 0);
 }
 
@@ -1147,7 +1213,7 @@ static const struct zwlr_layer_surface_v1_listener layer_listener = {
 static void set_empty_input_region(struct view *v)
 {
     struct wl_region *r = wl_compositor_create_region(g.compositor);
-    wl_surface_set_input_region(v->wl, r);
+    wl_surface_set_input_region(input_surface(v), r);
     wl_region_destroy(r);
     v->sent_mode = -1;
     v->region_rects = 0;
@@ -1160,6 +1226,10 @@ static void view_apply_margins(struct view *v)
     int ox, oy, ow, oh;
     output_logical(v->output, &ox, &oy, &ow, &oh);
     /* every view sits at the same global position; each output only shows its own part */
+    if (v->sub) {
+        wl_subsurface_set_position(v->sub, g.s.x - ox, g.s.y - oy);
+        return;
+    }
     zwlr_layer_surface_v1_set_margin(v->layer, g.s.y - oy, 0, 0, g.s.x - ox);
 }
 
@@ -1182,9 +1252,21 @@ static void view_teardown(struct view *v)
         zwlr_layer_surface_v1_destroy(v->layer);
         v->layer = NULL;
     }
+    if (v->sub) {
+        wl_subsurface_destroy(v->sub);
+        v->sub = NULL;
+    }
     if (v->wl) {
         wl_surface_destroy(v->wl);
         v->wl = NULL;
+    }
+    if (v->viewport) {
+        wp_viewport_destroy(v->viewport);
+        v->viewport = NULL;
+    }
+    if (v->base) {
+        wl_surface_destroy(v->base);
+        v->base = NULL;
     }
     if (g.pointer_view == v) {
         g.pointer_view = NULL;
@@ -1219,10 +1301,21 @@ static struct view *view_build(struct output *o)
     v->used = 1;
     v->output = o;
     v->wl = wl_compositor_create_surface(g.compositor);
-    v->layer = zwlr_layer_shell_v1_get_layer_surface(g.layer_shell, v->wl, o->wl, (uint32_t)g.s.layer_kind, g.ns);
+    int canvas = g.placement == MEW_PLACE_CANVAS && g.subcompositor && g.viewporter && g.pixel.wl;
+    if (canvas) {
+        v->base = wl_compositor_create_surface(g.compositor);
+        v->viewport = wp_viewporter_get_viewport(g.viewporter, v->base);
+        v->sub = wl_subcompositor_get_subsurface(g.subcompositor, v->wl, v->base);
+        /* (never in the pointer's way) */
+        struct wl_region *none = wl_compositor_create_region(g.compositor);
+        wl_surface_set_input_region(v->wl, none);
+        wl_region_destroy(none);
+    }
+    v->layer = zwlr_layer_shell_v1_get_layer_surface(g.layer_shell, input_surface(v), o->wl, (uint32_t)g.s.layer_kind, g.ns);
     zwlr_layer_surface_v1_add_listener(v->layer, &layer_listener, v);
-    zwlr_layer_surface_v1_set_size(v->layer, (uint32_t)g.s.width, (uint32_t)g.s.height);
-    zwlr_layer_surface_v1_set_anchor(v->layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+    zwlr_layer_surface_v1_set_size(v->layer, canvas ? 0 : (uint32_t)g.s.width, canvas ? 0 : (uint32_t)g.s.height);
+    zwlr_layer_surface_v1_set_anchor(v->layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
+        (canvas ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : 0));
     /* -1: do not get pushed around by panels; margins are relative to the output's full area */
     zwlr_layer_surface_v1_set_exclusive_zone(v->layer, -1);
     /* never focusable when it appears (on demand would take the keyboard right away); see present() */
@@ -1230,7 +1323,7 @@ static struct view *view_build(struct output *o)
     v->kb_mode = MEW_KEYBOARD_NONE;
     view_apply_margins(v);
     set_empty_input_region(v);
-    wl_surface_commit(v->wl);
+    view_commit(v);
     v->configured = 0;
     v->size_pending = 0;
     v->size_stale = 0;
@@ -1278,7 +1371,7 @@ static int view_blank(struct view *v)
     }
     wl_surface_attach(v->wl, b->wl, 0, 0);
     wl_surface_damage_buffer(v->wl, 0, 0, b->width, b->height);
-    wl_surface_commit(v->wl);
+    view_commit(v);
     b->busy = 1;
     v->shown = (struct rect){ 0, 0, 0, 0 };
     v->full_damage = 1;
@@ -1320,6 +1413,19 @@ static void reconcile_views(void)
         return;
     }
     struct output *nearest = output_at(g.s.x + g.s.width / 2, g.s.y + g.s.height / 2);
+    if (g.placement == MEW_PLACE_ONE) {
+        /* it shows wherever it is placed: it stays with the output it was made for while that is there */
+        int have = 0;
+        for (int i = 0; i < MAX_OUTPUTS; i++) {
+            struct view *v = &g.s.views[i];
+            if (v->used && (!v->output || have))
+                view_teardown(v);
+            have |= v->used;
+        }
+        if (!have && nearest)
+            view_build(nearest);
+        return;
+    }
     for (int i = 0; i < MAX_OUTPUTS; i++) {
         struct view *v = &g.s.views[i];
         if (!v->used)
@@ -1449,6 +1555,17 @@ static struct rect scan_frame(const struct frame *f, int w, int h, int want_mask
     return bb;
 }
 
+static void view_offset(const struct view *v, int *x, int *y)
+{
+    *x = *y = 0;
+    if (!v->base || !v->output)
+        return;
+    int ox, oy, ow, oh;
+    output_logical(v->output, &ox, &oy, &ow, &oh);
+    *x = g.s.x - ox;
+    *y = g.s.y - oy;
+}
+
 /* sends the latest mask as a region; identical consecutive rows are merged into one band */
 static void send_mask_region(struct view *v, int surface_w, int surface_h)
 {
@@ -1456,6 +1573,8 @@ static void send_mask_region(struct view *v, int surface_w, int surface_h)
     int mw = g.s.mask_w, mh = g.s.mask_h;
     const uint8_t *mask = g.s.cur_mask;
     struct wl_region *region = wl_compositor_create_region(g.compositor);
+    int ox = 0, oy = 0; /* where she is on the surface the region is for */
+    view_offset(v, &ox, &oy);
     int rects = 0;
     int band_start = 0;
     for (int y = 1; y <= mh; y++) {
@@ -1476,13 +1595,13 @@ static void send_mask_region(struct view *v, int surface_w, int surface_h)
             int px = x0 * cell;
             int pw = x * cell > surface_w ? surface_w - px : (x - x0) * cell;
             if (pw > 0 && ph > 0) {
-                wl_region_add(region, px, py, pw, ph);
+                wl_region_add(region, ox + px, oy + py, pw, ph);
                 rects++;
             }
         }
         band_start = y;
     }
-    wl_surface_set_input_region(v->wl, region);
+    wl_surface_set_input_region(input_surface(v), region);
     wl_region_destroy(region);
     v->sent_serial = g.s.mask_serial;
     v->sent_mode = MEW_INPUT_ALPHA;
@@ -1494,13 +1613,21 @@ static void send_simple_region(struct view *v, int mode)
 {
     if (v->sent_mode == mode)
         return;
-    if (mode == MEW_INPUT_FULL) {
+    if (mode == MEW_INPUT_FULL && v->base) {
+        int ox, oy;
+        view_offset(v, &ox, &oy);
+        struct wl_region *r = wl_compositor_create_region(g.compositor);
+        wl_region_add(r, ox, oy, g.s.width, g.s.height);
+        wl_surface_set_input_region(v->base, r);
+        wl_region_destroy(r);
+        v->region_rects = 1;
+    } else if (mode == MEW_INPUT_FULL) {
         /* a NULL region means the whole surface */
         wl_surface_set_input_region(v->wl, NULL);
         v->region_rects = 1;
     } else {
         struct wl_region *r = wl_compositor_create_region(g.compositor);
-        wl_surface_set_input_region(v->wl, r);
+        wl_surface_set_input_region(input_surface(v), r);
         wl_region_destroy(r);
         v->region_rects = 0;
     }
@@ -1555,6 +1682,8 @@ MEW_API int mew_init(const char *layer_namespace)
         set_error("compositor has no outputs");
         err = MEW_ERR_NO_OUTPUT;
     }
+    if (!err)
+        shm_buffer_alloc(&g.pixel, 1, 1, 4, WL_SHM_FORMAT_ARGB8888); /* (without it: no canvas) */
     if (err) {
         mew_shutdown();
         return err;
@@ -1588,6 +1717,11 @@ MEW_API void mew_shutdown(void)
         wp_cursor_shape_device_v1_destroy(g.cursor_shape_device);
     if (g.cursor_shape_manager)
         wp_cursor_shape_manager_v1_destroy(g.cursor_shape_manager);
+    shm_buffer_free(&g.pixel);
+    if (g.viewporter)
+        wp_viewporter_destroy(g.viewporter);
+    if (g.subcompositor)
+        wl_subcompositor_destroy(g.subcompositor);
     offer_free(g.selection);
     g.selection = NULL;
     offer_free(g.dnd);
@@ -1681,6 +1815,8 @@ static int read_events(void)
     return 0;
 }
 
+static void move_region(struct view *v);
+
 MEW_API int mew_dispatch(void)
 {
     if (!g.display || read_events() < 0)
@@ -1696,6 +1832,20 @@ MEW_API int mew_dispatch(void)
             v->frame_cb = NULL;
             if (v->queued)
                 present(v, v->queued);
+        }
+    }
+    if (g.layout_changed) {
+        g.layout_changed = 0;
+        for (int i = 0; i < MAX_OUTPUTS; i++) {
+            struct view *v = &g.s.views[i];
+            if (!v->used || !v->base)
+                continue;
+            g.reconcile = 1;
+            if (!v->mapped || v->margins_stale)
+                continue; /* (placed with its next frame) */
+            view_apply_margins(v);
+            move_region(v);
+            view_commit(v);
         }
     }
     /* views after a drag ended, a surface was closed or an output came or went */
@@ -1718,6 +1868,8 @@ MEW_API int mew_get_outputs(mew_output_info *outputs, int max)
     }
     return n;
 }
+
+MEW_API void mew_set_placement(int placement) { g.placement = placement; }
 
 MEW_API int mew_has_screencopy(void) { return g.screencopy != NULL; }
 MEW_API int mew_has_cursor_shape(void) { return g.cursor_shape_manager != NULL; }
@@ -1827,6 +1979,19 @@ MEW_API void mew_surface_set_position_on_resize(int x, int y, int width, int hei
     g.s.resize_y = y;
 }
 
+/* canvas placement: she moved, and with her where the canvas takes input */
+static void move_region(struct view *v)
+{
+    if (!v->base || v->sent_mode < 0)
+        return;
+    int mode = v->sent_mode;
+    v->sent_mode = -1;
+    if (mode == MEW_INPUT_ALPHA && g.s.have_mask)
+        send_mask_region(v, g.s.width, g.s.height);
+    else
+        send_simple_region(v, mode);
+}
+
 MEW_API void mew_surface_set_position(int x, int y)
 {
     if (!g.s.exists)
@@ -1851,9 +2016,13 @@ MEW_API void mew_surface_set_position(int x, int y)
             continue;
         }
         view_apply_margins(v);
-        wl_surface_commit(v->wl);
-        track_position(v);
+        move_region(v);
+        view_commit(v);
+        if (!v->base)
+            track_position(v);
     }
+    if (g.pointer_view && g.pointer_view->base)
+        push_canvas_pointer(MEW_EV_POINTER_MOTION, (uint32_t)now_ms()); /* she moved under it */
     /* the avatar may now reach onto other outputs (or have left one) */
     if (g.s.visible)
         reconcile_views();
@@ -1887,7 +2056,7 @@ MEW_API void mew_surface_set_layer(int layer)
             if (!v->used || !v->layer)
                 continue;
             zwlr_layer_surface_v1_set_layer(v->layer, (uint32_t)layer);
-            wl_surface_commit(v->wl);
+            view_commit(v);
         }
     }
     if (g.display)
@@ -1908,7 +2077,7 @@ MEW_API void mew_surface_set_keyboard(int mode)
             continue;
         zwlr_layer_surface_v1_set_keyboard_interactivity(v->layer, keyboard_mode_supported(mode));
         v->kb_mode = mode;
-        wl_surface_commit(v->wl);
+        view_commit(v);
     }
     if (g.display)
         wl_display_flush(g.display);
@@ -1938,7 +2107,7 @@ MEW_API void mew_surface_set_input_mode(int mode)
         if (!v->used || !v->configured)
             continue;
         send_simple_region(v, mode);
-        wl_surface_commit(v->wl);
+        view_commit(v);
     }
     if (g.display)
         wl_display_flush(g.display);
@@ -2071,6 +2240,8 @@ MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, in
             moved = g.s.x != g.s.resize_x || g.s.y != g.s.resize_y;
             g.s.x = g.s.resize_x;
             g.s.y = g.s.resize_y;
+            if (moved && g.pointer_view && g.pointer_view->base)
+                push_canvas_pointer(MEW_EV_POINTER_MOTION, (uint32_t)now_ms()); /* she moved under it */
         }
         for (int i = 0; i < MAX_OUTPUTS; i++) {
             struct view *v = &g.s.views[i];
@@ -2079,6 +2250,8 @@ MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, in
             if (moved)
                 v->margins_stale = 1;
             v->full_damage = 1;
+            if (v->base)
+                continue; /* (the canvas keeps its size) */
             if (v->configured && v->mapped) {
                 v->size_stale = 1;
                 continue;
@@ -2086,7 +2259,7 @@ MEW_API int mew_surface_submit_rect(const void *rgba, int rx, int ry, int rw, in
             /* nothing of it on screen yet: wait for the configure before attaching */
             zwlr_layer_surface_v1_set_size(v->layer, (uint32_t)width, (uint32_t)height);
             v->size_pending = 1;
-            wl_surface_commit(v->wl);
+            view_commit(v);
         }
         reconcile_views();
     }
@@ -2146,6 +2319,7 @@ static void present(struct view *v, struct shm_buffer *b)
     int moved = v->margins_stale && right_size;
     if (moved) {
         view_apply_margins(v);
+        move_region(v);
         v->margins_stale = 0;
     }
     wl_surface_attach(v->wl, b->wl, 0, 0);
@@ -2161,8 +2335,8 @@ static void present(struct view *v, struct shm_buffer *b)
     v->frame_cb = wl_surface_frame(v->wl);
     v->frame_cb_ms = now_ms();
     wl_callback_add_listener(v->frame_cb, &frame_listener, v);
-    wl_surface_commit(v->wl);
-    if (moved)
+    view_commit(v);
+    if (moved && !v->base)
         track_position(v);
     b->busy = 1;
     v->queued = NULL;

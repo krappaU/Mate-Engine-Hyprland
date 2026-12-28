@@ -14,18 +14,7 @@ depends=(
     'gtk3'
     'libayatana-appindicator'
     'libpulse'
-    'libx11'
-    'libxcomposite'
-    'libxcursor'
-    'libxdamage'
-    'libxext'
-    'libxi'
-    'libxinerama'
     'libxkbcommon'
-    'libxrandr'
-    'libxrender'
-    'libxss'
-    'libxxf86vm'
     'vulkan-icd-loader'
     'wayland'
 )
@@ -33,8 +22,6 @@ optdepends=(
     'hyprland: native Wayland mode (layer-shell avatar, no window rules needed)'
     'pipewire-pulse: dancing to audio with PipeWire'
     'xdg-desktop-portal: desktop ambient light where wlr-screencopy is not available'
-    'mesa-utils: transparent background in X11 mode (glxinfo)'
-    'xorg-xdpyinfo: transparent background in X11 mode if glxinfo fails'
 )
 options=('!strip' '!debug')
 source=()

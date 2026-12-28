@@ -56,7 +56,6 @@ public class SettingsMenuPosition : MonoBehaviour
 
     void Update()
     {
-        // (no X11 display under native Wayland: the window manager integration answers the queries below)
         if (WindowManager.Instance == null) return;
 
         monitorTimer += Time.unscaledDeltaTime;

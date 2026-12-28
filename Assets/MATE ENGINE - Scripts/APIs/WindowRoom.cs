@@ -35,7 +35,7 @@ public class WindowRoom : MonoBehaviour
     int requestedBelow;
     Vector2Int requestedFor;
     float requestedAt = -10f;
-    int expectedBottom = int.MinValue; // the window's bottom after a move of its own (X11), to wait for
+    int expectedBottom = int.MinValue; // the window's bottom after a move of its own (without the presenter), to wait for
     float nextCheck;
     float menusClosedSince = -1f;
     // shrinking waits until the need has stayed lower for a while (her measured top sways with her animation)

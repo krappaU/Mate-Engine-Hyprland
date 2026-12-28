@@ -115,7 +115,7 @@ public partial class AvatarWindowHandler
         {
             var w = cachedWindows[i];
             if (w.hwnd == unityHWND || !wm.GetWindowRect(w.hwnd, out RectInt r) || x < r.x || x > r.xMax || Mathf.Abs(r.y - y) > within ||
-                wm.IsWindowMaximized(w.hwnd) || wm.IsWindowFullscreen(w.hwnd) || !wm.IsWindowVisible(w.hwnd, true) ||
+                wm.IsWindowMaximized(w.hwnd) || wm.IsWindowFullscreen(w.hwnd) || !wm.IsWindowVisible(w.hwnd) ||
                 IsOccludedByHigherWindowsAtPoint(w.hwnd, Mathf.RoundToInt(x), r.y)) continue;
             w.rect = RECT.FromRect(r);
             return w;

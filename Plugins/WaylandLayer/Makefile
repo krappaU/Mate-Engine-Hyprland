@@ -19,6 +19,7 @@ PROTOCOLS = \
 	protocol/wlr-screencopy-unstable-v1.xml \
 	$(WP_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml \
 	$(WP_DIR)/stable/xdg-shell/xdg-shell.xml \
+	$(WP_DIR)/stable/viewporter/viewporter.xml \
 	$(WP_DIR)/staging/cursor-shape/cursor-shape-v1.xml \
 	$(WP_DIR)/stable/tablet/tablet-v2.xml
 
@@ -27,7 +28,7 @@ PROTO_HEADERS = $(addprefix $(BUILD)/,$(addsuffix -client-protocol.h,$(PROTO_NAM
 PROTO_SOURCES = $(addprefix $(BUILD)/,$(addsuffix -protocol.c,$(PROTO_NAMES)))
 PROTO_OBJECTS = $(PROTO_SOURCES:.c=.o)
 
-vpath %.xml protocol $(WP_DIR)/unstable/xdg-output $(WP_DIR)/stable/xdg-shell $(WP_DIR)/staging/cursor-shape $(WP_DIR)/stable/tablet
+vpath %.xml protocol $(WP_DIR)/unstable/xdg-output $(WP_DIR)/stable/xdg-shell $(WP_DIR)/stable/viewporter $(WP_DIR)/staging/cursor-shape $(WP_DIR)/stable/tablet
 
 .PHONY: all install clean test
 all: $(BUILD)/libMEWayland.so $(BUILD)/libMEPreload.so

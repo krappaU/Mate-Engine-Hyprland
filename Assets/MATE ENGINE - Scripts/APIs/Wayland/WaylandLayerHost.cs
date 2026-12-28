@@ -41,6 +41,12 @@ namespace APIs.Wayland
         /// gave the layer surface focus without coordinates. Set by the window manager integration.
         /// </summary>
         public static Func<Vector2Int?> CursorPositionFallback;
+        /// <summary>KWin, Cinnamon: she wants the keyboard (a text field is focused), or not anymore.</summary>
+        public static Action<bool> KeyboardWanted;
+        /// <summary>A monitor came, went, moved or changed its size (<see cref="Outputs"/>).</summary>
+        public static Action OutputsChanged;
+        const float KeyboardKeptSeconds = 0.25f, KeyboardBackSeconds = 0.5f;
+        float _keyboardUntil = -1;
 
         /// <summary>MATEENGINE_LAYER_DEBUG=1: log the layer surface's input events (except motion).</summary>
         public static readonly bool DebugLog = Environment.GetEnvironmentVariable("MATEENGINE_LAYER_DEBUG") == "1";
@@ -198,6 +204,9 @@ namespace APIs.Wayland
                 return err;
             _connected = true;
             _hasScreencopy = MEWayland.mew_has_screencopy() != 0;
+            MEWayland.mew_set_placement(int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_PLACEMENT"), out var placement) ? placement
+                : NativeWayland.IsHyprland ? MEWayland.PlacePerOutput
+                : NativeWayland.IsKde || NativeWayland.IsCinnamon ? MEWayland.PlaceOne : MEWayland.PlaceCanvas);
             if (int.TryParse(Environment.GetEnvironmentVariable("MATEENGINE_LAYER_ALPHA_THRESHOLD"), out var threshold))
                 MEWayland.mew_surface_set_alpha_threshold(threshold);
             return 0;
@@ -523,7 +532,10 @@ namespace APIs.Wayland
                     if (_events[i].type == MEWayland.EvPointerButton || _events[i].type == MEWayland.EvKey || _events[i].type == MEWayland.EvPointerAxis)
                         _fullReadUntil = Time.unscaledTime + FullReadAfterInputSeconds;
                     if (_events[i].type == MEWayland.EvOutputsChanged)
+                    {
                         RefreshOutputs();
+                        OutputsChanged?.Invoke();
+                    }
                 }
             }
             if (LayerInput.PointerInside && !LayerInput.PositionKnown && CursorPositionFallback?.Invoke() is Vector2Int cursor)
@@ -565,6 +577,8 @@ namespace APIs.Wayland
                 _eventSystemFocus.SetValue(es, true);
         }
 
+        bool _typing;
+
         void UpdateSurfaceModes()
         {
             if (!_surfaceCreated)
@@ -572,12 +586,26 @@ namespace APIs.Wayland
             // The avatar takes the keyboard on demand (click, or hover with follow_mouse), like a window: text fields
             // get typing, and Hyprland only keeps a drag going across monitors while some surface has keyboard
             // focus. (The plugin keeps new surfaces unfocusable until they show their first frame.)
-            var keyboard = MEWayland.KeyboardOnDemand;
+            // KWin gives a surface the keyboard as soon as it may have it, not when it is clicked: only while there is
+            // something to type into there.
+            // (A field lets go for a moment when what is in it is sent: not that.)
+            // Cinnamon and niri give it to her when she is clicked, and leave it there: without anything to type into she
+            // doesn't want it for a moment, and it goes back to the window that had it.
+            bool typing = TextFieldFocused();
+            bool may = NativeWayland.IsKde ? typing
+                : !(NativeWayland.IsCinnamon || NativeWayland.IsNiri) || typing || !LayerInput.KeyboardFocus || LayerInput.AnyButtonHeld;
+            if (may) _keyboardUntil = Time.unscaledTime + (NativeWayland.IsKde ? KeyboardKeptSeconds : KeyboardBackSeconds);
+            var keyboard = Time.unscaledTime < _keyboardUntil ? MEWayland.KeyboardOnDemand : MEWayland.KeyboardNone;
             if (keyboard != _keyboardMode)
             {
+                bool had = _keyboardMode > MEWayland.KeyboardNone;
                 _keyboardMode = keyboard;
                 MEWayland.mew_surface_set_keyboard(keyboard);
+                if (keyboard == MEWayland.KeyboardNone && had) KeyboardWanted?.Invoke(false);
             }
+            // (she may have it already, or be allowed to: what gives it back has to know)
+            if (typing && !_typing) KeyboardWanted?.Invoke(true);
+            _typing = typing;
             // exact input region from alpha (in big screen mode too: its window is about as wide as the monitor, and
             // would keep clicks from the windows next to her)
             var input = MEWayland.InputAlpha;
@@ -739,6 +767,14 @@ namespace APIs.Wayland
         }
 
         #region Text input
+
+        static bool TextFieldFocused()
+        {
+            var selected = EventSystem.current ? EventSystem.current.currentSelectedGameObject : null;
+            if (!selected) return false;
+            return (selected.TryGetComponent<TMP_InputField>(out var tmp) && tmp.isFocused) ||
+                   (selected.TryGetComponent<InputField>(out var legacy) && legacy.isFocused);
+        }
 
         /// <summary>
         /// Unity's text fields read keyboard events from the (hidden) Unity window. Hand them the layer surface's

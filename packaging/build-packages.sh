@@ -73,9 +73,8 @@ install_licenses() {  # <dir>
 }
 
 summary="MateEngine desktop pet with custom VRM support, native Wayland on Hyprland"
-description="A desktop pet with custom VRM avatars, a fork of the unofficial MateEngine Linux port. On Hyprland it
-runs as a native Wayland client (a wlr-layer-shell surface, no window rules needed); elsewhere it runs on
-X11 or XWayland."
+description="A desktop pet with custom VRM avatars, a fork of the unofficial MateEngine Linux port. It is a
+native Wayland client for Hyprland (a wlr-layer-shell surface, no window rules needed)."
 url="https://github.com/krappaU/Mate-Engine-Hyprland"
 mkdir -p "$outdir"
 
@@ -91,9 +90,8 @@ Architecture: amd64
 Maintainer: $packager
 Installed-Size: $(du -sk --exclude=DEBIAN "$deb" | cut -f1)
 Depends: libc6, libgtk-3-0t64 | libgtk-3-0, libglib2.0-0t64 | libglib2.0-0, libayatana-appindicator3-1,
- libpulse0, libx11-6, libxext6, libxrender1, libxdamage1, libxcursor1, libxrandr2, libxcomposite1, libxi6,
- libxinerama1, libxss1, libxxf86vm1, libxkbcommon0, libwayland-client0, libvulkan1
-Suggests: pipewire-pulse, xdg-desktop-portal, mesa-utils, x11-utils
+ libpulse0, libxkbcommon0, libwayland-client0, libvulkan1
+Suggests: pipewire-pulse, xdg-desktop-portal
 Section: games
 Priority: optional
 Homepage: $url

@@ -193,7 +193,7 @@ public partial class AvatarWindowHandler
         var wm = WindowManager.Instance;
         var s = _stand;
         bool shows = cachedWindows.Any(w => w.hwnd == s.Window) && !wm.IsWindowMaximized(s.Window) &&
-                     !wm.IsWindowFullscreen(s.Window) && wm.IsWindowVisible(s.Window, true);
+                     !wm.IsWindowFullscreen(s.Window) && wm.IsWindowVisible(s.Window);
         if (!shows || !wm.GetWindowRect(s.Window, out RectInt r))
         {
             StopStanding("the window is gone");
