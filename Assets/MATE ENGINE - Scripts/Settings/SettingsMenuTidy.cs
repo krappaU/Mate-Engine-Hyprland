@@ -208,23 +208,26 @@ public static class SettingsMenuTidy
             "when you hold it still. Needs sitting on windows.",
             data.windowFollowing, v => data.windowFollowing = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle, ref y);
-        if (NativeWayland.IsHyprland)
+        if (NativeWayland.IsHyprland || NativeWayland.IsKde)
         {
-            Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",
+            Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen.",
                 data.allowHyprlandMonitorSitting, v => data.allowHyprlandMonitorSitting = v);
             Toggle("PUSH WINDOWS OFF HER", "LSS_PUSH_WINDOWS",
                 "Drop a floating window over her while she stands: she peeks out from behind it, pushes it a little aside and " +
                 "waves. Tiled windows are never moved.",
                 data.pushWindows, v => data.pushWindows = v);
-            APIs.Hyprland.HyprlandManager.NoBarTagEnabled = data.hyprlandNoBarTag;
-            Toggle("NO TITLE BAR ON 'NOBAR' WINDOWS", "LSS_HYPR_NOBAR",
-                "With hyprbars, she sits on a window's title bar. For windows without one (hyprbars turned off for them by a " +
-                "rule), give them the tag nobar (e.g. windowrule tag +nobar for Firefox) and turn this on: she sits on their top edge.",
-                data.hyprlandNoBarTag, v =>
-                {
-                    data.hyprlandNoBarTag = v;
-                    APIs.Hyprland.HyprlandManager.NoBarTagEnabled = v;
-                });
+            if (NativeWayland.IsHyprland)
+            {
+                APIs.Hyprland.HyprlandManager.NoBarTagEnabled = data.hyprlandNoBarTag;
+                Toggle("NO TITLE BAR ON 'NOBAR' WINDOWS", "LSS_HYPR_NOBAR",
+                    "With hyprbars, she sits on a window's title bar. For windows without one (hyprbars turned off for them by a " +
+                    "rule), give them the tag nobar (e.g. windowrule tag +nobar for Firefox) and turn this on: she sits on their top edge.",
+                    data.hyprlandNoBarTag, v =>
+                    {
+                        data.hyprlandNoBarTag = v;
+                        APIs.Hyprland.HyprlandManager.NoBarTagEnabled = v;
+                    });
+            }
             Toggle("SHOW ON ALL WORKSPACES", "LSS_HYPR_PIN",
                 "Shows the avatar on every workspace. Otherwise it stays on the workspace it was dropped on, or follows the window it sits on.",
                 data.hyprlandShowOnAllWorkspaces, v => data.hyprlandShowOnAllWorkspaces = v);

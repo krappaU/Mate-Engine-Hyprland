@@ -41,6 +41,10 @@ namespace APIs.Wayland
         /// gave the layer surface focus without coordinates. Set by the window manager integration.
         /// </summary>
         public static Func<Vector2Int?> CursorPositionFallback;
+        /// <summary>KWin: she wants the keyboard (a text field is focused), or not anymore.</summary>
+        public static Action<bool> KeyboardWanted;
+        const float KeyboardKeptSeconds = 0.25f;
+        float _keyboardUntil = -1;
 
         /// <summary>MATEENGINE_LAYER_DEBUG=1: log the layer surface's input events (except motion).</summary>
         public static readonly bool DebugLog = Environment.GetEnvironmentVariable("MATEENGINE_LAYER_DEBUG") == "1";
@@ -575,11 +579,17 @@ namespace APIs.Wayland
             // The avatar takes the keyboard on demand (click, or hover with follow_mouse), like a window: text fields
             // get typing, and Hyprland only keeps a drag going across monitors while some surface has keyboard
             // focus. (The plugin keeps new surfaces unfocusable until they show their first frame.)
-            var keyboard = MEWayland.KeyboardOnDemand;
+            // KWin gives a surface the keyboard as soon as it may have it, not when it is clicked: only while there is
+            // something to type into there.
+            // (A field lets go for a moment when what is in it is sent: not that.)
+            if (!NativeWayland.IsKde || TextFieldFocused()) _keyboardUntil = Time.unscaledTime + KeyboardKeptSeconds;
+            var keyboard = Time.unscaledTime < _keyboardUntil ? MEWayland.KeyboardOnDemand : MEWayland.KeyboardNone;
             if (keyboard != _keyboardMode)
             {
+                bool had = _keyboardMode > MEWayland.KeyboardNone;
                 _keyboardMode = keyboard;
                 MEWayland.mew_surface_set_keyboard(keyboard);
+                if (had || keyboard != MEWayland.KeyboardNone) KeyboardWanted?.Invoke(keyboard != MEWayland.KeyboardNone);
             }
             // exact input region from alpha (in big screen mode too: its window is about as wide as the monitor, and
             // would keep clicks from the windows next to her)
@@ -742,6 +752,14 @@ namespace APIs.Wayland
         }
 
         #region Text input
+
+        static bool TextFieldFocused()
+        {
+            var selected = EventSystem.current ? EventSystem.current.currentSelectedGameObject : null;
+            if (!selected) return false;
+            return (selected.TryGetComponent<TMP_InputField>(out var tmp) && tmp.isFocused) ||
+                   (selected.TryGetComponent<InputField>(out var legacy) && legacy.isFocused);
+        }
 
         /// <summary>
         /// Unity's text fields read keyboard events from the (hidden) Unity window. Hand them the layer surface's

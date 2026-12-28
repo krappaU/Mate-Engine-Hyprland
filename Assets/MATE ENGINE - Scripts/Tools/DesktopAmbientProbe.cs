@@ -53,6 +53,10 @@ public class DesktopAmbientProbe : MonoBehaviour
     int[] screencopyIds;
     readonly Color[] screencopyColors = new Color[4];
     float screencopyDeadline;
+    const float KWinIntervalSeconds = 0.5f;
+    KWinScreenshot kwin;
+    Task<Color[]> kwinTask;
+    float nextKWin;
     PortalScreenshot portal;
     Task<string> portalTask;
     RectInt[] portalBands;
@@ -116,6 +120,7 @@ public class DesktopAmbientProbe : MonoBehaviour
         if (!enabledAuto) return;
         PollScreencopy();
         PollPortal();
+        PollKWinScreenshot();
         if (Time.unscaledTime >= nextTick)
         {
             nextTick = Time.unscaledTime + 1f / Mathf.Max(1f, captureHz);
@@ -134,6 +139,11 @@ public class DesktopAmbientProbe : MonoBehaviour
         {
             LogMethod("wlr-screencopy");
             StartScreencopy(wm);
+        }
+        else if (NativeWayland.IsKde)
+        {
+            LogMethod("KWin's screenshots");
+            StartKWinScreenshot(wm);
         }
         else
         {
@@ -208,6 +218,28 @@ public class DesktopAmbientProbe : MonoBehaviour
             Debug.Log($"[DesktopAmbientProbe] first sample: top {screencopyColors[0]}, bottom {screencopyColors[1]}, left {screencopyColors[2]}, right {screencopyColors[3]}");
         }
         SetHSVTargets(screencopyColors[0], screencopyColors[1], screencopyColors[2], screencopyColors[3]);
+    }
+
+    void StartKWinScreenshot(WindowManager wm)
+    {
+        kwin ??= new KWinScreenshot();
+        if (kwin.Broken || kwinTask != null || Time.unscaledTime < nextKWin || !CalculateGlobalBands(wm, out var bands)) return;
+        nextKWin = Time.unscaledTime + KWinIntervalSeconds;
+        kwinTask = Task.Run(() => kwin.AverageAsync(bands));
+    }
+
+    void PollKWinScreenshot()
+    {
+        if (kwinTask == null || !kwinTask.IsCompleted) return;
+        var colors = kwinTask.Status == TaskStatus.RanToCompletion ? kwinTask.Result : null;
+        kwinTask = null;
+        if (colors == null) return;
+        if (!loggedSample)
+        {
+            loggedSample = true;
+            Debug.Log($"[DesktopAmbientProbe] first sample: top {colors[0]}, bottom {colors[1]}, left {colors[2]}, right {colors[3]}");
+        }
+        SetHSVTargets(colors[0], colors[1], colors[2], colors[3]);
     }
 
     void StartPortalScreenshot(WindowManager wm)

@@ -1179,7 +1179,10 @@ namespace APIs.Hyprland
         }
 
         /// <summary>Poll the windows fast, whether or not they change. Set on the main thread.</summary>
-        public volatile bool WatchWindows;
+        public bool WatchWindows { get => _WatchWindows; set => _WatchWindows = value; }
+        volatile bool _WatchWindows;
+
+        public bool CanMoveWindows => WaylandLayerHost.Active;
 
         int _WindowsVersion;
         /// <summary>Counts the changes of the window list.</summary>

@@ -1,0 +1,189 @@
+// Loaded into KWin by MateEngine (KWinManager.cs) while it runs: tells it about windows, virtual desktops and the
+// pointer when they change, and moves windows it asks to move. KWin 6 (Plasma 6).
+const SERVICE = "@SERVICE@", PID = @PID@, PATH = "/org/mateengine/KWin", FACE = "org.mateengine.KWin";
+const EVERY = 16; // ms between two reports
+
+let stopped = false, windowsDirty = false, pointerDirty = false, lastWindows = "", lastPointer = "";
+let asked = 0, unanswered = 0; // calls of Next; ticks of the watchdog since its last answer
+let lastActive = workspace.activeWindow ? workspace.activeWindow.internalId.toString() : "";
+
+let wantsKeyboard = false; // she has a text field to type into
+
+const timer = new QTimer();
+timer.interval = EVERY;
+timer.singleShot = true;
+timer.timeout.connect(report);
+
+function soon() {
+    if (!stopped && !timer.active) timer.start();
+}
+
+function rect(r) {
+    return [r.x, r.y, r.width, r.height];
+}
+
+function describe(w, activity) {
+    return {
+        id: w.internalId.toString(),
+        class: String(w.resourceClass || w.resourceName || ""),
+        title: String(w.caption || ""),
+        pid: w.pid,
+        rect: rect(w.frameGeometry),
+        hidden: w.minimized || w.hidden || (w.activities.length > 0 && w.activities.indexOf(activity) < 0),
+        full: w.fullScreen,
+        max: w.maximizeMode === 3,
+        float: w.moveable && w.normalWindow && !w.tile && w.maximizeMode === 0,
+        dock: w.dock,
+        desktops: w.onAllDesktops ? [] : w.desktops.map(d => d.id),
+    };
+}
+
+function report() {
+    if (stopped) return;
+    if (pointerDirty) {
+        pointerDirty = false;
+        const p = Math.floor(workspace.cursorPos.x) + "," + Math.floor(workspace.cursorPos.y);
+        if (p !== lastPointer) {
+            lastPointer = p;
+            callDBus(SERVICE, PATH, FACE, "Pointer", p);
+        }
+    }
+    if (windowsDirty) {
+        windowsDirty = false;
+        const activity = workspace.currentActivity;
+        const state = JSON.stringify({
+            desktop: workspace.currentDesktop.id,
+            desktops: workspace.desktops.map(d => d.id),
+            active: workspace.activeWindow ? workspace.activeWindow.internalId.toString() : "",
+            screen: rect(workspace.activeScreen.geometry),
+            screens: workspace.screens.map(s => ({
+                name: s.name,
+                work: rect(workspace.clientArea(KWin.MaximizeArea, s, workspace.currentDesktop)),
+            })),
+            windows: workspace.stackingOrder.filter(shown).map(w => describe(w, activity)),
+        });
+        if (state !== lastWindows) {
+            lastWindows = state;
+            callDBus(SERVICE, PATH, FACE, "Windows", state);
+        }
+    }
+}
+
+// what one can sit on or that covers something: no menus, tooltips, notifications, no wallpaper
+function shown(w) {
+    return w.pid !== PID && !w.deleted && (w.normalWindow || w.dialog || w.utility || w.dock) && !w.popupWindow;
+}
+
+function windowsChanged() {
+    windowsDirty = true;
+    soon();
+}
+
+function pointerChanged() {
+    pointerDirty = true;
+    soon();
+}
+
+function watch(w) {
+    if (w.pid === PID) {
+        hideOwn(w);
+        return;
+    }
+    if (!shown(w)) return;
+    for (const signal of ["frameGeometryChanged", "minimizedChanged", "fullScreenChanged", "maximizedChanged", "desktopsChanged",
+        "activitiesChanged", "hiddenChanged", "captionChanged", "tileChanged"])
+        if (w[signal]) w[signal].connect(windowsChanged);
+}
+
+// Unity's own window, where the graphics driver can't do without it (see mepreload.c): she shows on a surface of
+// her own, this one only has to go on being drawn.
+function hideOwn(w) {
+    if (String(w.resourceClass) === "mateengine" || !w.normalWindow || !w.moveable) return;
+    w.opacity = 0;
+    w.skipTaskbar = w.skipPager = w.skipSwitcher = true;
+    w.keepBelow = true;
+    w.onAllDesktops = true;
+    w.noBorder = true;
+    const all = workspace.virtualScreenGeometry, g = w.frameGeometry;
+    w.frameGeometry = { x: all.x + all.width - 1, y: all.y + all.height - 1, width: g.width, height: g.height };
+}
+
+function next() {
+    if (stopped) return;
+    const mine = ++asked;
+    callDBus(SERVICE, PATH, FACE, "Next", "", answer => {
+        unanswered = 0;
+        for (const line of String(answer || "").split("\n")) {
+            const c = line.split(" ");
+            if (c[0] === "keyboard") wantsKeyboard = true;
+            else if (c[0] === "refocus") {
+                wantsKeyboard = false;
+                refocus(false);
+            }
+            else if (c[0] === "move") move(c[1], parseInt(c[2]), parseInt(c[3]));
+        }
+        if (mine === asked) next();
+    });
+}
+
+// KWin says nothing when a call failed: ask again after 30 s (its calls time out before that). Nobody answers for two
+// minutes: the app is gone without saying so. (Counted, not taken from the clock, which goes on while the computer sleeps.)
+const watchdog = new QTimer();
+watchdog.interval = 10000;
+watchdog.timeout.connect(() => {
+    if (++unanswered > 12) stop();
+    else if (unanswered % 3 === 0) next();
+});
+watchdog.start();
+
+function move(id, x, y) {
+    const w = workspace.stackingOrder.find(o => o.internalId.toString() === id);
+    if (!w || !w.moveable || w.move || w.resize || w.fullScreen || w.maximizeMode !== 0 || w.tile || w.minimized) return;
+    const g = w.frameGeometry;
+    w.frameGeometry = { x: x, y: y, width: g.width, height: g.height };
+}
+
+// She had the keyboard for a text field. KWin leaves it with her surface, though that doesn't want it anymore: it goes
+// back to the window that had it before, or the topmost one.
+function refocus(again) {
+    const now = workspace.activeWindow;
+    if (now && now.pid !== PID) return;
+    const usable = o => o.pid !== PID && !o.deleted && (o.normalWindow || o.dialog) && !o.minimized && !o.hidden && o.wantsInput
+        && (o.onAllDesktops || o.desktops.some(d => d.id === workspace.currentDesktop.id));
+    const windows = workspace.stackingOrder.filter(usable);
+    const w = windows.find(o => o.internalId.toString() === lastActive) || windows[windows.length - 1];
+    if (!w) return;
+    workspace.activeWindow = w;
+    if (!again) retry.start();
+}
+
+const retry = new QTimer();
+retry.interval = 150;
+retry.singleShot = true;
+retry.timeout.connect(() => {
+    if (!stopped && !wantsKeyboard) refocus(true);
+});
+
+function stop() {
+    stopped = true;
+    timer.stop();
+    watchdog.stop();
+}
+
+workspace.stackingOrder.forEach(watch);
+workspace.windowAdded.connect(w => {
+    watch(w);
+    windowsChanged();
+});
+workspace.windowRemoved.connect(windowsChanged);
+workspace.windowActivated.connect(w => {
+    if (w && w.pid !== PID) lastActive = w.internalId.toString();
+    windowsChanged();
+});
+workspace.currentDesktopChanged.connect(windowsChanged);
+workspace.cursorPosChanged.connect(pointerChanged);
+for (const signal of ["stackingOrderChanged", "screensChanged", "desktopsChanged", "currentActivityChanged", "virtualScreenGeometryChanged"])
+    if (workspace[signal]) workspace[signal].connect(windowsChanged);
+windowsChanged();
+pointerChanged();
+next();

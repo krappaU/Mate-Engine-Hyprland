@@ -47,6 +47,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     private Vector2 _lastPos;
     private float _nextDragLog;
+    private bool _startSizeSet;
 
     /// <summary>Dragging moves the window up and down only (she hides at a side edge).</summary>
     public bool HoldDragX { get; set; }
@@ -54,6 +55,20 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     private void Update()
     {
         UpdateLayerCursor();
+#if !UNITY_EDITOR
+        if (!_startSizeSet && _windowManagerImplementation is not HyprlandManager) // (that does it itself)
+        {
+            _startSizeSet = true;
+            if (SaveLoadHandler.Instance.data.windowSizeState switch
+                {
+                    SaveLoadHandler.SettingsData.WindowSizeState.Normal => new Vector2Int(1536, 1024),
+                    SaveLoadHandler.SettingsData.WindowSizeState.Big => new Vector2Int(2048, 1536),
+                    SaveLoadHandler.SettingsData.WindowSizeState.Small => new Vector2Int(768, 512),
+                    _ => Vector2Int.zero,
+                } is { x: > 0 } size)
+                SetWindowSize(size);
+        }
+#endif
         if (_isDragging)
         {
             var currentMousePos = GetMousePosition();
@@ -97,6 +112,8 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
                 Application.Quit(12);
             }
         }
+        if (NativeWayland.IsKde && !NativeWayland.IsHyprland)
+            _windowManagerImplementation = new KWinManager(); // (after the presenter: it tells that where to start)
 #endif
         QueryMonitors();
         print($"{GetType()} initialization completed (presenter {WaylandLayerHost.Active}).");
@@ -260,8 +277,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     /// <summary>Brings her to the workspace being looked at (her surface is always on top of its layer).</summary>
     public void RaiseWindow()
     {
-        if (_windowManagerImplementation is HyprlandManager hyprland)
-            hyprland.BringAvatarToCurrentWorkspace();
+        _windowManagerImplementation?.BringAvatarToCurrentWorkspace();
     }
 
     #endregion
@@ -441,8 +457,8 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     /// <summary>The whole window (GetWindowRect reports tiled Hyprland windows as just their top strip).</summary>
     public bool GetFullWindowRect(IntPtr window, out RectInt rect)
     {
-        if (_windowManagerImplementation is HyprlandManager hyprland)
-            return hyprland.GetFullWindowRect(window, out rect);
+        if (_windowManagerImplementation != null)
+            return _windowManagerImplementation.GetFullWindowRect(window, out rect);
         return GetWindowRect(window, out rect);
     }
 
@@ -458,14 +474,14 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     /// <summary>A window's title ("" when unknown).</summary>
     public string GetWindowTitle(IntPtr window) =>
-        _windowManagerImplementation is HyprlandManager hyprland ? hyprland.GetWindowTitle(window) : "";
+        _windowManagerImplementation?.GetWindowTitle(window) ?? "";
 
     /// <summary>
     /// The bars along the top of a monitor (desktop px): on Hyprland its layers there (a panel, not covering the
     /// monitor). The window list leaves Hyprland's top layers out (they can't be sat on).
     /// </summary>
     public List<RectInt> GetTopBars() =>
-        _windowManagerImplementation is HyprlandManager hyprland ? hyprland.GetTopBars().ToList() : new List<RectInt>();
+        _windowManagerImplementation?.GetTopBars().ToList() ?? new List<RectInt>();
 
     /// <summary>A floating window of another app that is shown on the avatar's monitor (desktop px).</summary>
     public struct FloatingWindow
@@ -477,27 +493,27 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     }
 
     /// <summary>How wide the border around windows is (Hyprland; their rectangles are without it).</summary>
-    public int WindowBorder => _windowManagerImplementation is HyprlandManager hyprland ? hyprland.BorderSize : 0;
+    public int WindowBorder => _windowManagerImplementation?.BorderSize ?? 0;
 
-    /// <summary>Other apps' floating windows can be told apart and moved (native Wayland on Hyprland).</summary>
-    public bool CanMoveOtherWindows => _windowManagerImplementation is HyprlandManager && WaylandLayerHost.Active;
+    /// <summary>Other apps' floating windows can be told apart and moved.</summary>
+    public bool CanMoveOtherWindows => _windowManagerImplementation?.CanMoveWindows ?? false;
 
     /// <summary>Keeps the window list fresh (asked for many times a second) while <paramref name="on"/>.</summary>
     public void WatchWindows(bool on)
     {
-        if (_windowManagerImplementation is HyprlandManager h) h.WatchWindows = on;
+        if (_windowManagerImplementation != null) _windowManagerImplementation.WatchWindows = on;
     }
 
     /// <summary>Changes whenever the window list did.</summary>
-    public int WindowsVersion => _windowManagerImplementation is HyprlandManager h ? h.WindowsVersion : 0;
+    public int WindowsVersion => _windowManagerImplementation?.WindowsVersion ?? 0;
 
     public List<FloatingWindow> GetFloatingWindows() =>
-        _windowManagerImplementation is HyprlandManager h ? h.GetFloatingWindows() : new List<FloatingWindow>();
+        _windowManagerImplementation?.GetFloatingWindows() ?? new List<FloatingWindow>();
 
     /// <summary>Moves another app's floating window (its client area) to <paramref name="position"/>.</summary>
     public void MoveOtherWindow(IntPtr window, Vector2Int position)
     {
-        if (_windowManagerImplementation is HyprlandManager h) h.MoveFloatingWindow(window, position);
+        _windowManagerImplementation?.MoveFloatingWindow(window, position);
     }
 
     /// <summary>A panel along the top of <paramref name="monitor"/>: at its top, most of its width, not much of its height.</summary>
@@ -507,7 +523,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
 
     /// <summary>The window the user works in: the one with the keyboard focus (zero when unknown or none).</summary>
     public IntPtr GetActiveWindow() =>
-        _windowManagerImplementation is HyprlandManager hyprland ? hyprland.GetActiveWindow() : IntPtr.Zero;
+        _windowManagerImplementation?.GetActiveWindow() ?? IntPtr.Zero;
 
     public string GetClassName(IntPtr window) => _windowManagerImplementation?.GetClassName(window) ?? "";
 
@@ -538,7 +554,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
     /// has the avatar's only); elsewhere the same list.
     /// </summary>
     public List<IntPtr> GetVisibleStackingList() =>
-        _windowManagerImplementation is HyprlandManager hyprland ? hyprland.GetVisibleStackingList() : GetClientStackingList();
+        _windowManagerImplementation?.GetVisibleStackingList() ?? new List<IntPtr>();
 
     public List<IntPtr> GetClientStackingList() => _windowManagerImplementation?.GetClientStackingList() ?? new List<IntPtr>();
 
