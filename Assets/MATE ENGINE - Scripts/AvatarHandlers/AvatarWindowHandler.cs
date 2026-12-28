@@ -1005,7 +1005,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             { "BETA_PET_WINDOW_LAY_3", new SeatRule { Contact = crossLegged, Face = crossLegged } },
             { "BETA_PET_WINDOW_LAY_4", new SeatRule { Contact = crossLegged, Face = crossLegged } },
             { "suwari1", sitting },
-            { "suwari3", new SeatRule { Contact = flat, Face = flat } },
+            { "suwari3", sitting },
             { "WINDOW_LAY_8", new SeatRule { Contact = flat, Face = flat } },
         };
     }
