@@ -11,6 +11,7 @@ namespace VRM.SpringBone
         Dictionary<Transform, int> m_jointIndexMap = new();
         List<SphereCollider> m_colliders = new();
         List<SpringBoneRelease.State> m_release = new(); // Mate Engine: per joint
+        List<SpringBoneRelease.Motion> m_motion = new();
 
         public void Setup(SceneInfo scene, bool force)
         {
@@ -26,6 +27,7 @@ namespace VRM.SpringBone
             m_joints.Clear();
             m_jointIndexMap.Clear();
             m_release.Clear();
+            m_motion.Clear();
 
             foreach (var go in scene.RootBones)
             {
@@ -190,11 +192,18 @@ namespace VRM.SpringBone
                 while (m_release.Count <= i) m_release.Add(default);
                 if (VRMSpringBone.FreeCaughtBones)
                 {
+                    while (m_motion.Count <= i) m_motion.Add(default);
                     var release = m_release[i];
-                    bool parentHeld = transform.parent != null && m_jointIndexMap.TryGetValue(transform.parent, out int parentIndex)
-                        && parentIndex < i && m_release[parentIndex].Releasing;
-                    if (SpringBoneRelease.Step(ref release, deltaTime, transform.position, init.Length, parentRotation * init.LocalRotation * init.BoneAxis,
-                            release.Releasing ? state.CurrentTail : nextTail, touched, parentHeld, m_colliders, settings.HitRadius * scalingFactor, out var freeTail))
+                    var own = parentRotation * init.LocalRotation * init.BoneAxis;
+                    int parentIndex = -1;
+                    bool hasParent = transform.parent != null && m_jointIndexMap.TryGetValue(transform.parent, out parentIndex) && parentIndex < i;
+                    bool parentHeld = hasParent && m_release[parentIndex].Releasing;
+                    var motion = m_motion[i];
+                    if (hasParent) motion.Fast = m_motion[parentIndex].Fast;
+                    else motion.Watch(deltaTime, transform.position, own, m_colliders);
+                    m_motion[i] = motion;
+                    if (SpringBoneRelease.Step(ref release, deltaTime, transform.position, init.Length, own,
+                            release.Releasing ? state.CurrentTail : nextTail, touched, parentHeld, motion.Fast > 0f, m_colliders, settings.HitRadius * scalingFactor, out var freeTail))
                     {
                         nextTail = freeTail;
                         // (without the speed it had)

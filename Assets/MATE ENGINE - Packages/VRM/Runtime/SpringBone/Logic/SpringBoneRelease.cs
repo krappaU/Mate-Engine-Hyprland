@@ -26,11 +26,44 @@ namespace VRM.SpringBone
             public float Clear; // seconds
         }
 
+        /// <summary>Per joint: whether she moves, seen from the bone.</summary>
+        public struct Motion
+        {
+            public float Fast; // seconds left
+            Vector3 own;
+            Vector3[] colliders;
+
+            /// <summary>For the first bone of a strip; the ones below take its answer.</summary>
+            public void Watch(float deltaTime, Vector3 head, Vector3 ownNow, List<SphereCollider> all)
+            {
+                if (deltaTime <= 0f) return;
+                bool known = colliders != null && colliders.Length == all.Count;
+                bool moved = known && Vector3.Angle(own, ownNow) > BodyTurns * deltaTime;
+                if (!known) colliders = new Vector3[all.Count];
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Vector3 to = (Vector3)all[i].Position - head;
+                    if (known && !moved) moved = Vector3.Angle(colliders[i], to) > LegTurns * deltaTime;
+                    colliders[i] = to;
+                }
+                own = ownNow;
+                Fast = moved ? FastFor : Mathf.Max(0f, Fast - deltaTime);
+            }
+        }
+
         const float Excess = 25f; // degrees further from its own direction than it has to be
         const float Most = 60f; // and never further than this: cloth inside a leg looks better than cloth turned over
         const float Patience = 0.2f;
         const float Speed = 300f; // degrees per second, at most
         const float Ease = 10f; // of what is left, per second
+        // The same while she moves (dropped, sitting down, getting up): cloth falls, it doesn't float down. Not in a pose
+        // she keeps: where a strip has no good place, it would shake.
+        const float FastPatience = 0.05f;
+        const float FastSpeed = 900f;
+        const float FastEase = 30f;
+        const float FastFor = 0.5f; // seconds after the movement
+        const float BodyTurns = 100f; // degrees per second: that's movement
+        const float LegTurns = 300f; // (walking isn't)
         const float Free = 3f;
         const float Margin = 6f; // degrees between its own direction and the colliders, to leave it to the simulation
         const float AsGood = 12f; // degrees: a place this much further, but closer to where it is, will do
@@ -48,12 +81,13 @@ namespace VRM.SpringBone
         /// <summary>
         /// The tail for this frame, if the bone is caught or on its way out (false: leave it to the simulation).
         /// </summary>
-        public static bool Step(ref State state, float deltaTime, Vector3 head, float length, Vector3 own, Vector3 tail, bool touched, bool parentHeld,
+        public static bool Step(ref State state, float deltaTime, Vector3 head, float length, Vector3 own, Vector3 tail, bool touched, bool parentHeld, bool fast,
             List<SphereCollider> colliders, float hitRadius, out Vector3 nextTail)
         {
             nextTail = tail;
             if (deltaTime <= 0f || length < 1e-5f) return false;
             Vector3 now = (tail - head).normalized;
+            float patience = fast ? FastPatience : Patience;
             float away = Vector3.Angle(own, now);
             // (what hangs from a bone held here is held too: against the same colliders the simulation would shake it)
             if (!state.Releasing && touched && parentHeld)
@@ -75,7 +109,7 @@ namespace VRM.SpringBone
                 {
                     // pushed out of one collider into another, frame after frame
                     state.Caught += deltaTime;
-                    if (state.Caught < Patience) return false;
+                    if (state.Caught < patience) return false;
                     state.Releasing = true;
                 }
             }
@@ -84,13 +118,13 @@ namespace VRM.SpringBone
             if (!state.Releasing)
             {
                 state.Caught = away > needed + Excess || away > Most + 10f ? state.Caught + deltaTime : Mathf.Max(0f, state.Caught - deltaTime * 0.5f);
-                if (state.Caught < Patience) return false;
+                if (state.Caught < patience) return false;
                 state.Releasing = true;
             }
 
             Vector3 goal = needed > Most ? Vector3.RotateTowards(own, best, Most * Mathf.Deg2Rad, 0f) : best;
             float left = Vector3.Angle(now, goal);
-            float turn = Mathf.Min(Speed * deltaTime, left * (1f - Mathf.Exp(-Ease * deltaTime)));
+            float turn = Mathf.Min((fast ? FastSpeed : Speed) * deltaTime, left * (1f - Mathf.Exp(-(fast ? FastEase : Ease) * deltaTime)));
             Vector3 next = Vector3.RotateTowards(now, goal, turn * Mathf.Deg2Rad, 0f);
             state.Clear = left < Free && !parentHeld && Clear(own) ? state.Clear + deltaTime : 0f;
             if (state.Clear > Patience)

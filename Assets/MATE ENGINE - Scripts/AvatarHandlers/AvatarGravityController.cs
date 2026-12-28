@@ -33,6 +33,8 @@ public class AvatarGravityController : MonoBehaviour
         // VRM1 spring joints
         springBoneJoints.AddRange(GetComponentsInChildren<VRM10SpringBoneJoint>(true));
 
+        DampSkirts();
+
         // VRM1 runtime handler
         vrm10Instance = GetComponentInParent<Vrm10Instance>();
     }
@@ -97,6 +99,26 @@ public class AvatarGravityController : MonoBehaviour
                 if (spring != null && spring.m_gravityPower <= 0f && spring.RootBones.Exists(b => b != null && b.IsChildOf(upper)))
                     sleeves[spring] = (upper, lower);
         }
+    }
+
+    // Many models (VRoid's among them) give skirts next to no damping: they swing for a second after every movement, as if
+    // they weighed nothing. More weight isn't an answer: a skirt without colliders would hang through her legs when she sits.
+    const float SkirtDrag = 0.25f;
+
+    void DampSkirts()
+    {
+        var animator = GetComponentInChildren<Animator>();
+        if (animator == null || !animator.isHuman) return;
+        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips), spine = animator.GetBoneTransform(HumanBodyBones.Spine);
+        if (hips == null) return;
+        // (what hangs from her hips and legs; hair, sleeves and the rest are above the spine)
+        bool Below(Transform bone) => bone != null && bone.IsChildOf(hips) && (spine == null || !bone.IsChildOf(spine));
+        foreach (var spring in springBones)
+            if (spring != null && spring.m_dragForce < SkirtDrag && spring.RootBones.Exists(Below))
+                spring.m_dragForce = SkirtDrag;
+        foreach (var joint in springBoneJoints)
+            if (joint != null && joint.m_dragForce < SkirtDrag && Below(joint.transform))
+                joint.m_dragForce = SkirtDrag;
     }
 
     Vector3 SleeveWeight(VRMSpringBone spring)
