@@ -393,10 +393,15 @@ public static class BvhWalks
                 return Quaternion.Inverse(Quaternion.LookRotation(forward.normalized, Vector3.up));
             }
             float ankle = Enumerable.Range(0, frames).Min(f => Mathf.Min(pos[f][footL].y, pos[f][footR].y));
+            // (in a gesture her feet hardly move: only frames she stands upright in, or a bow's lowest point may be taken
+            // for standing, and the upright rest of it leans back)
+            float Upright(int f) => (pos[f][bvh.Index("Neck")] - pos[f][hips]).normalized.y;
+            float uprightMost = Enumerable.Range(0, frames).Max(Upright);
             int r0 = 0;
             float best = float.MaxValue;
             for (int f = 0; f < frames; f++)
             {
+                if (gesture && Upright(f) < uprightMost - 0.005f) continue;
                 var apart = Facing(f) * (pos[f][footL] - pos[f][footR]);
                 if (Mathf.Abs(apart.z) < best) { best = Mathf.Abs(apart.z); r0 = f; } // one foot ahead of the other
             }

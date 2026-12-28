@@ -151,6 +151,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         Ollama.playerName = "user";
         Ollama.LoadChatHistory(null, maxMessages > 0 ? maxMessages : 100);
         RebuildBubbles();
+        instance = this;
         FindAvatarSmart();
         WarmUpCallback();
         _ = CheckServer();
@@ -192,6 +193,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
     {
         layoutDirty = true;
         SetUiVisible(true);
+        if (rebuild && !busy) RebuildBubbles();
     }
 
     void FindAvatarSmart()
@@ -319,15 +321,21 @@ public class ChatOllama : MonoBehaviour, IChatBackend
     }
 
     /// <summary>Shows the dialogue in <see cref="Ollama.ChatHistory"/>.</summary>
+    const string PromptChanged = "The system prompt changed: she starts over from here and doesn't know what is above.";
+
     void RebuildBubbles()
     {
+        rebuild = false;
         ClearBubbles();
         var history = Ollama.ChatHistory;
         if (history == null) return;
-        var messages = history.Where(m => m.role != "system").ToList();
+        var messages = history.Where(Ollama.IsDialogue).ToList();
         int start = maxMessages > 0 ? Mathf.Max(0, messages.Count - maxMessages) : 0;
         for (int i = start; i < messages.Count; i++)
-            AddBubble(messages[i].content, messages[i].role == Ollama.playerName);
+        {
+            if (messages[i].role != Ollama.PromptRole) AddBubble(messages[i].content, messages[i].role == Ollama.playerName);
+            else if (i > start) ShowNotice(PromptChanged);
+        }
         StartCoroutine(ScrollToBottomNextFrame());
     }
 
@@ -386,6 +394,8 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         failedPrompt = null;
         blockInput = true;
         busy = true;
+        if (Ollama.UsePrompt(AIPrompt.Current ?? ""))
+            ShowNotice(PromptChanged);
         AddBubble(message, true);
         Bubble aiBubble = AddBubble("...", false);
         aiBubbleText = aiBubble.bubbleObject.GetComponent<Text>();
@@ -393,10 +403,6 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         while (tokenQueue.TryDequeue(out _)) { }
         thinking = false;
         gotText = false;
-
-        string systemPrompt = AIPrompt.Current ?? "";
-        if (string.IsNullOrWhiteSpace(systemPrompt)) Ollama.RemoveSystemPrompt();
-        else Ollama.SetSystemPrompt(systemPrompt);
 
         cts?.Dispose();
         cts = new CancellationTokenSource();
@@ -419,6 +425,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         if (!string.IsNullOrEmpty(result.text))
         {
             Ollama.AddExchange(prompt, result.text);
+            RecentTalk.AddExchange(prompt, result.text);
             Ollama.SaveChatHistory();
             if (result.cancelled) ShowNotice("Stopped.");
             else if (result.error != null) ShowNotice(result.error);
@@ -436,6 +443,39 @@ public class ChatOllama : MonoBehaviour, IChatBackend
             StartCoroutine(FadeOutStreamAudio());
         AllowInput();
         layoutDirty = true;
+        AddWaitingReactions();
+    }
+
+    // what she said by herself while a reply was being written: goes below it
+    private static readonly List<string> waitingReactions = new List<string>();
+    private static ChatOllama instance;
+    private bool rebuild;
+
+    /// <summary>
+    /// Something she said by herself (a reaction): it belongs to the chat too. Shown there, and the model hears of it with
+    /// the next message.
+    /// </summary>
+    public static void AddReaction(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        waitingReactions.Add(text);
+        if (instance == null || !instance.busy) AddWaitingReactions();
+    }
+
+    static void AddWaitingReactions()
+    {
+        if (waitingReactions.Count == 0) return;
+        // (without an instance they are shown from the history when the chat starts)
+        bool shown = instance != null && instance.isActiveAndEnabled;
+        if (instance != null && !shown) instance.rebuild = true;
+        if (Ollama.UsePrompt(AIPrompt.Current ?? "") && shown) instance.ShowNotice(PromptChanged);
+        foreach (var text in waitingReactions)
+        {
+            Ollama.AddReaction(text);
+            if (shown) instance.AddBubble(text, false);
+        }
+        waitingReactions.Clear();
+        Ollama.SaveChatHistory();
     }
 
     void SetBubbleText(Text text, string value, bool notice)
@@ -479,6 +519,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         {
             prompt = Ollama.RemoveLastExchange();
             if (prompt == null) return false;
+            RecentTalk.RemoveLast();
             Ollama.SaveChatHistory();
         }
         RebuildBubbles();
@@ -495,6 +536,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         {
             prompt = Ollama.RemoveLastExchange();
             if (prompt == null) return false;
+            RecentTalk.RemoveLast();
             Ollama.SaveChatHistory();
         }
         RebuildBubbles();
@@ -509,6 +551,9 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         requestId++;
         cts?.Cancel();
         busy = false;
+        waitingReactions.Clear();
+        RecentTalk.Clear();
+        OllamaReactions.ForgetLines();
         failedPrompt = null;
         while (tokenQueue.TryDequeue(out _)) { }
         Ollama.InitChat(maxMessages > 0 ? maxMessages : 100);

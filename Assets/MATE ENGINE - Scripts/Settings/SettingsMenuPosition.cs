@@ -176,7 +176,8 @@ public class SettingsMenuPosition : MonoBehaviour
         return any;
     }
 
-    static Rect RectIn(RectTransform root, RectTransform rt)
+    /// <summary>The bounds of <paramref name="rt"/> in <paramref name="root"/>'s units.</summary>
+    public static Rect RectIn(RectTransform root, RectTransform rt)
     {
         rt.GetWorldCorners(corners);
         Vector3 a = root.InverseTransformPoint(corners[0]), b = a;

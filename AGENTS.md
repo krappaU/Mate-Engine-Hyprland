@@ -25,8 +25,8 @@ C plugin shows the frames on a wlr-layer-shell surface. X11 support was removed 
 | `Assets/MATE ENGINE - Scripts/VRMLoader/` | Loading VRM/DLC avatars, texture optimization, the avatar library. |
 | `Assets/MATE ENGINE - Scripts/Tools/SteamWorkshop.cs` | Finds Steam Workshop downloads (app 3625270) through `libraryfolders.vdf`, no Steam API; the library (`AvatarLibraryMenu`), `MEModHandler` and the dance player list them. Steam owns those files: hide, never delete. |
 | `Assets/MATE ENGINE - Scripts/MMD/` | Upstream's MMD support (x5.0): `Pmx*` build an avatar from a `.pmx` (`VRMLoader.LoadPmx`), `Vmd*` play a `.vmd` in the dance player. Ours: `MmdWorkshop` (which files are MMD, songs from the mods and the Workshop), `MmdEncoding` (Shift-JIS from a table in `Resources/MmdShiftJis.bytes`: the Linux player has no code page 932, the editor does, so test in a player build), file names without regard to case in `PmxTextures`, `PmxRig.StandsFor`. |
-| `Assets/MATE ENGINE - Scripts/AI/` | AI chat and reactions: the chat engine setting (`ChatEngineSelector`), chat commands and buttons, Ollama-written reactions (`OllamaReactions`, used by `AvatarHandlers/AvatarRandomMessages.cs`), cursor gestures, bubble placement, the reaction settings page and radial menu item. The system prompt is per model (`AIPrompt`: in the settings, `ZomeAI_prompt.txt` for models without one); read it through `AIPrompt.Current`. The Ollama client is in `Assets/ollama-unity/`. |
-| `Assets/MATE ENGINE - Scripts/Settings/SettingsMenuLayout.cs`, `SettingsMenuTidy.cs` | Rows added to the hand-laid-out settings menu at runtime (copies of existing rows; the sections below move down), and its other runtime changes (Linux options in Window Feature, tooltips, removed upstream buttons). |
+| `Assets/MATE ENGINE - Scripts/AI/` | AI chat and reactions: the chat engine setting (`ChatEngineSelector`), chat commands and buttons, Ollama-written reactions (`OllamaReactions`, used by `AvatarHandlers/AvatarRandomMessages.cs`), cursor gestures, bubble placement, the reaction settings page and radial menu item. The system prompt is per model (`AIPrompt`: in the settings, `ZomeAI_prompt.txt` for models without one); read it through `AIPrompt.Current`. Reactions go into the Ollama chat's history with a role of their own (`Ollama.ReactionRole`; the model gets them with the user's next message), and the last chat lines into the reactions (`RecentTalk`). A changed prompt leaves a mark in the history (`PromptRole`): what is before it isn't sent anymore. The Ollama client is in `Assets/ollama-unity/`. |
+| `Assets/MATE ENGINE - Scripts/Settings/SettingsMenuOrder.cs`, `SettingsMenuTidy.cs`, `SettingsMenuLayout.cs` | The settings menu. `SettingsMenuOrder`: which section each row is in, in what order, and the distances: it lays the whole menu out at runtime, so positions in the scene don't matter, and a new row has to be named there. `SettingsMenuTidy` adds the rows the scene doesn't have (copies of existing ones), tooltips, and removes upstream's buttons. |
 | `launch.sh`, `install.sh`, `build.sh` | Launcher (native Wayland, Hyprland's runtime rules), installer for release archives, CLI build. |
 | `Assets/Editor/CliBuilder.cs`, `PostBuildCopy.cs` | Batch build entry point; copies `launch.sh`/`install.sh` next to the build. |
 | `Tools/steam-clips.py` | For owners of the Steam version: writes its window animations from their own copy to `Assets/Private` (see below; README "If you own the Steam version"). The script is ours and public, what it writes never is. |
@@ -103,7 +103,9 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   Wayfire tell the pointer's position relative to where a surface was when the button went down, so dragging a moving surface flings her off
   the screen: there a see-through surface covers the output, and she is a subsurface of it.
 - Outside Hyprland Unity has no window: `libMEPreload.so` answers its lookups of libdecor's functions with stand-ins and gives it a Vulkan
-  surface without a window. An empty window is not enough, Plasma and Cinnamon show a taskbar button for it. Vulkan only.
+  surface without a window. An empty window is not enough, Plasma and Cinnamon show a taskbar button for it. Vulkan only. Mesa 25.2 (Ubuntu
+  24.04, Mint 22) offers no sRGB formats for such a surface, and Unity then draws nothing without an error: it adds them. Test on Ubuntu's
+  Mesa too, not only on Arch's. Unity makes no window without `libGL.so.1`, also with Vulkan (it crashes then): the packages depend on it.
 - Cinnamon draws its panels itself: they are no windows, the script reports them as docks. A window being closed stays in
   `get_window_actors()` until its animation ends, without a signal then; "Show desktop" doesn't minimize (`showing_on_its_workspace`).
   Workspaces have no id, so the script puts a key on them that outlives it. Nothing tells about pointer movement: it is polled.
@@ -167,7 +169,8 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   edge while the clip plays.
   Only bars that reserve space count (`HyprlandManager._TopBars`): an auto-hiding one's layer keeps its size while it is
   hidden, so Hyprland can't tell whether it shows. Upside down (phases 51-53) she jumps out of the screen, turns over out of
-  sight and comes down to her hips, as in the Steam version.
+  sight and comes down to her hips, as in the Steam version. The radial menu's pose item switches between the two
+  (`SwitchHangPose`; back to her hands: phases 54-55).
 - Hiding at a side edge (`AvatarHideHandler`): the Hide Left and Hide Right states play one clip of upstream's (x5.0),
   `PET_HIDE_SHOW_LOOP_RIGHT`, mirrored for the left (`AddMoveStates`); don't add its left twin (20 MB of the same
   curves). Her hands move in it: the point of hers kept on the edge is fixed once she is in the pose, so the window
@@ -201,6 +204,9 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
 - Hearts (`AvatarHeartEffects`, upstream's, made at runtime instead of in the scene; pictures and sounds in
   `Resources/MateEngineHearts`): head pats and, on the big screen, stroking her face with the button held. They replace
   the scene's particle objects for the head regions and follow the particles setting.
+- Clothes (VRM 0 spring bones): `SpringBoneRelease` (in the VRM package) frees a skirt strip that got caught on the wrong side of
+  a leg's collider, which the solver never does by itself; `AvatarGravityController` gives cloth on raised arms some weight,
+  or a shoulder cape stands up like wings while she hangs.
 - `IKFix` pins the feet to the animation's IK goals in practically every state (the Eat Layer's IK pass rests in a
   state named "Idle", which it checks). Clips without IK goal curves (the converted walks, anything made by script)
   have their goals at the body's center: the legs fold up. It skips the Walk and Gesture states; do the same for new

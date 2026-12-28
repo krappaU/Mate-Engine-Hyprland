@@ -14,7 +14,8 @@ using UnityEngine;
 /// over the bar is hidden (the sitting occluder's quad): her fingers go over the edge to the far side, as in a grip.
 /// With the Steam version's clips (<see cref="PrivateClips"/>) she also hangs upside down, also from the top of the screen
 /// where there is no bar: she reaches up, jumps out of sight, and comes down head first, down to her hips, to peek in. Let
-/// go of her up there to put her there.
+/// go of her up there to put her there. The radial menu's pose item switches between the two (and her hang clips), as it does
+/// between her sit poses: she pulls herself up out of sight, and comes down again the other way.
 /// </summary>
 public partial class AvatarWindowHandler
 {
@@ -27,6 +28,10 @@ public partial class AvatarWindowHandler
     const float OutAbove = 0.08f, HiddenAbove = 0.6f, UpSpeed = 6f;
     // out of sight, and coming down
     const float HiddenSeconds = 0.5f, PeekSeconds = 0.55f;
+    // changing how she hangs: going up out of sight
+    const float PullUpSeconds = 0.45f;
+    // ... and letting herself down by her hands: faster, her skirt flies up
+    const float LetDownSeconds = 0.95f;
     // put down with her head this near under the edge (in arm lengths: the top of her head a little under it)
     const float FeetReach = 1.1f;
 
@@ -40,7 +45,7 @@ public partial class AvatarWindowHandler
     bool UpsideOn => UpsideClips && SaveLoadHandler.Instance.data.screenHanging && animator.HasState(0, upsideState) && animator.HasState(0, reachState);
 
     /// <summary>She hangs upside down (or is about to, out of sight).</summary>
-    public bool IsUpside => _hanging is { Upside: true } || _trip is { Phase: 52 or 53 };
+    public bool IsUpside => _hanging is { Upside: true } || _trip is { Phase: 52 or 53 or 54 };
 
     /// <summary>The base layer's state is one she only looks around in: her body stays as the clip has it.</summary>
     public static bool KeepsBody(AnimatorStateInfo state) => IsLeanState(state) || state.fullPathHash == braceState || state.fullPathHash == upsideState;
@@ -96,6 +101,63 @@ public partial class AvatarWindowHandler
         var on = HangsOn();
         if (on.Count == 0) return;
         animator.SetFloat(hangIndexParam, AnimationPrefs.Animations.hangs.IndexOf(on[UnityEngine.Random.Range(0, on.Count)]));
+    }
+
+    /// <summary>The ways she can hang here: her hang clips by their index, and -1 for upside down.</summary>
+    List<int> HangPoses()
+    {
+        var poses = new List<int>();
+        if (_hanging == null) return poses;
+        // (by her hands she reaches further down)
+        var monitors = WindowManager.Instance.GetAllMonitors().Values.ToList();
+        var monitor = MonitorAt(monitors, _hanging.GripX, _hanging.Bar.yMax + 1);
+        float drop = HangDropPx();
+        if (!_hanging.Upside || monitor != null && drop > 0f && _hanging.Bar.yMax + drop <= monitor.Value.yMax)
+            poses.AddRange(HangsOn().Select(clip => AnimationPrefs.Animations.hangs.IndexOf(clip)).OrderBy(i => i));
+        if (UpsideOn) poses.Add(-1);
+        return poses;
+    }
+
+    int CurrentHangPose => _hanging.Upside ? -1 : Mathf.RoundToInt(animator.GetFloat(hangIndexParam));
+
+    /// <summary>She hangs, and could hang another way.</summary>
+    public bool CanSwitchHangPose => IsHanging && !_hanging.OnBigScreen && !(BigScreen != null && BigScreen.HasCamera) && HangPoses().Any(p => p != CurrentHangPose);
+
+    /// <summary>Hangs the next way, like <see cref="SwitchSitPose"/>. False when she doesn't hang, or there is no other.</summary>
+    public bool SwitchHangPose()
+    {
+        if (!CanSwitchHangPose || animator.IsInTransition(0)) return false;
+        var poses = HangPoses();
+        int next = poses[(poses.IndexOf(CurrentHangPose) + 1) % poses.Count];
+        if (next >= 0 && !_hanging.Upside)
+        {
+            animator.SetFloat(hangIndexParam, next);
+            return true;
+        }
+        if (!ComputeDesktopFromWorld(animator.transform.position, out float x, out float y)) return false;
+        var was = _hanging;
+        _hanging = null;
+        _trip = new Trip
+        {
+            Target = new MoveTarget
+            {
+                Hang = true, Upside = !was.Upside, Bar = was.Bar, Spot = new Vector2(was.Upside ? x : was.GripX, was.Bar.yMax),
+                Name = was.Bar.height > 0 ? "a bar" : "the top of the screen",
+            },
+            PoseOnly = true, Root0 = new Vector2(x, y), HipHeight = StandingHipHeightPx(), BaseRotation = animator.transform.rotation,
+            PhaseStart = Time.unscaledTime, Phase = 54,
+        };
+        if (was.Upside) _trip.Arc = UpsideHipsPx(out float over) ? over + HiddenAbove * PushUnitPx() : 1.5f * PushUnitPx();
+        else
+        {
+            // (she holds on already: no reaching up)
+            _trip.Phase = 51;
+            _trip.PhaseStart -= ReachJump.takeOff;
+        }
+        _traveler = this;
+        WindowManager.Instance.SetMovedByCode(true);
+        SitDebug(was.Upside ? "goes up, to hang by her hands" : "pulls herself up, to hang upside down", false);
+        return true;
     }
 
     /// <summary>
@@ -282,10 +344,19 @@ public partial class AvatarWindowHandler
 
     /// <summary>
     /// Going upside down: 51 reaching up and jumping out of the screen (put down at its top; else the trip's jump or flight
-    /// brought her there), 52 turned over out of sight, 53 coming down head first until her hips are at the edge.
+    /// brought her there), 52 turned over out of sight, 53 coming down head first until her hips are at the edge. Back
+    /// from it: 54 up out of the screen again, 55 coming down by her hands.
     /// </summary>
     void UpdateUpside(Trip trip, float t)
     {
+        // (the big screen has the window now: she hangs there after it, see UpdateHanging)
+        if (BigScreen != null && BigScreen.IsBigScreenActive)
+        {
+            if (!trip.Target.Upside && trip.Phase == 54) PickHang();
+            _hanging = new Hanging { Bar = trip.Target.Bar, GripX = trip.Target.Spot.x, Upside = trip.Target.Upside };
+            EndTrip(true);
+            return;
+        }
         float unit = PushUnitPx(), edge = trip.Target.Bar.yMax, x = trip.Target.Spot.x;
         if (unit <= 0f || !ComputeDesktopFromWorld(animator.transform.position, out float rootX, out float rootY)) return;
         switch (trip.Phase)
@@ -298,7 +369,7 @@ public partial class AvatarWindowHandler
                     return;
                 }
                 float up = trip.Root0.y + Mathf.Max(0f, _soleBelowGround) - edge + OutAbove * unit;
-                float u = Mathf.Clamp01((t - ReachJump.takeOff) / Mathf.Max(0.2f, up / (UpSpeed * unit)));
+                float u = Mathf.Clamp01((t - ReachJump.takeOff) / Mathf.Max(trip.PoseOnly ? PullUpSeconds : 0.2f, up / (UpSpeed * unit)));
                 _lift = Mathf.Max(0f, up) * u * (0.5f + 0.5f * u);
                 if (u >= 1f) BeginHang(trip);
                 return;
@@ -313,6 +384,36 @@ public partial class AvatarWindowHandler
                 trip.Phase = 53;
                 trip.PhaseStart = Time.unscaledTime;
                 return;
+            case 54:
+            {
+                // (from hanging upside down: up out of sight, and into the other pose there)
+                float u = Mathf.Clamp01(t / PullUpSeconds);
+                _lift = trip.Arc * u * u;
+                if (u < 1f) return;
+                PickHang();
+                animator.Play(hangState, 0, 0f);
+                _lift = trip.Arc = Mathf.Max(trip.Arc, HangDropPx() + 2f * OutAbove * unit);
+                trip.Phase = 55;
+                trip.PhaseStart = Time.unscaledTime;
+                return;
+            }
+            case 55:
+            {
+                // (the pose first; then down, until her hands are at the edge)
+                if (t < 0.1f) return;
+                if (GripDesktop(out var grip) && WindowManager.Instance.GetWindowRect(unityHWND, out RectInt r))
+                {
+                    var d = Vector2Int.RoundToInt(new Vector2(x, edge + GripBelowPx) - new Vector2(grip.x, grip.y + _liftApplied));
+                    if (d != Vector2Int.zero) WindowManager.Instance.SetWindowPosition(r.position + d);
+                }
+                float v = Mathf.Clamp01((t - HiddenSeconds) / LetDownSeconds);
+                _lift = trip.Arc * (1f - Mathf.SmoothStep(0f, 1f, v));
+                if (v < 1f) return;
+                _hanging = new Hanging { Bar = trip.Target.Bar, GripX = x };
+                SitDebug($"hangs by her hands at {x:F0}", false);
+                EndTrip(true);
+                return;
+            }
             default:
             {
                 float v = 1f - Mathf.Clamp01(t / PeekSeconds);
@@ -431,7 +532,7 @@ public partial class AvatarWindowHandler
             if (_gripShift.sqrMagnitude < 1e-8f) _gripShift = Vector3.zero;
         }
         if (_gripShift != Vector3.zero) boneHips.position += _gripShift;
-        if (_trip is not { Phase: >= 51 and <= 53 }) _lift = 0f;
+        if (_trip is not { Phase: >= 51 and <= 55 }) _lift = 0f;
         float scale = _lift != 0f ? PxPerWorldUnit() : 0f;
         _liftApplied = scale > 0f ? _lift : 0f;
         if (scale > 0f) boneHips.position += targetCamera.transform.up * (_lift / scale);

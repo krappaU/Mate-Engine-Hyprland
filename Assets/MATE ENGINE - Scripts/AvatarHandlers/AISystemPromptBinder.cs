@@ -16,6 +16,8 @@ public class AISystemPromptBinder : MonoBehaviour
     public bool liveSave = true;
 
     string _shownFor;
+    // this wakes up before the settings are loaded: without them only the shared prompt is known
+    object _shownFrom;
 
     void Reset()
     {
@@ -26,6 +28,7 @@ public class AISystemPromptBinder : MonoBehaviour
     void Awake()
     {
         if (!input) input = GetComponent<InputField>();
+        LLMUnity.LLMCharacter.CurrentPrompt = () => AIPrompt.Current;
         AIPrompt.EnsureShared(target ? target.prompt : "");
         Show();
         input.onValueChanged.AddListener(OnValueChanged);
@@ -36,7 +39,7 @@ public class AISystemPromptBinder : MonoBehaviour
 
     void Update()
     {
-        if (_shownFor != AnimationPrefs.ModelKey) Show();
+        if (_shownFor != AnimationPrefs.ModelKey || _shownFrom != SaveLoadHandler.Instance?.data) Show();
     }
 
     /// <summary>The current model's prompt in the field (without saving it as the model's own) and in the chat.</summary>
@@ -44,6 +47,7 @@ public class AISystemPromptBinder : MonoBehaviour
     {
         if (!input) return;
         _shownFor = AnimationPrefs.ModelKey;
+        _shownFrom = SaveLoadHandler.Instance?.data;
         input.SetTextWithoutNotify(AIPrompt.Current ?? (target ? target.prompt : ""));
         AIPrompt.ApplyTo(target);
     }

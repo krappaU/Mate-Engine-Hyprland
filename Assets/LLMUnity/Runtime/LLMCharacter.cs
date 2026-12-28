@@ -200,11 +200,15 @@ namespace LLMUnity
             StartCoroutine(ApplyPromptToChat0WhenReady(finalPrompt));
         }
 
+        /// <summary>Mate Engine: the avatar model may have a prompt of its own, and it may have been edited meanwhile (AIPrompt)</summary>
+        public static System.Func<string> CurrentPrompt;
+
         System.Collections.IEnumerator ApplyPromptToChat0WhenReady(string prompt)
         {
             int maxWait = 200; 
             while ((chat == null || chat.Count == 0 || chat[0].role != "system") && maxWait-- > 0)
                 yield return null;
+            prompt = CurrentPrompt?.Invoke() ?? prompt;
 
             if (chat != null && chat.Count > 0 && chat[0].role == "system")
             {
@@ -731,7 +735,8 @@ namespace LLMUnity
             string json = File.ReadAllText(filepath);
             List<ChatMessage> chatHistory = JsonUtility.FromJson<ChatListWrapper>(json).chat;
             ClearChat();
-            chat.AddRange(chatHistory);
+            // Mate Engine: the Ollama chat, which shares the file, keeps more than the dialogue in it
+            chat.AddRange(chatHistory.FindAll(m => m.role == playerName || m.role == AIName));
             LLMUnitySetup.Log($"Loaded {filepath}");
 
             string cachepath = GetCacheSavePath(filename);

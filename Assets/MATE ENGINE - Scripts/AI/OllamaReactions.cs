@@ -36,8 +36,15 @@ public static class OllamaReactions
     }
 
     static readonly Queue<string> recent = new();
+    static string recentPrompt; // the system prompt they were said with
     /// <summary>How many of her last lines go with each request (Reaction settings; bigger models handle more).</summary>
-    static int RecentCount => Mathf.Clamp(SaveLoadHandler.Instance?.data.reactionRecentLines ?? 6, 0, 30);
+    /// <summary>The chat history was cleared: her own lines are part of it.</summary>
+    public static void ForgetLines()
+    {
+        lock (recent) recent.Clear();
+    }
+
+    public static int RecentCount => Mathf.Clamp(SaveLoadHandler.Instance?.data.reactionRecentLines ?? 6, 0, 30);
     // lines since she last talked about the time: it is always in the context, and small models keep bringing it up
     static int linesSinceTime = int.MaxValue;
 
@@ -99,6 +106,13 @@ public static class OllamaReactions
     static async Task<string> Ask(string model, Request request, CancellationToken token)
     {
         string persona = AIPrompt.Current;
+        // (another model, or an edited prompt: her old lines would keep her talking as before)
+        lock (recent)
+            if (persona != recentPrompt)
+            {
+                recent.Clear();
+                recentPrompt = persona;
+            }
         bool hasPreset = !string.IsNullOrWhiteSpace(request.Preset);
         string system =
             (string.IsNullOrWhiteSpace(persona) ? "You are a cute desktop companion." : persona.Trim()) +
@@ -113,6 +127,8 @@ public static class OllamaReactions
             foreach (var line in Context())
                 user.Append(line).Append('\n');
         if (hasPreset) user.Append("Example of a fitting line: ").Append(request.Preset).Append('\n');
+        string chat = RecentTalk.Describe();
+        if (chat != null) user.Append(chat);
         lock (recent)
             if (recent.Count > 0) user.Append("Lines you said before (say something different): ").Append(string.Join(" | ", recent)).Append('\n');
         user.Append("Your line:");
@@ -146,7 +162,7 @@ public static class OllamaReactions
         if (string.IsNullOrEmpty(text)) return null;
         lock (recent)
         {
-            recent.Enqueue(text);
+            if (persona == recentPrompt) recent.Enqueue(text);
             while (recent.Count > RecentCount) recent.Dequeue();
         }
         linesSinceTime = TimeWords.IsMatch(text) ? 0 : (linesSinceTime == int.MaxValue ? int.MaxValue : linesSinceTime + 1);

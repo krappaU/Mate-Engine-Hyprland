@@ -163,7 +163,16 @@ public class AvatarBubbleHandler : MonoBehaviour
         bool newState = !animator.GetBool(animatorParameter);
         // (hanging from a bar or on her way somewhere: she lies down from there)
         var handler = AvatarWindowHandler.Active;
-        if (newState && handler != null && handler.gameObject == animator.gameObject && handler.LieDownHere()) return;
+        if (handler != null && handler.gameObject == animator.gameObject)
+        {
+            if (newState && handler.LieDownHere()) return;
+            // (she falls off it)
+            if (!newState && handler.OnBed)
+            {
+                handler.LeaveBed();
+                return;
+            }
+        }
         animator.SetBool(animatorParameter, newState);
     }
 }

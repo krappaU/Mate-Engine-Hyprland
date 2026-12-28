@@ -111,7 +111,7 @@ moves is set separately for sitting and standing.
 Leaning on windows, getting squeezed between two of them, hanging upside down and leaping from her seat need animations that
 can't be published. See [If you own the Steam version](#if-you-own-the-steam-version).
 
-**All of it can be turned off.** The behaviors have switches in Settings > Window Feature. The Animations page plays every walk,
+**All of it can be turned off.** The behaviors have switches in Settings > On her own and Settings > Window Feature. The Animations page (Settings > Movement) plays every walk,
 jump, sit pose, gesture, idle and dance on her, and turns off those that don't suit a model, for that model only.
 
 ![The settings menu next to an avatar on a window, while another one hangs from the bar](docs/images/settings.webp)
@@ -146,7 +146,9 @@ your own machine. Each avatar can have her own character: the system prompt is k
   adds [request parameters](https://github.com/ollama/ollama/blob/main/docs/api.md) to the chat and the reactions, one
   per line (`keep_alive = 30m`, `num_ctx = 8192`, `temperature = 0.7`) or as JSON. The system prompt (Settings > AI)
   is kept per model: each avatar can play its own character. A model without a prompt of its own uses the shared one
-  (`ZomeAI_prompt.txt`, the prompt from before); editing the prompt gives the current model its own.
+  (`ZomeAI_prompt.txt`, the prompt from before); editing the prompt gives the current model its own. A changed prompt
+  counts from the next message or reaction, and she starts over with it: what was said before stays in the chat, but
+  the model doesn't get it anymore.
 - **Reactions written by Ollama** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
   from an Ollama model (Settings > AI > Reaction model; a small one is fast enough), in the character of the chat's
   system prompt:
@@ -164,6 +166,9 @@ your own machine. Each avatar can have her own character: the system prompt is k
   a bubble replaced by a new one drifts away and fades. The timings and chances are in Settings > AI > Reaction
   settings, with how many of her last lines go with each request; after she mentions the time it is left out of the
   prompt for that many lines. A radial menu item pauses and resumes the reactions.
+
+  Chat and reactions know of each other: what she says by herself is in the Ollama chat too, so you can answer it, and
+  her reactions know what you chatted about in the last half hour.
 
 </details>
 

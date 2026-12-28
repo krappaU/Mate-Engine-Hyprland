@@ -67,6 +67,7 @@ public partial class AvatarWindowHandler
         public Quaternion? TurnFrom; // turning around on the way
         public Vector2 Root0;   // jumping: where her soles were at the take-off (desktop px)
         public Vector2Int Window0;
+        public bool PoseOnly;   // hanging: only another pose, where she is
         // walking: the surface, a window's top edge (Surface) or a monitor's bottom; where along it she goes and how
         // high the window is above it (both follow the window if it moves meanwhile)
         public IntPtr Surface;
@@ -794,7 +795,7 @@ public partial class AvatarWindowHandler
         }
         float t = Time.unscaledTime - trip.PhaseStart;
         // (in a jump, or out of the screen and back, she moves in the window faster than a partial readback allows for)
-        if (trip.Jump && trip.Phase >= 41 || trip.Phase is >= 51 and <= 53) APIs.Wayland.WaylandLayerHost.RequestFullReadback();
+        if (trip.Jump && trip.Phase >= 41 || trip.Phase is >= 51 and <= 55) APIs.Wayland.WaylandLayerHost.RequestFullReadback();
         switch (trip.Phase)
         {
             case 20: // getting up onto the surface: her soles stay on it while the sit pose gives way to standing
@@ -835,6 +836,8 @@ public partial class AvatarWindowHandler
             case 51: // up and out of the screen, to hang upside down
             case 52:
             case 53:
+            case 54: // ... and back to hanging by her hands
+            case 55:
                 UpdateUpside(trip, t);
                 return;
             case 40: // turning to where she jumps
@@ -1170,16 +1173,16 @@ public partial class AvatarWindowHandler
         // (not grabbed: out of the carried pose)
         else if (animator != null && controller != null && !controller.isDragging) animator.SetBool(isDraggingParam, false);
         // (stopped while grabbing a bar, not grabbed: back to standing)
-        if (_trip.Phase is >= 50 and <= 53 && !arrived && animator != null && controller != null && !controller.isDragging)
+        if (_trip.Phase is >= 50 and <= 55 && !arrived && animator != null && controller != null && !controller.isDragging)
             animator.CrossFadeInFixedTime(idleState, 0.3f);
         var target = _trip.Target;
-        bool chased = _trip.Chase != IntPtr.Zero;
+        bool chased = _trip.Chase != IntPtr.Zero || _trip.PoseOnly;
         _trip = null;
         if (_traveler == this) _traveler = null;
         WindowManager.Instance?.SetMovedByCode(false);
         if (arrived)
         {
-            // (running after a window isn't getting somewhere)
+            // (running after a window isn't getting somewhere, nor is hanging another way)
             if (!chased)
             {
                 ArrivedAt = Time.unscaledTime;

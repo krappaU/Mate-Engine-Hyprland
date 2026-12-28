@@ -400,7 +400,7 @@ public partial class AvatarWindowHandler
         if (_push != null) return _push.Frame;
         RectInt bar;
         if (_hanging != null) bar = _hanging.Bar;
-        else if (_trip != null && _trip.Target.Hang && (_trip.Phase is >= 50 and <= 53 || _trip.Target.Upside && FliesUpTo(_trip, _trip.Target.Bar.yMax)))
+        else if (_trip != null && _trip.Target.Hang && (_trip.Phase is >= 50 and <= 55 || _trip.Target.Upside && FliesUpTo(_trip, _trip.Target.Bar.yMax)))
             bar = _trip.Target.Bar;
         else return null;
         // (and all above it: while the window moves, a few px of her soles would show between the bar and the screen's top)

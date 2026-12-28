@@ -324,7 +324,11 @@ namespace LLMUnitySamples
                     if (avatarAnimator != null) avatarAnimator.SetBool(isTalkingHash, false);
 
                     // the bubble is gone when the chat was cleared meanwhile
-                    if (aiBubble.bubbleObject != null) aiBubble.SetText(aiBubble.GetText());
+                    if (aiBubble.bubbleObject != null)
+                    {
+                        aiBubble.SetText(aiBubble.GetText());
+                        RecentTalk.AddExchange(message, aiBubble.GetText());
+                    }
                     layoutDirty = true;
 
                     if (streamAudioSource != null && streamAudioSource.isPlaying)
@@ -381,6 +385,7 @@ namespace LLMUnitySamples
                 if (chat[i].role != llmCharacter.playerName) continue;
                 string prompt = chat[i].content;
                 chat.RemoveRange(i, chat.Count - i);
+                RecentTalk.RemoveLast();
                 if (!string.IsNullOrEmpty(llmCharacter.save)) _ = llmCharacter.Save(llmCharacter.save);
                 return prompt;
             }
@@ -417,6 +422,7 @@ namespace LLMUnitySamples
 
         public void ClearDialogue()
         {
+            RecentTalk.Clear();
             if (!isActiveAndEnabled)
             {
                 llmCharacter.ClearChat();

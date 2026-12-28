@@ -4,6 +4,12 @@ using UnityEngine.UI;
 
 namespace Xamin
 {
+    /// <summary>On a button: whether the menu shows it now, besides the conditions set on the button itself.</summary>
+    public interface IButtonCondition
+    {
+        bool Shown { get; }
+    }
+
     [RequireComponent(typeof(Image))]
     public class Button : MonoBehaviour
     {

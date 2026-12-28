@@ -1,9 +1,21 @@
 using UnityEngine;
 
-/// <summary>A radial menu item, shown while she sits (RadialMenuItems): switches to her next sit pose.</summary>
-public class RadialSitPoseButton : MonoBehaviour
+/// <summary>
+/// A radial menu item (RadialMenuItems), shown while she sits, or hangs and could hang another way: switches to her next
+/// pose there.
+/// </summary>
+public class RadialSitPoseButton : MonoBehaviour, Xamin.IButtonCondition
 {
     static Sprite icon;
+
+    public bool Shown
+    {
+        get
+        {
+            var handler = AvatarWindowHandler.Active;
+            return handler != null && (handler.IsSitting || handler.CanSwitchHangPose);
+        }
+    }
 
     void Awake()
     {
@@ -11,7 +23,8 @@ public class RadialSitPoseButton : MonoBehaviour
         RadialMenuItems.SetAction(this, () =>
         {
             var handler = AvatarWindowHandler.Active;
-            if (handler == null || !handler.SwitchSitPose(random: false)) Debug.Log("[SitPose] she doesn't sit, or is changing pose already");
+            if (handler == null || !handler.SwitchSitPose(random: false) && !handler.SwitchHangPose())
+                Debug.Log("[SitPose] she neither sits nor hangs, or is changing pose already");
         });
         RadialMenuItems.SetIcon(this, icon);
     }
