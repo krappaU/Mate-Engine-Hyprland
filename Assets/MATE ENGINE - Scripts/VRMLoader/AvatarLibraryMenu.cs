@@ -436,6 +436,34 @@ public class AvatarLibraryMenu : MonoBehaviour
         }
     }
 
+    private static string nameKey, nameFound;
+    private static DateTime nameRead;
+
+    /// <summary>What the avatar saved as <paramref name="model"/> (selectedModelPath; empty: the default one) is called, or null.</summary>
+    public static string NameOf(string model)
+    {
+        var library = FindFirstObjectByType<AvatarLibraryMenu>(FindObjectsInactive.Include);
+        if (string.IsNullOrEmpty(model)) return library != null ? library.defaultAvatarDisplayName : null;
+        var dlc = library != null ? library.dlcAvatars.Find(d => d.Exists && d.PrefabName == model) : null;
+        if (dlc != null) return string.IsNullOrEmpty(dlc.displayName) ? dlc.PrefabName : dlc.displayName;
+
+        // the list on disk: the one here is only as new as the library's last look
+        string path = Path.Combine(Application.persistentDataPath, "avatars.json");
+        var written = File.GetLastWriteTimeUtc(path);
+        if (model != nameKey || written != nameRead)
+        {
+            string found = null;
+            try
+            {
+                if (File.Exists(path))
+                    found = JsonConvert.DeserializeObject<List<AvatarEntry>>(File.ReadAllText(path))?.Find(e => e.filePath == model)?.displayName;
+            }
+            catch (Exception e) { Debug.LogWarning("[AvatarLibraryMenu] cannot read avatars.json: " + e.Message); }
+            (nameKey, nameRead, nameFound) = (model, written, found);
+        }
+        return string.IsNullOrWhiteSpace(nameFound) ? Path.GetFileNameWithoutExtension(model) : nameFound;
+    }
+
     public static void AddAvatarToLibrary(string displayName, string author, string version, string fileType, string filePath, Texture2D thumbnail, int polygonCount)
     {
         string avatarsJsonPath = Path.Combine(Application.persistentDataPath, "avatars.json");

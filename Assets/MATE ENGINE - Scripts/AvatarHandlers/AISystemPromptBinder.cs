@@ -29,7 +29,7 @@ public class AISystemPromptBinder : MonoBehaviour
     {
         if (!input) input = GetComponent<InputField>();
         LLMUnity.LLMCharacter.CurrentPrompt = () => AIPrompt.Current;
-        AIPrompt.EnsureShared(target ? target.prompt : "");
+        AIPrompt.EnsureShared();
         Show();
         input.onValueChanged.AddListener(OnValueChanged);
         input.onEndEdit.AddListener(OnEndEdit);
@@ -48,7 +48,7 @@ public class AISystemPromptBinder : MonoBehaviour
         if (!input) return;
         _shownFor = AnimationPrefs.ModelKey;
         _shownFrom = SaveLoadHandler.Instance?.data;
-        input.SetTextWithoutNotify(AIPrompt.Current ?? (target ? target.prompt : ""));
+        input.SetTextWithoutNotify(AIPrompt.Editable);
         AIPrompt.ApplyTo(target);
     }
 

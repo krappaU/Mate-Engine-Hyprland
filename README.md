@@ -146,7 +146,8 @@ your own machine. Each avatar can have her own character: the system prompt is k
   adds [request parameters](https://github.com/ollama/ollama/blob/main/docs/api.md) to the chat and the reactions, one
   per line (`keep_alive = 30m`, `num_ctx = 8192`, `temperature = 0.7`) or as JSON. The system prompt (Settings > AI)
   is kept per model: each avatar can play its own character. A model without a prompt of its own uses the shared one
-  (`ZomeAI_prompt.txt`, the prompt from before); editing the prompt gives the current model its own. A changed prompt
+  (`ZomeAI_prompt.txt`): a general template to start from, with the avatar's name filled in (`{name}`, which works in
+  your own prompts too). Editing the prompt gives the current model its own. A changed prompt
   counts from the next message or reaction, and she starts over with it: what was said before stays in the chat, but
   the model doesn't get it anymore.
 - **Reactions written by Ollama** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
