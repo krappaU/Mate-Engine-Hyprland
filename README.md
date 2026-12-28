@@ -3,7 +3,7 @@
 **A desktop pet that lives on your Hyprland desktop.** She sits on your windows, jumps between them, hangs from your bar,
 dances, and answers when you talk to her. Bring your own character: VRM and MMD models both work.
 
-![Three avatars on a Hyprland desktop: one sits on a window, one hangs from the bar, one lies on another window](docs/images/desktop.webp)
+![Three avatars on a Hyprland desktop: one sits on a window, one rests on her macaron bed, one lies on another window](docs/images/desktop.webp)
 
 This is a fork of [Mate-Engine-Linux-Port](https://github.com/Marksonthegamer/Mate-Engine-Linux-Port), the unofficial
 Linux port of shinyflvre's [MateEngine](https://github.com/shinyflvre/Mate-Engine) (a free alternative to Desktop Mate).
@@ -101,7 +101,7 @@ can't be published. See [If you own the Steam version](#if-you-own-the-steam-ver
 **All of it can be turned off.** The behaviors have switches in Settings > Window Feature. The Animations page plays every walk,
 jump, sit pose, gesture, idle and dance on her, and turns off those that don't suit a model, for that model only.
 
-![The settings menu next to an avatar](docs/images/settings.webp)
+![The settings menu next to an avatar on a window, while another one hangs from the bar](docs/images/settings.webp)
 
 ## Models, dances and mods
 
