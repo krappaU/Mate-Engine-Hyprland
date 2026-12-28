@@ -317,10 +317,7 @@ public class KWinManager : IDisposable, IWindowManagerImplementation
     public bool IsDock(IntPtr window) => false;
     public string GetClassName(IntPtr window) => "KWinWindow";
     public void SetTopmost(bool topmost) { }
-    public void HideFromTaskbar(bool reallyHide) { }
-    public void SetWindowBorderless(bool value) { }
-    public void SetWindowType(WindowType type) { }
-    public void SetXUnityWindow(IntPtr unityWindow) { }
+    public void SetUnityWindow(IntPtr unityWindow) { }
     public void SetSnapedWindow(IntPtr window) { }
 
     private KWinUUID GetSelfWindowUuid()

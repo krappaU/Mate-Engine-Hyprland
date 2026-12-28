@@ -24,9 +24,6 @@ public interface  IWindowManagerImplementation
     bool IsDock(IntPtr window);
     string GetClassName(IntPtr window);
     void SetTopmost(bool topmost);
-    void HideFromTaskbar(bool reallyHide);
-    void SetWindowBorderless(bool value);
-    void SetWindowType(WindowType type);
-    void SetXUnityWindow(IntPtr unityWindow);
+    void SetUnityWindow(IntPtr unityWindow);
     void SetSnapedWindow(IntPtr window);
 }

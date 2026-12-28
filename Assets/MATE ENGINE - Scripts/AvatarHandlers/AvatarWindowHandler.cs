@@ -94,14 +94,14 @@ public partial class AvatarWindowHandler : MonoBehaviour
     int _snapCursorY;
     bool wasDragging;
     
-    // X11 Handles are IntPtr, just like HWND
+    // Window handles are IntPtr, just like HWND
     IntPtr snappedHWND = IntPtr.Zero, unityHWND = IntPtr.Zero;
     
     Vector2 lastDesktopPosition;
     readonly List<WindowEntry> cachedWindows = new List<WindowEntry>(128);
     readonly List<WindowEntry> activeOccluders = new List<WindowEntry>(16);
     
-    // We cache the stacking list to avoid querying X11 multiple times per frame
+    // We cache the stacking list to avoid querying it multiple times per frame
     List<IntPtr> _currentStackingList = new List<IntPtr>();
 
     Animator animator;
@@ -176,7 +176,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             SetTargetQuadActive(false); SetOtherQuadsActive(0);
         }
 
-        // X11 TopMost
+        // TopMost
         WindowManager.Instance.SetTopmost(SaveLoadHandler.Instance != null ? SaveLoadHandler.Instance.data.isTopmost : true);
 
         _nextEnumTime = 0f;
@@ -274,7 +274,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             _nextEnumTime = Time.unscaledTime + 1f / enumHz;
         }
 
-        // Drag Logic using X11 Mouse Position
+        // Drag logic using the pointer's position
         if (controller.isDragging && !wasDragging)
         {
             var cp = WindowManager.Instance.GetMousePosition();
@@ -319,8 +319,8 @@ public partial class AvatarWindowHandler : MonoBehaviour
                 handled = true; 
                 BeginFall("what she sat on is gone", sat: true);
             }
-            // Check visibility directly via X11
-            if (!handled && !WindowManager.Instance.IsWindowVisible(snappedHWND, true)) { ClearSnapAndHide(); BeginFall("what she sat on isn't shown", sat: true); }
+            // Check visibility
+            if (!handled && !WindowManager.Instance.IsWindowVisible(snappedHWND)) { ClearSnapAndHide(); BeginFall("what she sat on isn't shown", sat: true); }
         }
 
         if (controller.isDragging)
@@ -587,7 +587,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         px = py = 0f;
         if (targetCamera == null) return false;
         
-        // On X11, Unity Window Client Rect is basically the window rect (decorations are handled by WM)
+        // Unity's client rect is the window rect
         // But for screen mapping, we need the window's position on screen.
         if (!DrawnWindowRect(out RectInt uRect)) return false;
         
@@ -598,7 +598,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         if (sp.z < 0.01f) return false;
         
         // Unity Screen Space: 0,0 is Bottom-Left.
-        // X11 Desktop Space: 0,0 is Top-Left.
+        // Desktop space: 0,0 is Top-Left.
         
         float clientW = Mathf.Max(1f, uRect.width);
         float clientH = Mathf.Max(1f, uRect.height);
@@ -660,7 +660,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
 
     void UpdateCachedWindows()
     {
-        // Get Z-ordered list (bottom to top usually in X11 stacking lists)
+        // Get Z-ordered list (bottom to top usually)
         _currentStackingList = WindowManager.Instance.GetClientStackingList(); 
         FillWindows(cachedWindows, _currentStackingList);
     }
@@ -674,7 +674,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         {
             if (hWnd == unityHWND) continue;
             if (!WindowManager.Instance.GetWindowRect(hWnd, out RectInt r)) continue;
-            if (!WindowManager.Instance.IsWindowVisible(hWnd, !SaveLoadHandler.Instance.data.isTopmost)) continue;
+            if (!WindowManager.Instance.IsWindowVisible(hWnd)) continue;
             
             if (IsSameProcessWindow(hWnd)) continue;
 
@@ -700,7 +700,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
             var w = cachedWindows[i];
             if (w.hwnd == unityHWND || w.hwnd == snappedHWND || IsSameProcessWindow(w.hwnd)) continue;
             
-            // X11 Occlusion Check: Is 'w' above 'snappedHWND'?
+            // Occlusion check: Is 'w' above 'snappedHWND'?
             if (!(w.isTaskbar || IsAboveInZOrder(w.hwnd, snappedHWND))) continue;
             
             activeOccluders.Add(w);
@@ -1303,19 +1303,19 @@ public partial class AvatarWindowHandler : MonoBehaviour
             if (!WindowManager.Instance.GetWindowRect(h, out RectInt r)) continue;
             if (!WindowManager.Instance.IsWindowVisible(h)) continue;
 
-            // X11 Rect is (x, y, w, h). 
+            // The rect is (x, y, w, h). 
             // Simple point in rect check
             bool hit = x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
             if (!hit) continue;
             
             // On Windows there were complex alpha checks here. 
-            // For X11, if it's in the stacking list and visible, it's likely occluding.
+            // If it's in the stacking list and visible, it's likely occluding.
             return true;
         }
         return false;
     }
     
-    // Uses X11 stacking list to check relative order
+    // Uses the stacking list to check relative order
     bool IsAboveInZOrder(IntPtr a, IntPtr b)
     {
         int idxA = _currentStackingList.IndexOf(a);

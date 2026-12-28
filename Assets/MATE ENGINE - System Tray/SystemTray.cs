@@ -49,18 +49,6 @@ public class SystemTray : MonoBehaviour
             }
         }
         
-        var app = FindFirstObjectByType<RemoveTaskbarApp>();
-        bool hidden = app != null && app.IsHidden;
-        string toggleLabel = "Hide App from Dock";
-        context.Add(new (toggleLabel, () =>
-            {
-                if (app != null)
-                {
-                    app.ToggleAppMode();
-                }
-            }, true, hidden
-        ));
-        
         context.Add(new ("Quit MateEngine", QuitApp));
         return context;
     }

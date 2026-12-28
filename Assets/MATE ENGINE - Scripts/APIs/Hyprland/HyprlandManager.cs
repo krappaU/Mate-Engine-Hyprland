@@ -266,22 +266,6 @@ namespace APIs.Hyprland
             }
         }
 
-        public void HideFromTaskbar(bool reallyHide)
-        {
-            // not supported
-            // has to be configured in the bar/widget application
-        }
-
-        public void SetWindowBorderless(bool value)
-        {
-            // not necessary
-        }
-
-        public void SetWindowType(WindowType type)
-        {
-            // not supported
-        }
-
         Task _LoopTask;
 
         bool? _DefaultPinState;
@@ -421,7 +405,7 @@ namespace APIs.Hyprland
             return intoSpecial && HasSpecialOpen(monitor) ? monitor.specialWorkspace : monitor.activeWorkspace;
         }
 
-        /// <summary>XWayland mode: moves Unity's window to a workspace (special and named ones go by name).</summary>
+        /// <summary>Without the presenter: moves Unity's window to a workspace (special and named ones go by name).</summary>
         async Task MoveUnityWindowToAsync(HyprlandWorkspace workspace)
         {
             if (_Window == null || workspace == null)
@@ -494,9 +478,9 @@ namespace APIs.Hyprland
             _NextCursorPoll = _NextWindowsPoll = 0;
         }
 
-        // polling: the cursor feeds eye tracking, drags and (XWayland) click-through; the window list feeds sitting.
+        // polling: the cursor feeds eye tracking, drags and click-through; the window list feeds sitting.
         // Faster for a moment after the layout changed (TriggerImidiateUpdates), while dragging, or with the pointer
-        // over the XWayland window. (This used to poll every millisecond and kept a CPU core busy.)
+        // over the window. (This used to poll every millisecond and kept a CPU core busy.)
         const int _CursorPollIdleMs = 50;
         const int _CursorPollBusyMs = 16;
         const int _WindowsPollIdleMs = 250;
@@ -1007,7 +991,7 @@ namespace APIs.Hyprland
         public int GetWindowPid(IntPtr window)
         {
             var pid = -1;
-            if (window == _XUnityWindow)
+            if (window == _UnityWindow)
             {
                 if (_Window == null)
                     return _OwnPid;
@@ -1049,7 +1033,7 @@ namespace APIs.Hyprland
                 WaylandLayerHost.Instance?.SetTopmost(topmost);
                 return;
             }
-            // an XWayland window can't be kept on top by Hyprland
+            // Unity's own window can't be kept on top by Hyprland
         }
 
         public bool IsWindowFullscreen(IntPtr window)
@@ -1127,7 +1111,7 @@ namespace APIs.Hyprland
         {
             if (_Window == null)
                 return null;
-            if (window == _XUnityWindow || window == _Window.addressIntPtr)
+            if (window == _UnityWindow || window == _Window.addressIntPtr)
                 return Avatar;
             if (_Clients.ContainsKey(window))
                 return _Clients[window];
@@ -1295,13 +1279,13 @@ namespace APIs.Hyprland
             return className;
         }
 
-        IntPtr? _XUnityWindow;
+        IntPtr? _UnityWindow;
 
-        public void SetXUnityWindow(IntPtr unityWindow)
+        public void SetUnityWindow(IntPtr unityWindow)
         {
-            // store the XWindow so that the hyprland manager recognizes it as the avatarwindow
+            // store the handle so that the hyprland manager recognizes it as the avatarwindow
             // ShowError(IntPtrToHex(unityWindow));
-            _XUnityWindow = unityWindow;
+            _UnityWindow = unityWindow;
         }
 
         IntPtr? _SnappedWindow;

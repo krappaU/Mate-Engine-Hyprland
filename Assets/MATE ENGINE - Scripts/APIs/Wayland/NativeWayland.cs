@@ -6,15 +6,14 @@ namespace APIs.Wayland
     public static class NativeWayland
     {
         /// <summary>
-        /// The player runs as a native Wayland client (launch.sh passes -force-wayland on Hyprland), so there is
-        /// no X11 window and the X11 code paths must stay off.
+        /// The player runs as a native Wayland client (launch.sh passes -force-wayland).
         /// </summary>
         public static bool IsSession { get; } = Detect();
 
-        /// <summary>Handle that stands for the avatar window in WindowManager calls when there is no X11 window.</summary>
+        /// <summary>Handle that stands for the avatar window in WindowManager calls.</summary>
         public static readonly IntPtr AvatarHandle = new(0x4D45);
 
-        /// <summary>Running on Hyprland, where the layer-shell presenter and the hyprctl integration are used.</summary>
+        /// <summary>Running on Hyprland, where the hyprctl integration is used.</summary>
         public static bool IsHyprland =>
             (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? string.Empty).Contains("Hyprland", StringComparison.OrdinalIgnoreCase) ||
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE"));

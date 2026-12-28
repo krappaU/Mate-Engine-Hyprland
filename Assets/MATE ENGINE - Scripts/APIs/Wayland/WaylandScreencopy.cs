@@ -5,7 +5,7 @@ namespace APIs.Wayland
 {
     /// <summary>
     /// Region averages through wlr-screencopy. Uses the presenter's connection when it runs; otherwise (the app runs
-    /// under XWayland) opens a capture-only connection to the compositor. Main thread only.
+    /// without the presenter) opens a capture-only connection to the compositor. Main thread only.
     /// </summary>
     public static class WaylandScreencopy
     {

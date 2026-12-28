@@ -10182,19 +10182,7 @@ MonoBehaviour:
   m_TargetGraphic: {fileID: 355588312}
   m_OnClick:
     m_PersistentCalls:
-      m_Calls:
-      - m_Target: {fileID: 8536052333486738857}
-        m_TargetAssemblyTypeName: LinuxSpecificSettings, Assembly-CSharp
-        m_MethodName: ShowWindow
-        m_Mode: 6
-        m_Arguments:
-          m_ObjectArgument: {fileID: 0}
-          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
-          m_IntArgument: 0
-          m_FloatArgument: 0
-          m_StringArgument: 
-          m_BoolArgument: 1
-        m_CallState: 2
+      m_Calls: []
 --- !u!114 &355588312
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -26644,50 +26632,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1401039965}
   m_LocalEulerAnglesHint: {x: -90, y: 0, z: 0}
---- !u!1 &601962980
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 601962981}
-  - component: {fileID: 601962982}
-  m_Layer: 0
-  m_Name: ToggleBorder
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &601962981
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 601962980}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1395823394}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &601962982
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 601962980}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b44fbcfd44b7cc4ab1f53a4b1018117, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ToggleWindowBorder
 --- !u!1 &606374446
 GameObject:
   m_ObjectHideFlags: 0
@@ -103165,7 +103109,6 @@ Transform:
   - {fileID: 1520083670}
   - {fileID: 1701833819}
   - {fileID: 1496270198}
-  - {fileID: 601962981}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1397622855
@@ -106879,7 +106822,6 @@ GameObject:
   - component: {fileID: 1520083669}
   - component: {fileID: 1520083668}
   - component: {fileID: 1520083671}
-  - component: {fileID: 1520083672}
   m_Layer: 0
   m_Name: EventSystem
   m_TagString: Untagged
@@ -106975,12 +106917,6 @@ MonoBehaviour:
     toggleField: enableWindowSittingToggle
     className: RaiseMEWindow
     methodName: Raise
-  - label: Toggle Window Border
-    type: 2
-    handlerObject: {fileID: 601962980}
-    toggleField: enableWindowSittingToggle
-    className: ToggleWindowBorder
-    methodName: ToggleBordered
   - label: Move To Main Monitor
     type: 2
     handlerObject: {fileID: 915476471}
@@ -107047,18 +106983,6 @@ MonoBehaviour:
     toggleField: enableWindowSittingToggle
     className: SettingsHandlerToggles
     methodName: LoadSettings
---- !u!114 &1520083672
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1520083667}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cfeabf21a63382144aec3bc54f138f3e, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!1 &1521968581
 GameObject:
   m_ObjectHideFlags: 0
@@ -267612,7 +267536,6 @@ GameObject:
   - component: {fileID: 8316870361374612500}
   - component: {fileID: 7290369651463270812}
   - component: {fileID: 8536052333486738856}
-  - component: {fileID: 8536052333486738857}
   m_Layer: 5
   m_Name: Settings
   m_TagString: Untagged
@@ -276107,20 +276030,6 @@ MonoBehaviour:
   checkmarkText: {fileID: 0}
   runKeyName: MateEngine
   commandLineArgs: 
---- !u!114 &8536052333486738857
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8199926937260908627}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 236d57c2eb848ddb5b8d231cd8f3e53b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::LinuxSpecificSettings
-  background: {fileID: 1798783187}
-  icon: {fileID: 2800000, guid: 08710ace2ed5b66e39f9ee1630b4a844, type: 3}
 --- !u!1 &8536327945389812347
 GameObject:
   m_ObjectHideFlags: 0

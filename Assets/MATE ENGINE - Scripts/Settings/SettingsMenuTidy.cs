@@ -134,7 +134,6 @@ public static class SettingsMenuTidy
     {
         var window = mainMenu.Find("= WINDOW FEATURE");
         var toggleTemplate = window?.Find("SystemStart")?.gameObject;
-        var dropdownTemplate = SettingsMenuLayout.FindDeep(mainMenu, "Graphics")?.gameObject;
         var data = SaveLoadHandler.Instance?.data;
         if (window == null || toggleTemplate == null || data == null) return;
 
@@ -143,8 +142,6 @@ public static class SettingsMenuTidy
         foreach (Transform row in window)
             if (row is RectTransform rt && row.gameObject.activeSelf) lowest = Mathf.Min(lowest, rt.anchoredPosition.y);
         float y = lowest - 70f, start = y;
-        bool wayland = NativeWayland.IsSession;
-        bool kde = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").IndexOf("KDE", StringComparison.OrdinalIgnoreCase) >= 0;
 
         UnityEngine.UI.Toggle Toggle(string label, string key, string tip, bool value, Action<bool> set)
         {
@@ -215,11 +212,10 @@ public static class SettingsMenuTidy
         {
             Toggle("SIT ON THE SCREEN'S BOTTOM", "LSS_HYPR_MS", "Allows the avatar to sit on the bottom of the screen (Hyprland).",
                 data.allowHyprlandMonitorSitting, v => data.allowHyprlandMonitorSitting = v);
-            if (wayland)
-                Toggle("PUSH WINDOWS OFF HER", "LSS_PUSH_WINDOWS",
-                    "Drop a floating window over her while she stands: she peeks out from behind it, pushes it a little aside and " +
-                    "waves. Tiled windows are never moved.",
-                    data.pushWindows, v => data.pushWindows = v);
+            Toggle("PUSH WINDOWS OFF HER", "LSS_PUSH_WINDOWS",
+                "Drop a floating window over her while she stands: she peeks out from behind it, pushes it a little aside and " +
+                "waves. Tiled windows are never moved.",
+                data.pushWindows, v => data.pushWindows = v);
             APIs.Hyprland.HyprlandManager.NoBarTagEnabled = data.hyprlandNoBarTag;
             Toggle("NO TITLE BAR ON 'NOBAR' WINDOWS", "LSS_HYPR_NOBAR",
                 "With hyprbars, she sits on a window's title bar. For windows without one (hyprbars turned off for them by a " +
@@ -232,32 +228,6 @@ public static class SettingsMenuTidy
             Toggle("SHOW ON ALL WORKSPACES", "LSS_HYPR_PIN",
                 "Shows the avatar on every workspace. Otherwise it stays on the workspace it was dropped on, or follows the window it sits on.",
                 data.hyprlandShowOnAllWorkspaces, v => data.hyprlandShowOnAllWorkspaces = v);
-        }
-        if (!wayland)
-        {
-            Toggle("MOVE WITH XMOVEWINDOW", "LSS_XMOVE", "Moves the window directly instead of asking the window manager (X11).",
-                data.useLegacyMoveResizeCalls, v => data.useLegacyMoveResizeCalls = v);
-            Toggle("OVERRIDE REDIRECT", "LSS_OVRR", "The window manager leaves the avatar's window alone (X11).",
-                data.overrideRedirect, v => data.overrideRedirect = v);
-            if (kde)
-                Toggle("KWIN SCRIPTING API", "LSS_KWIN", "Window management through KWin's scripting interface (KDE).",
-                    data.useKWinApi, v => data.useKWinApi = v);
-            if (dropdownTemplate != null)
-            {
-                y -= 30f; // its title is above it
-                var row = SettingsMenuLayout.Copy(dropdownTemplate, window, "Window Type");
-                var rt = (RectTransform)row.transform;
-                rt.anchoredPosition = new Vector2(toggleX + 60f, y);
-                var title = row.transform.Find("Text")?.GetComponent<TMP_Text>();
-                if (title != null) title.text = "WINDOW TYPE";
-                SettingsMenuLayout.SetTooltip(row, Text("LSS_WINTYPE_TIP", "The avatar window's type; some window managers need another one. Restart after changing it."), tipStyle);
-                var dropdown = row.GetComponent<TMP_Dropdown>();
-                dropdown.ClearOptions();
-                dropdown.AddOptions(new List<string> { "NORMAL", "DOCK", "DESKTOP", "BORDERED" });
-                dropdown.SetValueWithoutNotify((int)data.windowType);
-                dropdown.onValueChanged.AddListener(i => { data.windowType = (WindowType)i; Apply(); });
-                y -= 60f;
-            }
         }
         SettingsMenuLayout.MakeRoom(window, (start - y) * window.localScale.y);
 

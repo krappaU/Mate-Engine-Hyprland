@@ -190,7 +190,7 @@ public class SaveLoadHandler : MonoBehaviour
         public int graphicsQualityLevel = 1;
         public Dictionary<string, bool> accessoryStates = new();
 
-        public bool startWithX11 = false;
+        [JsonProperty("startWithX11")] public bool startWithSession = false; // (its name in the settings files)
         public bool enableRandomMessages = false;
 
         public string selectedModelPath = "";
@@ -205,10 +205,7 @@ public class SaveLoadHandler : MonoBehaviour
         public string selectedParticleTheme = "Standard";
         public bool enableFeedSystem = false;
         public bool enableRandomAvatar = false;
-        [JsonProperty("useXMoveWindow")]
-        public bool useLegacyMoveResizeCalls = false;
         public bool verboseDiscordRPCLog = false;
-        public WindowType windowType = WindowType.Normal;
         public string ollamaModel = string.Empty;
         // parameters added to the requests to Ollama, one "name = value" per line (Ollama.ParseParameters)
         public string ollamaParameters = string.Empty;
@@ -238,7 +235,6 @@ public class SaveLoadHandler : MonoBehaviour
         public int reactionRecentLines = 6;
         // tell Ollama the app and title of the window the user works in (the focused one)
         public bool reactionFocusedWindow = true;
-        public bool useKWinApi = false;
         public bool allowHyprlandMonitorSitting = false;
         // native Wayland on Hyprland: show the avatar on every workspace instead of the one it was dropped on
         public bool hyprlandShowOnAllWorkspaces = false;
@@ -271,7 +267,6 @@ public class SaveLoadHandler : MonoBehaviour
         public List<ModelAnimations> animationsOff = new List<ModelAnimations>();
         // the AI's system prompt, per model (AIPrompt; models without one use ZomeAI_prompt.txt)
         public List<ModelPrompt> modelPrompts = new List<ModelPrompt>();
-        public bool overrideRedirect = false;
 
         //ALARM
         [Serializable]

@@ -30,7 +30,6 @@ public class SystemStartHandler : MonoBehaviour
             autoStartToggle.onValueChanged.AddListener(OnUIToggleChanged);
 
         LoadFromSaveWithoutNotify();
-        //AddStartupEntry(SaveLoadHandler.Instance.data.startWithX11);
     }
 
     private void OnDestroy()
@@ -43,7 +42,7 @@ public class SystemStartHandler : MonoBehaviour
     {
         if (_isApplyingUI) return;
 
-        SaveLoadHandler.Instance.data.startWithX11 = isOn;
+        SaveLoadHandler.Instance.data.startWithSession = isOn;
         SaveLoadHandler.Instance.SaveToDisk();
 
         AddStartupEntry(isOn);
@@ -58,7 +57,7 @@ public class SystemStartHandler : MonoBehaviour
 
     private void SetStateFromCode(bool isOn)
     {
-        SaveLoadHandler.Instance.data.startWithX11 = isOn;
+        SaveLoadHandler.Instance.data.startWithSession = isOn;
         SaveLoadHandler.Instance.SaveToDisk();
         AddStartupEntry(isOn);
         ApplyToUIWithoutNotify(isOn);
@@ -71,7 +70,7 @@ public class SystemStartHandler : MonoBehaviour
 
     private bool GetSavedState()
     {
-        return SaveLoadHandler.Instance.data != null && SaveLoadHandler.Instance.data.startWithX11;
+        return SaveLoadHandler.Instance.data != null && SaveLoadHandler.Instance.data.startWithSession;
     }
 
     private void ApplyToUIWithoutNotify(bool isOn)
@@ -92,7 +91,7 @@ public class SystemStartHandler : MonoBehaviour
     private void UpdateCheckmarkText(bool isOn)
     {
         if (checkmarkText)
-            checkmarkText.text = isOn ? "☑ Start with X11" : "☐ Start with X11";
+            checkmarkText.text = isOn ? "☑ Start with the desktop" : "☐ Start with the desktop";
     }
 
     private void AddStartupEntry(bool enable)
@@ -123,8 +122,7 @@ public class SystemStartHandler : MonoBehaviour
             // Ensure the autostart directory exists
             if (!Directory.Exists(autostartDir))
             {
-                Debug.LogWarning("[SystemStartHandler] Wait... Do you even use X11?");
-                Directory.CreateDirectory(autostartDir);
+                    Directory.CreateDirectory(autostartDir);
             }
 
             // Define the content of the .desktop file
