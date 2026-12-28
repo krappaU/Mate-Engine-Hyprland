@@ -115,6 +115,7 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         // (after the presenter: they tell that where to start)
         if (NativeWayland.IsKde) _windowManagerImplementation = new KWinManager();
         else if (NativeWayland.IsCinnamon) _windowManagerImplementation = new CinnamonManager();
+        else if (NativeWayland.IsNiri) _windowManagerImplementation = new NiriManager();
 #endif
         QueryMonitors();
         print($"{GetType()} initialization completed (presenter {WaylandLayerHost.Active}).");

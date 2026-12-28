@@ -25,8 +25,11 @@ namespace APIs.Wayland
         public static bool IsCinnamon { get; } = !IsHyprland &&
             (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? string.Empty).Contains("Cinnamon", StringComparison.OrdinalIgnoreCase);
 
+        public static bool IsNiri { get; } = !IsHyprland && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NIRI_SOCKET")) &&
+            (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "niri").Contains("niri", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>A desktop that tells about the user's windows.</summary>
-        public static bool KnowsWindows => IsHyprland || IsKde || IsCinnamon;
+        public static bool KnowsWindows => IsHyprland || IsKde || IsCinnamon || IsNiri;
 
         static bool Detect()
         {

@@ -589,11 +589,11 @@ namespace APIs.Wayland
             // KWin gives a surface the keyboard as soon as it may have it, not when it is clicked: only while there is
             // something to type into there.
             // (A field lets go for a moment when what is in it is sent: not that.)
-            // Cinnamon gives it to her when she is clicked, and leaves it there: without anything to type into she
+            // Cinnamon and niri give it to her when she is clicked, and leave it there: without anything to type into she
             // doesn't want it for a moment, and it goes back to the window that had it.
             bool typing = TextFieldFocused();
             bool may = NativeWayland.IsKde ? typing
-                : !NativeWayland.IsCinnamon || typing || !LayerInput.KeyboardFocus || LayerInput.AnyButtonHeld;
+                : !(NativeWayland.IsCinnamon || NativeWayland.IsNiri) || typing || !LayerInput.KeyboardFocus || LayerInput.AnyButtonHeld;
             if (may) _keyboardUntil = Time.unscaledTime + (NativeWayland.IsKde ? KeyboardKeptSeconds : KeyboardBackSeconds);
             var keyboard = Time.unscaledTime < _keyboardUntil ? MEWayland.KeyboardOnDemand : MEWayland.KeyboardNone;
             if (keyboard != _keyboardMode)

@@ -8,7 +8,7 @@ using UnityEngine;
 /// Pushing windows (upstream's AvatarWindowMoveController, for Hyprland): a floating window the user drops over her while
 /// she stands hides her; she peeks out from behind its nearer side, pushes it a little away and waves. Tiled windows are
 /// never moved. While the window is dragged over her she is already behind it (the occluder quad covers its area).
-/// Wayland doesn't tell a client about other windows' drags: one is a floating window that keeps its size and moves
+/// Few desktops tell about other windows' drags (niri does: FloatingWindow.DroppedAt): elsewhere one is a floating window that keeps its size and moves
 /// along with the pointer, and it is dropped when it has stayed put for a moment. Should the user still hold it, or take
 /// it again, she stops: she only goes on while the window is where she last put it.
 /// </summary>
@@ -64,6 +64,8 @@ public partial class AvatarWindowHandler
     int _windowsSeen = -1;
     List<WindowManager.FloatingWindow> _floating = new List<WindowManager.FloatingWindow>();
     readonly Dictionary<IntPtr, RectInt> _floatingBefore = new Dictionary<IntPtr, RectInt>();
+    // (kept while a window isn't in the list, as during a drag)
+    readonly Dictionary<IntPtr, DateTime> _dropsSeen = new Dictionary<IntPtr, DateTime>();
     float _nextPushAt;
     // where the pointer was a moment ago (0.3-0.6 s): a drag shows in the window list only after it began
     Vector2Int _pointerAgo, _pointerLately;
@@ -178,13 +180,21 @@ public partial class AvatarWindowHandler
         foreach (var w in _floating)
         {
             bool moved = _floatingBefore.TryGetValue(w.Id, out var before) && before.size == w.Client.size && before.position != w.Client.position;
-            if (!moved) continue;
+            // (a window from another monitor or workspace is seen here for the first time when it is dropped)
+            _dropsSeen.TryGetValue(w.Id, out var seen);
+            bool dropped = w.DroppedAt != seen && (DateTime.UtcNow - w.DroppedAt).TotalSeconds < 1;
+            _dropsSeen[w.Id] = w.DroppedAt;
+            if (!moved && !dropped) continue;
             if (_push == null && now >= _nextPushAt && CanPush(PushPhase.Drag))
             {
                 _push = new PushedWindow { Window = w.Id, Client = w.Client, PointerFrom = _pointerAgo };
                 _pusher = this;
             }
-            if (_push != null && _push.Window == w.Id && _push.Phase == PushPhase.Drag) _push.MovedAt = now;
+            if (_push != null && _push.Window == w.Id && _push.Phase == PushPhase.Drag)
+            {
+                _push.MovedAt = now;
+                _push.WithPointer |= dropped;
+            }
         }
         _floatingBefore.Clear();
         foreach (var w in _floating) _floatingBefore[w.Id] = w.Client;
