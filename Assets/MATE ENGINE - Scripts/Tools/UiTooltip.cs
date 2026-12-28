@@ -168,6 +168,7 @@ public class UiTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
             if (bubbleMaterial != null) img.material = bubbleMaterial;
             img.type = Image.Type.Sliced;
             img.pixelsPerUnitMultiplier = 2f;
+            img.raycastTarget = false; // never between the pointer and what it explains
         }
 
         activeBubble.SetText(ResolveText());
@@ -196,6 +197,9 @@ public class UiTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
 
         var lp = bubbleRT.localPosition; lp.z = 0f; bubbleRT.localPosition = lp;
         var lp2 = outerRT.localPosition; lp2.z = 0f; outerRT.localPosition = lp2;
+
+        bubbleRT.GetComponent<Text>().raycastTarget = false;
+        LayoutRebuilder.ForceRebuildLayoutImmediate(bubbleRT); // its height, to place it by
 
         owner = this;
     }
@@ -252,6 +256,41 @@ public class UiTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
         var lp = bubbleRT.localPosition; lp.z = 0f; bubbleRT.localPosition = lp;
 
         var lp2 = outerRT.localPosition; lp2.z = 0f; outerRT.localPosition = lp2;
+
+        bubbleRT.anchoredPosition = target + ShiftIntoView(canvasRT, SettingsMenuPosition.RectIn(canvasRT, outerRT));
+    }
+
+    const float ViewMargin = 8f;
+
+    /// <summary>
+    /// What keeps the tooltip whole: on the pointer's other side where its own has no room (the menu can be at either
+    /// edge of her window), then inside the part of the window that is on the monitor.
+    /// </summary>
+    Vector2 ShiftIntoView(RectTransform canvasRT, Rect tip)
+    {
+        Rect area = canvasRT.rect;
+        var wm = WindowManager.Instance;
+        if (wm != null && wm.GetWindowRect(wm.UnityWindow, out var win) && SettingsMenuPosition.MonitorOf(win, out var monitor))
+            area = SettingsMenuPosition.VisibleArea(area, win, SettingsMenuPosition.UnderBars(monitor));
+
+        float left = area.xMin + ViewMargin, right = area.xMax - ViewMargin;
+        float bottom = area.yMin + ViewMargin, top = area.yMax - ViewMargin;
+        Vector2 shift = Vector2.zero;
+
+        float other = -2f * mouseOffset.x;
+        if ((tip.xMin < left || tip.xMax > right) && tip.xMin + other >= left && tip.xMax + other <= right)
+            shift.x = other;
+        else if (tip.xMin < left)
+            shift.x = left - tip.xMin;
+        else if (tip.xMax > right)
+            shift.x = Mathf.Max(right - tip.xMax, left - tip.xMin);
+
+        // too tall for it: the beginning of the text stays
+        if (tip.yMax > top)
+            shift.y = top - tip.yMax;
+        else if (tip.yMin < bottom)
+            shift.y = Mathf.Min(bottom - tip.yMin, top - tip.yMax);
+        return shift;
     }
 
     bool IsInsideExpandedZone(Vector2 screenPos)
