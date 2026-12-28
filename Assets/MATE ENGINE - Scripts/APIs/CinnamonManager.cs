@@ -24,8 +24,8 @@ public sealed class CinnamonManager : ScriptedWindowManager
     protected override async Task Load(Connection connection, string script)
     {
         _cinnamon = connection.CreateProxy<ICinnamon>("org.Cinnamon", "/org/Cinnamon");
-        await _cinnamon.EvalAsync(script); // (it stops one that a crash left behind)
+        await _cinnamon.EvalAsync(script);
     }
 
-    protected override Task Unload() => _cinnamon.EvalAsync("global.mateengine && global.mateengine.stop()");
+    protected override Task Unload() => _cinnamon.EvalAsync($"global.mateengine{OwnPid} && global.mateengine{OwnPid}.stop()");
 }

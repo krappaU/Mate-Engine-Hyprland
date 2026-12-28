@@ -16,9 +16,10 @@ public interface IKWinScripting : IDBusObject
 /// <summary>KDE Plasma 6: a script loaded into KWin (KWin has no other interface for its windows).</summary>
 public sealed class KWinManager : ScriptedWindowManager
 {
-    const string ScriptName = "mateengine";
+    // (one for each of her: there can be several avatars. A script that a crash left behind stops by itself.)
+    static readonly string ScriptName = "mateengine-" + OwnPid;
 
-    readonly string _path = Path.Combine(Application.temporaryCachePath, "kwin-script.js");
+    readonly string _path = Path.Combine(Application.temporaryCachePath, $"kwin-script-{OwnPid}.js");
     IKWinScripting _scripting;
 
     protected override string Name => "KWin";
@@ -30,7 +31,7 @@ public sealed class KWinManager : ScriptedWindowManager
     {
         File.WriteAllText(_path, script);
         _scripting = connection.CreateProxy<IKWinScripting>("org.kde.KWin", "/Scripting");
-        // one that a crash left behind
+        // (left behind by a crash, with the same process id)
         await _scripting.unloadScriptAsync(ScriptName);
         int id = await _scripting.loadScriptAsync(_path, ScriptName);
         if (id < 0) throw new Exception("KWin did not load the script");
@@ -38,5 +39,9 @@ public sealed class KWinManager : ScriptedWindowManager
         await _scripting.startAsync();
     }
 
-    protected override Task Unload() => _scripting.unloadScriptAsync(ScriptName);
+    protected override async Task Unload()
+    {
+        File.Delete(_path);
+        await _scripting.unloadScriptAsync(ScriptName);
+    }
 }
