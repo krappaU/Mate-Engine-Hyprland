@@ -1,5 +1,5 @@
 {
-  description = "MateEngine desktop pet, native Wayland on Hyprland";
+  description = "MateEngine desktop pet, for Wayland desktops";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -10,13 +10,13 @@
       pkgs = import nixpkgs {
         inherit system;
         # its license isn't a free one (non-commercial); this allows only this package
-        config.allowUnfreePredicate = pkg: nixpkgs.lib.hasPrefix "mate-engine-hyprland" (nixpkgs.lib.getName pkg);
+        config.allowUnfreePredicate = pkg: nixpkgs.lib.hasPrefix "mate-engine-wayland" (nixpkgs.lib.getName pkg);
       };
     in
     {
       packages.${system} = rec {
-        mate-engine-hyprland = pkgs.callPackage ./package.nix { };
-        default = mate-engine-hyprland;
+        mate-engine-wayland = pkgs.callPackage ./package.nix { };
+        default = mate-engine-wayland;
       };
     };
 }

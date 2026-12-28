@@ -7,21 +7,24 @@
   lib,
   stdenvNoCC,
   fetchurl,
+  patchelf,
   buildFHSEnv,
 }:
 
 let
-  pname = "mate-engine-hyprland";
-  version = "5.0.0-hyprland5";
+  pname = "mate-engine-wayland";
+  version = "5.0.0-wayland6";
 
   app = stdenvNoCC.mkDerivation {
     pname = "${pname}-app";
     inherit version;
 
     src = fetchurl {
-      url = "https://github.com/krappaU/Mate-Engine-Hyprland/releases/download/X${version}/MateEngineX-Hyprland_${version}.tar.gz";
-      hash = "sha256-zSPq/nrtn76/9XaUiaPBZD+Zsoh1jC94YJdzUQpqNms=";
+      url = "https://github.com/krappaU/Mate-Engine-Wayland/releases/download/X${version}/MateEngineX-Wayland_${version}.tar.gz";
+      hash = "sha256-eoVQ9Hlp9Lvzndl8CTXwX2fM/Vauy457sgIquTBk95c=";
     };
+
+    nativeBuildInputs = [ patchelf ];
 
     dontConfigure = true;
     dontBuild = true;
@@ -33,10 +36,12 @@ let
       mkdir -p $out/opt $out/share/licenses/${pname}
       cp -r Payload $out/opt/${pname}
       chmod 755 $out/opt/${pname}/launch.sh $out/opt/${pname}/MateEngineX.x86_64
+      # release 6 has the file dialog's library marked as needing an executable stack, which glibc 2.41 and later refuse
+      patchelf --clear-execstack $out/opt/${pname}/MateEngineX_Data/Plugins/libStandaloneFileBrowser.so
       cp -r LICENSE NOTICE.txt "Third Party Licenses" $out/share/licenses/${pname}/
-      install -Dm644 ${./mate-engine-hyprland.desktop} $out/share/applications/${pname}.desktop
+      install -Dm644 ${./mate-engine-wayland.desktop} $out/share/applications/${pname}.desktop
       install -Dm644 Payload/MateEngineX_Data/Resources/UnityPlayer.png \
-        $out/share/icons/hicolor/128x128/apps/mateengine-hyprland.png
+        $out/share/icons/hicolor/128x128/apps/mateengine-wayland.png
       runHook postInstall
     '';
   };
@@ -61,37 +66,24 @@ buildFHSEnv {
       vulkan-loader
       wayland
       zlib
-      libx11
-      libxcb
-      libxcomposite
-      libxcursor
-      libxdamage
-      libxext
-      libxi
-      libxinerama
-      libxrandr
-      libxrender
-      libxscrnsaver
-      libxxf86vm
-      # a transparent window in X11 mode
-      mesa-demos
-      xdpyinfo
     ];
 
   runScript = "${app}/opt/${pname}/launch.sh";
 
   extraInstallCommands = ''
     ln -s ${app}/share $out/share
+    # the command before release 6, for configs that start it
+    ln -s ${pname} $out/bin/mate-engine-hyprland
   '';
 
   passthru = { inherit app; };
 
   meta = {
-    description = "MateEngine desktop pet with custom VRM support, native Wayland on Hyprland";
-    homepage = "https://github.com/krappaU/Mate-Engine-Hyprland";
+    description = "MateEngine desktop pet with custom VRM support, for Wayland desktops";
+    homepage = "https://github.com/krappaU/Mate-Engine-Wayland";
     license = {
       fullName = "MateEngine Pro License";
-      url = "https://github.com/krappaU/Mate-Engine-Hyprland/blob/main/LICENSE";
+      url = "https://github.com/krappaU/Mate-Engine-Wayland/blob/main/LICENSE";
       free = false;
     };
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
