@@ -13,20 +13,24 @@ made for Hyprland, also knows its way around KDE Plasma 6, Cinnamon and niri, an
 
 It is not affiliated with or endorsed by the MateEngine project or the upstream Linux port.
 
-**Contents:**
-[Quick start](#quick-start) ·
-[What she does](#what-she-does) ·
-[Models, dances and mods](#models-dances-and-mods) ·
-[Talking to her](#talking-to-her) ·
-[On Hyprland](#on-hyprland) ·
-[Other desktops](#other-desktops) ·
-[Why it is made this way](#why-it-is-made-this-way) ·
-[MateEngine's versions](#mateengines-versions-and-this-fork) ·
-[If you own the Steam version](#if-you-own-the-steam-version) ·
-[Options](#options) ·
-[Building](#building-from-source) ·
-[Known issues](#known-issues) ·
-[Credits](#credits-and-license)
+<details>
+<summary><b>Contents</b></summary>
+
+- [Quick start](#quick-start)
+- [What she does](#what-she-does)
+- [Models, dances and mods](#models-dances-and-mods)
+- [Talking to her](#talking-to-her)
+- [On Hyprland](#on-hyprland)
+- [Other desktops](#other-desktops)
+- [Why it is made this way](#why-it-is-made-this-way)
+- [MateEngine's versions](#mateengines-versions-and-this-fork)
+- [If you own the Steam version](#if-you-own-the-steam-version)
+- [Options](#options)
+- [Building](#building-from-source)
+- [Known issues](#known-issues)
+- [Credits](#credits-and-license)
+
+</details>
 
 > [!NOTE]
 > **Made with AI assistance.** Most of the code this fork adds on top of the upstream Linux port was written by an AI
