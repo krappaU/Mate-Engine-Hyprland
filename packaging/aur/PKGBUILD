@@ -2,8 +2,8 @@
 # This file is all you need: put it in an empty folder and run `makepkg -si` there. It downloads the release from GitHub.
 pkgname=mate-engine-wayland-bin
 _pkgname=mate-engine-wayland
-pkgver=5.0.0.wayland6
-_version=5.0.0-wayland6
+pkgver=5.0.0.wayland7
+_version=5.0.0-wayland7
 _tag=X${_version}
 pkgrel=1
 pkgdesc="MateEngine desktop pet with custom VRM support, for Wayland desktops (fork of the unofficial Linux port)"
@@ -22,7 +22,6 @@ depends=(
     'vulkan-icd-loader'
     'wayland'
 )
-makedepends=('patchelf')
 optdepends=(
     'pipewire-pulse: dancing to audio with PipeWire'
     'xdg-desktop-portal: desktop ambient light where wlr-screencopy is not available'
@@ -35,15 +34,13 @@ options=('!strip' '!debug')
 _archive="MateEngineX-Wayland_${_version}.tar.gz"
 source=("${_archive}::${url}/releases/download/${_tag}/${_archive}"
         "${_pkgname}-${_version}.desktop::https://raw.githubusercontent.com/krappaU/Mate-Engine-Wayland/${_tag}/packaging/aur/${_pkgname}.desktop")
-sha256sums=('7a8550f47969f4bbf39dd97c0935f05f67ccfd56aecb8e7bb2022ab93064f797'
+sha256sums=('40673f10bdfa2529ef72c1d192a4ad747deb2a341ded319da1149c3b9919eba2'
             'b8032a3a4417c9e277b3ab46d137cce564139cc2bf537ec9cb79a9341f30b26e')
 
 package() {
     install -dm755 "${pkgdir}/opt/${_pkgname}"
     cp -r "${srcdir}/MateEngineX/Payload/." "${pkgdir}/opt/${_pkgname}/"
     chmod 755 "${pkgdir}/opt/${_pkgname}/launch.sh" "${pkgdir}/opt/${_pkgname}/MateEngineX.x86_64"
-    # release 6 has the file dialog's library marked as needing an executable stack, which glibc 2.41 and later refuse
-    patchelf --clear-execstack "${pkgdir}/opt/${_pkgname}/MateEngineX_Data/Plugins/libStandaloneFileBrowser.so"
 
     install -dm755 "${pkgdir}/usr/bin"
     ln -s "/opt/${_pkgname}/launch.sh" "${pkgdir}/usr/bin/${_pkgname}"

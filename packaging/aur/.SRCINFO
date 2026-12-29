@@ -1,11 +1,10 @@
 pkgbase = mate-engine-wayland-bin
 	pkgdesc = MateEngine desktop pet with custom VRM support, for Wayland desktops (fork of the unofficial Linux port)
-	pkgver = 5.0.0.wayland6
+	pkgver = 5.0.0.wayland7
 	pkgrel = 1
 	url = https://github.com/krappaU/Mate-Engine-Wayland
 	arch = x86_64
 	license = LicenseRef-MateEngine-Pro-License
-	makedepends = patchelf
 	depends = bash
 	depends = dbus
 	depends = glib2
@@ -23,9 +22,9 @@ pkgbase = mate-engine-wayland-bin
 	replaces = mate-engine-hyprland-bin
 	options = !strip
 	options = !debug
-	source = MateEngineX-Wayland_5.0.0-wayland6.tar.gz::https://github.com/krappaU/Mate-Engine-Wayland/releases/download/X5.0.0-wayland6/MateEngineX-Wayland_5.0.0-wayland6.tar.gz
-	source = mate-engine-wayland-5.0.0-wayland6.desktop::https://raw.githubusercontent.com/krappaU/Mate-Engine-Wayland/X5.0.0-wayland6/packaging/aur/mate-engine-wayland.desktop
-	sha256sums = 7a8550f47969f4bbf39dd97c0935f05f67ccfd56aecb8e7bb2022ab93064f797
+	source = MateEngineX-Wayland_5.0.0-wayland7.tar.gz::https://github.com/krappaU/Mate-Engine-Wayland/releases/download/X5.0.0-wayland7/MateEngineX-Wayland_5.0.0-wayland7.tar.gz
+	source = mate-engine-wayland-5.0.0-wayland7.desktop::https://raw.githubusercontent.com/krappaU/Mate-Engine-Wayland/X5.0.0-wayland7/packaging/aur/mate-engine-wayland.desktop
+	sha256sums = 40673f10bdfa2529ef72c1d192a4ad747deb2a341ded319da1149c3b9919eba2
 	sha256sums = b8032a3a4417c9e277b3ab46d137cce564139cc2bf537ec9cb79a9341f30b26e
 
 pkgname = mate-engine-wayland-bin

@@ -1,7 +1,7 @@
 # Local development package. Build from the repository with:
 #   makepkg -fsi -p PKGBUILD.local
 pkgname=mate-engine-wayland-bin
-pkgver=5.0.0.wayland6
+pkgver=5.0.0.wayland7
 pkgrel=1
 pkgdesc="MateEngine desktop pet with custom VRM support, built from the local checkout"
 arch=('x86_64')
