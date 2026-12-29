@@ -156,6 +156,11 @@ jobs:
           test -f out/MateEngineX/install.sh
           test -f out/MateEngineX/Payload/MateEngineX_Data/Plugins/libStandaloneFileBrowser.so
           test -f out/MateEngineX/Payload/MateEngineX_Data/Plugins/libMEWayland.so
+          # glibc 2.41 and later refuse to load libraries that want an executable stack
+          if find out/MateEngineX -name '*.so*' -exec readelf -lW {} + 2>/dev/null | grep 'GNU_STACK.*RWE'; then
+            echo "::error::A library is marked as needing an executable stack"
+            exit 1
+          fi
           cp -r LICENSE NOTICE.txt README.md "Third Party Licenses" out/MateEngineX/
           tar -C out -czf "$ARCHIVE" MateEngineX
           sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"

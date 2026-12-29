@@ -12,8 +12,10 @@ build/dialog.bin.o: build/dialog
 	$(LD) -r -b binary -o build/dialog.bin.o build/dialog
 build/library.o: library.c library.h
 	$(CC) $(COPTS) -o build/library.o -c library.c -fPIC
+# noexecstack: the program packed as data (dialog.bin.o) says nothing about its stack, some linkers then ask for an
+# executable one, and glibc 2.41 and later refuse to load the library
 build/libStandaloneFileBrowser.so: build/dialog.bin.o build/library.o
-	$(CC) $(COPTS) -o build/libStandaloneFileBrowser.so build/library.o build/dialog.bin.o -shared
+	$(CC) $(COPTS) -o build/libStandaloneFileBrowser.so build/library.o build/dialog.bin.o -shared -Wl,-z,noexecstack
 build/main: build/libStandaloneFileBrowser.so main.c library.h
 	$(CC) $(COPTS) -o build/main main.c build/libStandaloneFileBrowser.so
 
