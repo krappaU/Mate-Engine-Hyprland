@@ -7,13 +7,12 @@
   lib,
   stdenvNoCC,
   fetchurl,
-  patchelf,
   buildFHSEnv,
 }:
 
 let
   pname = "mate-engine-wayland";
-  version = "5.0.0-wayland6";
+  version = "5.0.0-wayland7";
 
   app = stdenvNoCC.mkDerivation {
     pname = "${pname}-app";
@@ -21,10 +20,8 @@ let
 
     src = fetchurl {
       url = "https://github.com/krappaU/Mate-Engine-Wayland/releases/download/X${version}/MateEngineX-Wayland_${version}.tar.gz";
-      hash = "sha256-eoVQ9Hlp9Lvzndl8CTXwX2fM/Vauy457sgIquTBk95c=";
+      hash = "sha256-QGc/EL36JSnvcsHRkqStdH3rKjQd7TGdoRScO5kZ66I=";
     };
-
-    nativeBuildInputs = [ patchelf ];
 
     dontConfigure = true;
     dontBuild = true;
@@ -36,8 +33,6 @@ let
       mkdir -p $out/opt $out/share/licenses/${pname}
       cp -r Payload $out/opt/${pname}
       chmod 755 $out/opt/${pname}/launch.sh $out/opt/${pname}/MateEngineX.x86_64
-      # release 6 has the file dialog's library marked as needing an executable stack, which glibc 2.41 and later refuse
-      patchelf --clear-execstack $out/opt/${pname}/MateEngineX_Data/Plugins/libStandaloneFileBrowser.so
       cp -r LICENSE NOTICE.txt "Third Party Licenses" $out/share/licenses/${pname}/
       install -Dm644 ${./mate-engine-wayland.desktop} $out/share/applications/${pname}.desktop
       install -Dm644 Payload/MateEngineX_Data/Resources/UnityPlayer.png \
