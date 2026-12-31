@@ -51,11 +51,11 @@ public partial class AvatarWindowHandler
     /// What held her is gone: she falls, if that is turned on and there is something further down. False: she stays where
     /// she is. <paramref name="velocity"/>: how fast she goes already (px/s); <paramref name="front"/>: how she stands facing
     /// the user, if she is turned now; <paramref name="sat"/>: she sat there (another window with its edge there is as good:
-    /// a tiled one that took the place of the one that was closed).
+    /// a tiled one that took the place of the one that was closed); <paramref name="always"/>: also with falling turned off.
     /// </summary>
-    bool BeginFall(string why, Vector2 velocity = default, Quaternion? front = null, bool sat = false)
+    bool BeginFall(string why, Vector2 velocity = default, Quaternion? front = null, bool sat = false, bool always = false)
     {
-        if (!SaveLoadHandler.Instance.data.windowFalling || _trip != null || Traveling || animator == null || controller == null ||
+        if (!SaveLoadHandler.Instance.data.windowFalling && !always || _trip != null || Traveling || animator == null || controller == null ||
             !isActiveAndEnabled || controller.isDragging || _preview != null || OnBed || IsSitBlocked() || BigScreen != null && BigScreen.IsBigScreenActive ||
             Hide is { Peeking: true } or { ComingOut: true }) return false;
         float unit = PushUnitPx();
@@ -104,6 +104,56 @@ public partial class AvatarWindowHandler
         animator.SetFloat(jumpAirSpeedParam, 1f);
         animator.CrossFadeInFixedTime(HasFallClips ? fallState : JumpState(kind, "Air"), 0.12f, 0, 0f);
         SitDebug($"falls ({why}) towards {_trip.Target.Name} at {landing.Top:F0}", false);
+        return true;
+    }
+
+    float _airborneSince = -1f, _nextAirborneFall;
+    bool _airborneWasDragging, _airborneDropped;
+    // in the air for this long, she falls: just put down, and otherwise (something else may be about to take her somewhere)
+    const float DroppedInAirSeconds = 0.05f, InAirSeconds = 0.4f;
+
+    /// <summary>
+    /// She is on nothing (put down in mid-air, just started, came out from a side edge up there): she falls, until she
+    /// lands on something. Near an edge she steps onto it instead. (Leaning on a window's side comes after that.)
+    /// </summary>
+    void UpdateAirborne()
+    {
+        bool dragging = controller.isDragging;
+        if (_airborneWasDragging && !dragging) _airborneDropped = true;
+        _airborneWasDragging = dragging;
+        if (dragging || !InTheAir(out float x, out float sole))
+        {
+            _airborneSince = -1f;
+            if (dragging || _trip != null || snappedHWND != IntPtr.Zero || _hanging != null) _airborneDropped = false;
+            return;
+        }
+        float now = Time.unscaledTime;
+        if (_airborneSince < 0f) _airborneSince = now;
+        if (now - _airborneSince < (_airborneDropped ? DroppedInAirSeconds : InAirSeconds) || now < _nextAirborneFall) return;
+        _nextAirborneFall = now + 0.5f;
+        if (FindEdge(x, sole) != null)
+        {
+            // (put down: UpdateStand does it once she stands)
+            if (_droppedAt < 0f) FindEdgeToStandOn();
+            return;
+        }
+        _airborneDropped = false;
+        BeginFall("nothing under her");
+    }
+
+    /// <summary>Nothing holds her, and her soles (where they are when she stands) aren't on the bottom of a monitor.</summary>
+    bool InTheAir(out float x, out float sole)
+    {
+        x = sole = 0f;
+        if (!SaveLoadHandler.Instance.data.windowFalling || _trip != null || Traveling || snappedHWND != IntPtr.Zero || _hanging != null || _stand != null ||
+            _lean != null || _squeeze != null || _push != null || _preview != null || OnBed || _onBottom || _spawnSettle || !SizeSettled ||
+            Hide is { Peeking: true } or { ComingOut: true } || BigScreen != null && (BigScreen.IsBigScreenActive || BigScreen.HasCamera) ||
+            MenuActions.IsMovementBlocked() || TutorialMenu.IsActive || WaylandLayerHost.Active && !WaylandLayerHost.Instance.SurfaceCreated) return false;
+        // (put down, she goes from the carried pose straight into falling; otherwise only from standing idle)
+        if (!_airborneDropped && (animator.IsInTransition(0) || animator.GetCurrentAnimatorStateInfo(0).fullPathHash != idleState)) return false;
+        if (!ComputeZoneDesktop(out x, out _) || !StandingSoleDesktopY(out sole)) return false;
+        foreach (var m in WindowManager.Instance.GetAllMonitors().Values)
+            if (x >= m.x && x < m.xMax && Mathf.Abs(m.yMax - sole) <= GroundReach) return false;
         return true;
     }
 

@@ -110,7 +110,7 @@ moves is set separately for sitting and standing.
 **With you and your windows:**
 
 - **Put her** on a window or a bar to sit, with her feet near an edge to stand, just under the bar to hang, or against an
-  outer side of the screen to hide.
+  outer side of the screen to hide. **Let go of her in the air** and she falls until she lands on something.
 - **Move a window** and she stays on it. **Close it** and she falls to the next one below, or to the bottom of the screen.
   Catch her on the way if you can.
 - **Drag a window past her** while she stands at the bottom of the screen, and now and then she runs after it and jumps on.

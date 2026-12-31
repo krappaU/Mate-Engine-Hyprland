@@ -255,7 +255,7 @@ public class SaveLoadHandler : MonoBehaviour
         public bool pushWindows = true;
         // put down (or gone by herself) beside a window's side, she leans on it (needs clips that aren't published: PrivateClips)
         public bool windowLeaning = true;
-        // what she sat or stood on is gone: she falls onto what is under her (AvatarWindowHandler.Fall.cs)
+        // on nothing (what she was on is gone, put down in the air): she falls onto what is under her (AvatarWindowHandler.Fall.cs)
         public bool windowFalling = true;
         // a window dragged past her: now and then she runs after it and jumps onto it (AvatarWindowHandler.Follow.cs)
         public bool windowFollowing = true;

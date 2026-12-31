@@ -116,7 +116,7 @@ public partial class AvatarWindowHandler
             if (ReactsToPointer()) _leanLookFrom = now;
             if (now - _leanLookFrom > LeanLookSeconds) { _leanLookFrom = -1f; return; }
             // (once she stands, on an edge if there is one)
-            if (_droppedAt >= 0f || !CanLean(true) || !SizeSettled) return;
+            if (_droppedAt >= 0f || !CanLean(true) || !SizeSettled || InTheAir(out _, out _)) return;
             _leanLookFrom = -1f;
             LookForLean();
             return;
@@ -298,7 +298,7 @@ public partial class AvatarWindowHandler
         // (the pointer that resized it may be on her: once it is gone)
         if (ReactsToPointer()) _leanMovedUntil = Mathf.Max(_leanMovedUntil, now + 2f);
         if (now > _leanMovedUntil) { _leanMoved.Clear(); return; }
-        if (_droppedAt >= 0f || !CanLean(true) || !SizeSettled || controller.Performing || Blending || Gesturing || MenuActions.IsAnyMenuOpen()) return;
+        if (_droppedAt >= 0f || !CanLean(true) || !SizeSettled || InTheAir(out _, out _) || controller.Performing || Blending || Gesturing || MenuActions.IsAnyMenuOpen()) return;
         float unit = PushUnitPx();
         var found = NearestLean(_leanMovedAll ? LeanSlide(unit) : unit * LeanComeNear, _leanMoved, out float distance);
         _leanMoved.Clear();

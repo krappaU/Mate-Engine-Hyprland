@@ -201,9 +201,9 @@ public static class SettingsMenuTidy
                 "Drag her to the top of the screen and let go: she jumps out of it and peeks in from above, upside down. With Move on her own she also goes " +
                 "there by herself now and then.",
                 data.screenHanging, v => data.screenHanging = v);
-        Toggle("FALL OFF WINDOWS", "LSS_FALL",
-            "Close the window she sits or stands on: she falls onto the next one under her, or lands on her feet at the bottom. " +
-            "Catch her on the way if you can. Otherwise she stays where she is, in the air.",
+        Toggle("FALL DOWN", "LSS_FALL",
+            "Let go of her in the air, or close the window she sits or stands on: she falls onto the next one under her, or lands on her " +
+            "feet at the bottom. Catch her on the way if you can. Otherwise she stays where she is, in the air.",
             data.windowFalling, v => data.windowFalling = v);
         Toggle("FOLLOW WINDOWS", "LSS_FOLLOW",
             "Drag a window past her while she stands at the bottom of the screen: now and then she runs after it, and jumps onto it " +

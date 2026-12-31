@@ -120,7 +120,18 @@ public partial class AvatarWindowHandler
     {
         var wm = WindowManager.Instance;
         if (IsSitBlocked() || !ComputeZoneDesktop(out float hx, out _) ||
-            !LowestContactDesktopY(new[] { SeatContact.Feet }, out float soleY)) return;
+            !LowestContactDesktopY(new[] { SeatContact.Feet }, out float soleY) || FindEdge(hx, soleY) is not { } found) return;
+        found.Since = Time.unscaledTime;
+        _stand = found;
+        if (found.Window != IntPtr.Zero && wm.GetWindowRect(found.Window, out RectInt r)) found.Last = r.position;
+        wm.SetMovedByCode(true);
+        SitDebug($"steps onto {found.Name} ({found.Shift:+0;-0} px)", false);
+    }
+
+    /// <summary>The nearest edge to soles at <paramref name="soleY"/> that she can step onto (null: none within reach).</summary>
+    Stand FindEdge(float hx, float soleY)
+    {
+        var wm = WindowManager.Instance;
         float hip = StandingHipHeightPx();
         float best = StandReach(hip);
         Stand found = null;
@@ -152,12 +163,7 @@ public partial class AvatarWindowHandler
                 found = new Stand { Window = w.hwnd, Shift = top - soleY, Name = w.isTaskbar ? "a bar" : cls };
             }
         }
-        if (found == null) return;
-        found.Since = Time.unscaledTime;
-        _stand = found;
-        if (found.Window != IntPtr.Zero && wm.GetWindowRect(found.Window, out RectInt r)) found.Last = r.position;
-        wm.SetMovedByCode(true);
-        SitDebug($"steps onto {found.Name} ({found.Shift:+0;-0} px)", false);
+        return found;
     }
 
     /// <summary>The window moves until her soles are on the edge.</summary>

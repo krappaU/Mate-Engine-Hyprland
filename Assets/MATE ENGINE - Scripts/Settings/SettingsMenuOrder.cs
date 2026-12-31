@@ -22,7 +22,7 @@ public static class SettingsMenuOrder
         ("= WINDOW FEATURE", new[]
         {
             "EnableAlwaysInFront", "SHOW ON ALL WORKSPACES", "WindowSittingButton", "WindowSittingOffset", "SIT ON THE SCREEN'S BOTTOM", "HANG UPSIDE DOWN",
-            "LEAN ON WINDOWS", "GET SQUEEZED", "FALL OFF WINDOWS", "FOLLOW WINDOWS", "PUSH WINDOWS OFF HER", "NO TITLE BAR ON 'NOBAR' WINDOWS",
+            "LEAN ON WINDOWS", "GET SQUEEZED", "FALL DOWN", "FOLLOW WINDOWS", "PUSH WINDOWS OFF HER", "NO TITLE BAR ON 'NOBAR' WINDOWS",
         }),
         ("= DANCING", new[] { "EnableAvatarDancing", "EnableDanceTransitions", "SoundThreshold", "DanceSwitchTime", "DanceTransitionTime" }),
         ("= AUDIO", new[] { "Pet Volumen", "Menu Volumen" }),

@@ -244,6 +244,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         UpdateSqueeze();
         UpdateLean();
         UpdateFollow();
+        UpdateAirborne();
         UpdateIdleGestures();
         
         if (snappedHWND != IntPtr.Zero)
