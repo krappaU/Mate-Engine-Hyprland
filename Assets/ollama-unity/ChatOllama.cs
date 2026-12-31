@@ -92,9 +92,12 @@ public class ChatOllama : MonoBehaviour, IChatBackend
     // a prompt whose reply failed (not in the history): Retry sends it again
     private string failedPrompt;
 
-    private string Model => SaveLoadHandler.Instance != null ? SaveLoadHandler.Instance.data.ollamaModel : "";
+    private static string ActiveEngine => RemoteAI.ActiveEngine;
+    private string Model => RemoteAI.GetModel(ActiveEngine);
+    private string currentEngine;
+    private bool started;
 
-    public string EngineName => "Ollama";
+    public string EngineName => RemoteAI.Name(ActiveEngine);
     public bool Busy => busy;
 
     void Start()
@@ -154,35 +157,92 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         instance = this;
         FindAvatarSmart();
         WarmUpCallback();
+        currentEngine = ActiveEngine;
+        started = true;
         _ = CheckServer();
     }
 
-    /// <summary>Tells the user when Ollama can't be reached or the model is missing, and picks a model if none is set.</summary>
+    /// <summary>
+    /// Switches the remote chat to the engine picked in the settings or with /engine (Ollama, OpenAI, llama-swap).
+    /// </summary>
+    public void SyncEngine()
+    {
+        if (!started) return; // (Start reads the active engine itself)
+        string engine = ActiveEngine;
+        if (engine == currentEngine) return;
+        currentEngine = engine;
+        failedPrompt = null;
+        if (busy) StopReply();
+        _ = CheckServer();
+    }
+
+    /// <summary>The address or key in the settings was edited: is there a server, and does it have the model?</summary>
+    public static void EndpointChanged()
+    {
+        if (instance == null || !instance.started) return;
+        string endpoint = Endpoint;
+        if (endpoint == instance.checkedEndpoint) return;
+        _ = instance.CheckServer();
+    }
+
+    private string checkedEndpoint;
+    private static string Endpoint => ActiveEngine + " " + RemoteAI.GetBaseUrl(ActiveEngine) + " " + RemoteAI.GetApiKey(ActiveEngine);
+
+    /// <summary>Tells the user when the engine can't be reached, its key is missing or the model is missing, and picks a model if none is set.</summary>
     async Task CheckServer()
     {
-        string version = await Ollama.Version();
+        string engine = ActiveEngine;
         if (this == null) return;
-        if (version == null)
+        checkedEndpoint = Endpoint;
+        if (engine == ChatEngineSelector.Ollama)
         {
-            ShowNotice((Ollama.LastError ?? "Can't reach Ollama.") + "\nStart it, then just send your message.");
-            return;
-        }
-        var models = await Ollama.List();
-        if (this == null || models == null) return;
-        if (models.Length == 0)
-        {
-            ShowNotice("Ollama has no models yet: run `ollama pull <model>` (e.g. ollama pull llama3.2), then pick it with /model.");
-            return;
-        }
-        string model = Model;
-        if (string.IsNullOrEmpty(model) || !models.Any(m => m.name == model))
-        {
-            string picked = models[0].name;
-            if (SaveLoadHandler.Instance != null)
+            string version = await Ollama.Version();
+            if (this == null || engine != ActiveEngine) return;
+            if (version == null)
             {
-                SaveLoadHandler.Instance.data.ollamaModel = picked;
-                SaveLoadHandler.Instance.SaveToDisk();
+                ShowNotice((Ollama.LastError ?? "Can't reach Ollama.") + "\nStart it, then just send your message.");
+                return;
             }
+        }
+        else if (RemoteAI.NeedsKey(engine) && string.IsNullOrWhiteSpace(RemoteAI.GetApiKey(engine)))
+        {
+            ShowNotice("OpenAI needs an API key: set it in Settings > AI, then just send your message.");
+            return;
+        }
+        var listed = await RemoteAI.ListModels(engine);
+        if (this == null || engine != ActiveEngine) return;
+        if (listed.models == null)
+        {
+            string hint = engine == ChatEngineSelector.Ollama ? "\nStart it, then just send your message." :
+                engine == ChatEngineSelector.LlamaSwap ? "\nStart it, then just send your message." : "";
+            ShowNotice((listed.error ?? $"Can't reach {RemoteAI.Name(engine)}.") + hint);
+            return;
+        }
+        if (listed.models.Count == 0)
+        {
+            string empty = engine == ChatEngineSelector.Ollama
+                ? "Ollama has no models yet: run `ollama pull <model>` (e.g. ollama pull llama3.2), then pick it with /model."
+                : engine == ChatEngineSelector.LlamaSwap
+                    ? "llama-swap has no models configured. Add one to its config, then pick it with /model."
+                    : "OpenAI lists no models for this API key.";
+            ShowNotice(empty);
+            return;
+        }
+        string model = RemoteAI.GetModel(engine);
+        // (these needn't list all they have: the picked one stays)
+        if (RemoteAI.IsOpenAICompatible(engine) && !string.IsNullOrEmpty(model))
+        {
+            if (!listed.models.Contains(model))
+                ShowNotice($"{RemoteAI.Name(engine)} doesn't list the model {model}. If it doesn't answer, pick another in the settings or with /model.");
+            return;
+        }
+        if (string.IsNullOrEmpty(model) || !listed.models.Any(m => string.Equals(m, model, StringComparison.Ordinal)))
+        {
+            string picked = RemoteAI.PickDefaultModel(engine, listed.models);
+            if (string.IsNullOrEmpty(picked)) return;
+            RemoteAI.SetModel(engine, picked);
+            if (SaveLoadHandler.Instance != null) SaveLoadHandler.Instance.SaveToDisk();
+            FindFirstObjectByType<SettingsHandlerDropdowns>(FindObjectsInactive.Include)?.ShowModel(picked);
             ShowNotice(string.IsNullOrEmpty(model)
                 ? $"Using the model {picked}. Change it in the settings or with /model."
                 : $"The model {model} is not installed; using {picked}. Change it with /model.");
@@ -193,6 +253,8 @@ public class ChatOllama : MonoBehaviour, IChatBackend
     {
         layoutDirty = true;
         SetUiVisible(true);
+        // (the choice may have opened it for another engine)
+        SyncEngine();
         if (rebuild && !busy) RebuildBubbles();
     }
 
@@ -391,6 +453,15 @@ public class ChatOllama : MonoBehaviour, IChatBackend
 
     void Send(string message)
     {
+        if (string.IsNullOrEmpty(Model))
+        {
+            ShowNotice(RemoteAI.NeedsKey(ActiveEngine) && string.IsNullOrWhiteSpace(RemoteAI.GetApiKey(ActiveEngine))
+                ? "OpenAI needs an API key: set it in Settings > AI, then send it again."
+                : $"No {EngineName} model is picked yet: pick one in the settings or with /model <name>, then send it again.");
+            inputBubble.SetText(message);
+            AllowInput();
+            return;
+        }
         failedPrompt = null;
         blockInput = true;
         busy = true;
@@ -407,7 +478,7 @@ public class ChatOllama : MonoBehaviour, IChatBackend
         cts?.Dispose();
         cts = new CancellationTokenSource();
         int id = ++requestId;
-        var task = Ollama.ChatStreamAsync(Model, message, token => tokenQueue.Enqueue(token), _ => thinking = true, cts.Token);
+        var task = RemoteAI.ChatStreamAsync(ActiveEngine, Model, message, token => tokenQueue.Enqueue(token), _ => thinking = true, cts.Token);
         _ = FinishReply(task, id, message, aiBubbleText);
     }
 
@@ -573,26 +644,24 @@ public class ChatOllama : MonoBehaviour, IChatBackend
 
     async Task ModelCommand(string argument)
     {
+        string engine = ActiveEngine;
         if (string.IsNullOrEmpty(argument))
         {
-            string list = await ChatCommands.DescribeOllamaModels(Model);
-            if (this != null) ShowNotice(list);
+            string list = await ChatCommands.DescribeModels(engine, RemoteAI.GetModel(engine));
+            if (this != null && engine == ActiveEngine) ShowNotice(list);
             return;
         }
-        string model = await ChatCommands.ResolveOllamaModel(argument);
-        if (this == null) return;
+        var (model, isListed) = await ChatCommands.ResolveModel(engine, argument);
+        if (this == null || engine != ActiveEngine) return;
         if (model == null)
         {
-            ShowNotice($"No single installed model matches \"{argument}\". /model lists them.");
+            ShowNotice($"No single {RemoteAI.Name(engine)} model matches \"{argument}\". /model lists them.");
             return;
         }
-        if (SaveLoadHandler.Instance != null)
-        {
-            SaveLoadHandler.Instance.data.ollamaModel = model;
-            SaveLoadHandler.Instance.SaveToDisk();
-        }
-        FindFirstObjectByType<SettingsHandlerDropdowns>(FindObjectsInactive.Include)?.ShowOllamaModel(model);
-        ShowNotice($"Model: {model}");
+        RemoteAI.SetModel(engine, model);
+        if (SaveLoadHandler.Instance != null) SaveLoadHandler.Instance.SaveToDisk();
+        FindFirstObjectByType<SettingsHandlerDropdowns>(FindObjectsInactive.Include)?.ShowModel(model);
+        ShowNotice($"Model: {model}" + (isListed ? "" : $"\n({RemoteAI.Name(engine)} doesn't list it: /model shows what it lists.)"));
     }
 
     private IEnumerator FadeOutStreamAudio(float duration = 0.5f)

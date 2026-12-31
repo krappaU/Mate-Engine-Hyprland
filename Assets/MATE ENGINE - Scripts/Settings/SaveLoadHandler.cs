@@ -209,12 +209,25 @@ public class SaveLoadHandler : MonoBehaviour
         public string ollamaModel = string.Empty;
         // parameters added to the requests to Ollama, one "name = value" per line (Ollama.ParseParameters)
         public string ollamaParameters = string.Empty;
-        // chat engine when the chat opens: "ask", "llmunity" or "ollama" (ChatEngineSelector)
+        // OpenAI-compatible API (OpenAI, llama-swap): base URL (empty: the default), key and model
+        public string openAiBaseUrl = string.Empty;
+        public string openAiApiKey = string.Empty;
+        public string openAiModel = string.Empty;
+        // request parameters added to OpenAI's requests, one "name = value" per line (OpenAICompatible.ParseParameters)
+        public string openAiParameters = string.Empty;
+        public string llamaSwapBaseUrl = string.Empty;
+        public string llamaSwapApiKey = string.Empty;
+        public string llamaSwapModel = string.Empty;
+        // request parameters added to llama-swap's requests
+        public string llamaSwapParameters = string.Empty;
+        // chat engine when the chat opens: "ask", "llmunity", "ollama", "openai" or "llamaswap" (ChatEngineSelector)
         public string chatEngine = "ask";
         // reactions (AvatarRandomMessages): written by the chat's engine instead of the preset lines (not while that is "ask")
         public bool llmReactions = false;
-        // Ollama model for the reactions; empty: the chat's model
+        // model for the reactions; empty: the chat's model (one per remote engine)
         public string reactionModel = string.Empty;
+        public string reactionOpenAiModel = string.Empty;
+        public string reactionLlamaSwapModel = string.Empty;
         // reaction tuning (Settings > AI > Reaction settings)
         public bool reactionIdleLines = true;
         public float reactionIdleInterval = 30f;

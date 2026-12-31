@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 /// <summary>What the chat commands and the chat toolbar need from a chat (LLMUnity's ChatBot, ChatOllama).</summary>
 public interface IChatBackend
 {
-    /// <summary>"LLMUnity" or "Ollama"</summary>
+    /// <summary>"LLMUnity", "Ollama", "OpenAI" or "llama-swap"</summary>
     string EngineName { get; }
     /// <summary>A reply is being generated.</summary>
     bool Busy { get; }
@@ -32,8 +32,8 @@ public static class ChatCommands
         "/retry  generate the last reply again\n" +
         "/undo  remove your last message and its reply\n" +
         "/stop  stop the reply (or press Esc)\n" +
-        "/engine [ollama|llmunity|ask]  switch the chat engine\n" +
-        "/model [name]  show or pick the Ollama model\n" +
+        "/engine [ollama|openai|llamaswap|llmunity|ask]  switch the chat engine\n" +
+        "/model [name]  show or pick the model (Ollama, OpenAI, llama-swap)\n" +
         "Shift+Enter: new line";
 
     /// <summary>
@@ -85,7 +85,7 @@ public static class ChatCommands
             return true;
         if (command == "model")
         {
-            chat.ShowNotice("/model is for the Ollama chat. Switch with /engine ollama.");
+            chat.ShowNotice("/model is for the Ollama, OpenAI and llama-swap chats. Switch with /engine ollama, /engine openai or /engine llamaswap.");
             return true;
         }
         chat.ShowNotice($"Unknown command /{command}. Type /help for the list (start with // to send a message that begins with /).");
@@ -97,45 +97,61 @@ public static class ChatCommands
 
     static void SwitchEngine(string argument, IChatBackend chat)
     {
-        string engine = argument.ToLowerInvariant();
-        if (engine == "")
+        string engine = ChatEngineSelector.Normalize(argument);
+        if (argument.Trim().Length == 0)
         {
-            chat.ShowNotice($"This chat runs on {chat.EngineName}. Use /engine ollama, /engine llmunity or /engine ask " +
-                            "(ask shows the choice when the chat opens). The default is in Settings > AI > Chat engine.");
+            chat.ShowNotice($"This chat runs on {chat.EngineName}. Use /engine ollama, /engine openai, /engine llamaswap, " +
+                            "/engine llmunity or /engine ask (ask shows the choice between Ollama and LLMUnity when the chat opens). The default is in " +
+                            "Settings > AI > Chat engine.");
             return;
         }
-        if (engine != ChatEngineSelector.Ollama && engine != ChatEngineSelector.LLMUnity && engine != ChatEngineSelector.Ask)
+        if (engine == ChatEngineSelector.Ask && !string.Equals(argument.Trim(), ChatEngineSelector.Ask, StringComparison.OrdinalIgnoreCase))
         {
-            chat.ShowNotice("Engines: ollama, llmunity, ask.");
+            chat.ShowNotice("Engines: ollama, openai, llamaswap, llmunity, ask.");
             return;
         }
         if (chat.Busy) chat.StopReply();
         if (engine != ChatEngineSelector.Ask)
-            chat.ShowNotice($"Chat engine: {(engine == ChatEngineSelector.Ollama ? "Ollama" : "LLMUnity")} (saved)");
+            chat.ShowNotice($"Chat engine: {RemoteAI.Name(engine)} (saved)");
         ChatEngineSelector.SetEngine(engine, true);
     }
 
-    /// <summary>Lists Ollama's models for /model.</summary>
-    public static async Task<string> DescribeOllamaModels(string current)
+    /// <summary>Lists a remote engine's models for /model.</summary>
+    public static async Task<string> DescribeModels(string engine, string current)
     {
-        var models = await ollama.Ollama.List();
-        if (models == null)
-            return ollama.Ollama.LastError ?? "Can't list Ollama's models.";
-        if (models.Length == 0)
-            return "Ollama has no models yet: run `ollama pull <model>`.";
-        return $"Model: {(string.IsNullOrEmpty(current) ? "(none)" : current)}\nInstalled: " +
-               string.Join(", ", models.Select(m => m.name)) + "\nPick one with /model <name>.";
+        var listed = await RemoteAI.ListModels(engine);
+        if (listed.models == null)
+            return listed.error ?? $"Can't list {RemoteAI.Name(engine)}'s models.";
+        if (listed.models.Count == 0)
+        {
+            return engine == ChatEngineSelector.Ollama
+                ? "Ollama has no models yet: run `ollama pull <model>`."
+                : engine == ChatEngineSelector.LlamaSwap
+                    ? "llama-swap has no models configured."
+                    : "OpenAI lists no models for this API key.";
+        }
+        string label = engine == ChatEngineSelector.Ollama ? "Installed" : "Available";
+        return $"Model: {(string.IsNullOrEmpty(current) ? "(none)" : current)}\n{label}: " +
+               string.Join(", ", listed.models) + "\nPick one with /model <name>.";
     }
 
-    /// <summary>The installed model <paramref name="name"/> means ("bella" for "bella-bartender:latest"), or null.</summary>
-    public static async Task<string> ResolveOllamaModel(string name)
+    /// <summary>
+    /// The model <paramref name="name"/> means ("bella" for "bella-bartender:latest" in Ollama), or null when it matches
+    /// none or several. OpenAI's and llama-swap's lists needn't have all of them (aliases, keys that may not list): there an
+    /// unknown name is taken as it is, with listed false.
+    /// </summary>
+    public static async Task<(string model, bool listed)> ResolveModel(string engine, string name)
     {
-        var models = await ollama.Ollama.List();
-        if (models == null || string.IsNullOrEmpty(name)) return null;
-        string exact = models.FirstOrDefault(m => string.Equals(m.name, name, StringComparison.OrdinalIgnoreCase))?.name
-                       ?? models.FirstOrDefault(m => string.Equals(m.name, name + ":latest", StringComparison.OrdinalIgnoreCase))?.name;
-        if (exact != null) return exact;
-        var starts = models.Where(m => m.name.StartsWith(name, StringComparison.OrdinalIgnoreCase)).ToArray();
-        return starts.Length == 1 ? starts[0].name : null;
+        var listed = await RemoteAI.ListModels(engine);
+        if (string.IsNullOrEmpty(name)) return (null, false);
+        string asIs = RemoteAI.IsOpenAICompatible(engine) ? name : null;
+        if (listed.models == null || listed.models.Count == 0) return (asIs, false);
+        var models = listed.models;
+        string exact = models.FirstOrDefault(m => string.Equals(m, name, StringComparison.OrdinalIgnoreCase));
+        if (exact == null && engine == ChatEngineSelector.Ollama)
+            exact = models.FirstOrDefault(m => string.Equals(m, name + ":latest", StringComparison.OrdinalIgnoreCase));
+        if (exact != null) return (exact, true);
+        var starts = models.Where(m => m.StartsWith(name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return starts.Length == 1 ? (starts[0], true) : (starts.Length == 0 ? asIs : null, false);
     }
 }

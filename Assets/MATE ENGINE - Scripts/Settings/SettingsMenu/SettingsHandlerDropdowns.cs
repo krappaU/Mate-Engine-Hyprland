@@ -25,6 +25,9 @@ public class SettingsHandlerDropdowns : MonoBehaviour
 
     private readonly int[] contextOptions = { 2048, 4096, 8192, 16384, 32768 };
     private readonly List<string> ollamaModelOptions = new();
+    private string modelsEngine;
+    private int modelsRequestId;
+    private bool hasModels;
 
     void Start()
     {
@@ -49,8 +52,8 @@ public class SettingsHandlerDropdowns : MonoBehaviour
             ollamaModelDropdown.onValueChanged.AddListener(OnOllamaModelChanged);
             AIChatSettingsRows.Install(this, ollamaModelDropdown);
             SettingsMenuTidy.Install(ollamaModelDropdown.transform);
-            // (not awaited: the rest of the settings must not wait for Ollama)
-            _ = RefreshOllamaModels();
+            // (not awaited: the rest of the settings must not wait for the server)
+            RefreshModelsIfEngineChanged();
         }
 
         if (particleDropdown != null)
@@ -108,56 +111,94 @@ public class SettingsHandlerDropdowns : MonoBehaviour
         SaveLoadHandler.Instance.SaveToDisk();
     }
     
-    /// <summary>Lists Ollama's models in the dropdown (again: models may have been pulled since).</summary>
-    public async Task RefreshOllamaModels()
+    /// <summary>Lists the active remote engine's models in the dropdown (again: models may have changed since).</summary>
+    public Task RefreshOllamaModels() => RefreshModels();
+
+    /// <summary>Lists the active remote engine's models (Ollama, OpenAI or llama-swap) in the dropdown.</summary>
+    public async Task RefreshModels()
     {
         if (ollamaModelDropdown == null) return;
-        var models = await Ollama.List();
-        if (this == null) return;
-        ollamaModelOptions.Clear();
-        ollamaModelDropdown.ClearOptions();
-        if (models == null || models.Length == 0)
+        string engine = RemoteAI.ActiveEngine;
+        bool engineChanged = modelsEngine != engine;
+        modelsEngine = engine;
+        int id = ++modelsRequestId;
+        if (engineChanged)
         {
-            Debug.LogWarning("No Ollama models found.");
+            // don't show the previous engine's models (or save one of them) while the list loads
+            ollamaModelOptions.Clear();
+            hasModels = false;
+            ollamaModelDropdown.ClearOptions();
+            ollamaModelDropdown.AddOptions(new List<string> { "..." });
+            ollamaModelDropdown.RefreshShownValue();
+            ModelsChanged?.Invoke();
+        }
+        var listed = await RemoteAI.ListModels(engine);
+        if (this == null || id != modelsRequestId || engine != RemoteAI.ActiveEngine) return;
+        ollamaModelOptions.Clear();
+        if (listed.models != null) ollamaModelOptions.AddRange(listed.models);
+        ollamaModelDropdown.ClearOptions();
+        hasModels = ollamaModelOptions.Count > 0;
+        if (!hasModels)
+        {
+            Debug.LogWarning($"No {RemoteAI.Name(engine)} models found.");
             ollamaModelDropdown.AddOptions(new List<string> { "N/A" });
-            OllamaModelsChanged?.Invoke();
+            ollamaModelDropdown.SetValueWithoutNotify(0);
+            ollamaModelDropdown.RefreshShownValue();
+            ModelsChanged?.Invoke();
             return;
         }
-        foreach (var model in models)
-            ollamaModelOptions.Add(model.name);
+        string saved = RemoteAI.GetModel(engine);
+        // a saved model that is not listed (not installed, another server's, an alias) stays, and is shown: it is what is used
+        if (!string.IsNullOrEmpty(saved) && !ollamaModelOptions.Contains(saved)) ollamaModelOptions.Insert(0, saved);
         ollamaModelDropdown.AddOptions(ollamaModelOptions);
-        string saved = SaveLoadHandler.Instance.data.ollamaModel;
         int index = ollamaModelOptions.IndexOf(saved);
         if (index >= 0)
             ollamaModelDropdown.SetValueWithoutNotify(index);
         else
         {
-            // keep a saved model that is not installed (or Ollama listed another server's): the chat says so
-            ollamaModelDropdown.SetValueWithoutNotify(0);
-            if (string.IsNullOrEmpty(saved)) SaveLoadHandler.Instance.data.ollamaModel = ollamaModelOptions[0];
+            string picked = RemoteAI.PickDefaultModel(engine, ollamaModelOptions);
+            ollamaModelDropdown.SetValueWithoutNotify(Mathf.Max(0, ollamaModelOptions.IndexOf(picked)));
+            RemoteAI.SetModel(engine, picked);
+            if (SaveLoadHandler.Instance != null) SaveLoadHandler.Instance.SaveToDisk();
         }
         ollamaModelDropdown.RefreshShownValue();
-        OllamaModelsChanged?.Invoke();
+        ModelsChanged?.Invoke();
     }
 
-    /// <summary>Raised after <see cref="RefreshOllamaModels"/>.</summary>
-    public event System.Action OllamaModelsChanged;
+    /// <summary>Lists the models again if the chat's remote engine changed since the last time.</summary>
+    public void RefreshModelsIfEngineChanged()
+    {
+        if (modelsEngine != RemoteAI.ActiveEngine) _ = RefreshModels();
+    }
+
+    /// <summary>Raised after <see cref="RefreshModels"/>.</summary>
+    public event System.Action ModelsChanged;
 
     /// <summary>Shows <paramref name="model"/> (picked elsewhere, e.g. with /model in the chat) in the dropdown.</summary>
-    public void ShowOllamaModel(string model)
+    public void ShowModel(string model)
     {
-        int index = ollamaModelOptions.IndexOf(model);
-        if (ollamaModelDropdown != null && index >= 0) ollamaModelDropdown.SetValueWithoutNotify(index);
+        if (ollamaModelDropdown == null || string.IsNullOrEmpty(model)) return;
+        if (!ollamaModelOptions.Contains(model))
+        {
+            ollamaModelOptions.Insert(0, model);
+            ollamaModelDropdown.ClearOptions();
+            ollamaModelDropdown.AddOptions(ollamaModelOptions);
+            hasModels = true;
+        }
+        ollamaModelDropdown.SetValueWithoutNotify(ollamaModelOptions.IndexOf(model));
+        ollamaModelDropdown.RefreshShownValue();
     }
 
-    /// <summary>The installed Ollama models listed in the dropdown (empty when Ollama could not be reached).</summary>
+    /// <summary>The active remote engine's models listed in the dropdown (empty when it could not be reached).</summary>
     public IReadOnlyList<string> OllamaModels => ollamaModelOptions;
 
     void OnOllamaModelChanged(int index)
     {
-        if (index < 0 || index >= ollamaModelOptions.Count) return;
-        SaveLoadHandler.Instance.data.ollamaModel = ollamaModelOptions[index];
+        if (!hasModels || index < 0 || index >= ollamaModelOptions.Count) return;
+        string engine = RemoteAI.ActiveEngine;
+        RemoteAI.SetModel(engine, ollamaModelOptions[index]);
         SaveLoadHandler.Instance.SaveToDisk();
+        ModelsChanged?.Invoke();
     }
 
     public void LoadSettings()

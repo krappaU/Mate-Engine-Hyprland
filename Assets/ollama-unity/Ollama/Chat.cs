@@ -96,7 +96,7 @@ namespace ollama
         }
 
         /// <summary>What the model gets: the system prompt, the dialogue since it is in use, and <paramref name="prompt"/>.</summary>
-        static List<ChatMessage> Messages(string prompt)
+        public static List<ChatMessage> Messages(string prompt)
         {
             var messages = new List<ChatMessage>();
             if (HasSystemPrompt()) messages.Add(ChatHistory[0]);

@@ -146,30 +146,40 @@ Japanese names in the menus need a font for them on the system, such as Noto San
 
 ## Talking to her
 
-She can chat, and comment on what happens, through [Ollama](https://ollama.com) or the built-in LLMUnity engine. Both run on
-your own machine. Each avatar can have her own character: the system prompt is kept per model.
+She can chat, and comment on what happens, through [Ollama](https://ollama.com), OpenAI,
+[llama-swap](https://github.com/mostlygeek/llama-swap) (an OpenAI-compatible proxy for local llama.cpp servers) or the
+built-in LLMUnity engine. Ollama, llama-swap and LLMUnity run on your own machine; OpenAI uses its API. Each avatar can
+have her own character: the system prompt is kept per model.
 
 <details>
 <summary><b>Chat, Ollama parameters and reactions in detail</b></summary>
 
-- **AI chat**: the engine (LLMUnity, Ollama or ask) is a setting (Settings > AI > Chat engine) instead of a question
-  every time. Buttons and commands under the input: Stop (or Esc), Retry, Undo, Clear, and `/help`, `/model`,
-  `/engine`; Shift+Enter makes a new line. The Ollama chat says when Ollama can't be reached or a model is
-  missing, turns "thinking" off for models that think, and honors `OLLAMA_HOST`. Settings > AI > Ollama parameters
-  adds [request parameters](https://github.com/ollama/ollama/blob/main/docs/api.md) to the chat and the reactions, one
-  per line (`keep_alive = 30m`, `num_ctx = 8192`, `temperature = 0.7`) or as JSON. The system prompt (Settings > AI)
-  is kept per model: each avatar can play its own character. A model without a prompt of its own uses the shared one
+- **AI chat**: the engine (LLMUnity, Ollama, OpenAI, llama-swap or ask) is a setting (Settings > AI > Chat engine)
+  instead of a question every time. Buttons and commands under the input: Stop (or Esc), Retry, Undo, Clear, and
+  `/help`, `/model`, `/engine` (`/engine openai`, `/engine llamaswap`, ...); Shift+Enter makes a new line. The remote
+  chat says when the engine can't be reached or a model is missing, turns "thinking" off for Ollama models that think,
+  and honors `OLLAMA_HOST`. OpenAI and llama-swap use the OpenAI-compatible Chat Completions API: Settings > AI has a
+  base URL (empty uses `https://api.openai.com/v1` or `http://127.0.0.1:8080/v1`) and an optional API key, sent as a
+  Bearer token and stored in `settings.json`. With OpenAI, what you write and the chat before it go to OpenAI, and with
+  reactions on also what they are about, such as the app and title of the window you work in (YOUR WINDOW in Settings >
+  AI > Reaction settings turns that off) and of the one she sits on. "Ask" lets you choose between Ollama and LLMUnity
+  when the chat opens. The parameters field in Settings > AI (titled OLLAMA PARAMETERS, OPENAI PARAMETERS or LLAMA-SWAP
+  PARAMETERS for the active engine) adds request parameters to that engine's chat and reactions, one per line or as
+  JSON: for Ollama ([API docs](https://github.com/ollama/ollama/blob/main/docs/api.md)) `keep_alive = 30m`, `num_ctx =
+  8192`, `temperature = 0.7`; for OpenAI and llama-swap `temperature = 0.7`, `max_tokens = 2000`, etc. (`name = null`
+  leaves one out). Each remote engine keeps its own model, endpoint and parameters. The system prompt (Settings > AI) is
+  kept per model: each avatar can play its own character. A model without a prompt of its own uses the shared one
   (`ZomeAI_prompt.txt`): a general template to start from, with the avatar's name filled in (`{name}`, which works in
-  your own prompts too). Editing the prompt gives the current model its own. A changed prompt
-  counts from the next message or reaction, and she starts over with it: what was said before stays in the chat, but
-  the model doesn't get it anymore.
+  your own prompts too). Editing the prompt gives the current model its own. A changed prompt counts from the next
+  message or reaction, and she starts over with it: what was said before stays in the chat, but the model doesn't get it
+  anymore.
 - **The built-in engine** (LLMUnity) needs its model, which the releases don't include: `llama-3.2-3b-instruct-q4_k_m.gguf`,
   in `MateEngineX_Data/StreamingAssets` of the installation.
 - **Reactions written by the AI** (Settings > AI > Reactions): with event-based messages on, the avatar's lines come
-  from the chat engine you picked, Ollama or the built-in one, in the character of the chat's system prompt. While
-  Chat engine is set to "Ask", there are only the preset lines. Ollama can use another model for them than for the chat
-  (Settings > AI > Reaction model; a small one is fast enough); the built-in engine is started by the first reaction, with
-  preset lines until its model is loaded. She comments:
+  from the chat engine you picked (Ollama, OpenAI, llama-swap or the built-in one), in the character of the chat's
+  system prompt. While Chat engine is set to "Ask", there are only the preset lines. A remote engine can use another
+  model for them than for the chat (Settings > AI > Reaction model; a small one is fast enough); the built-in engine is
+  started by the first reaction, with preset lines until its model is loaded. She comments:
   - when dragged (once per drag), dancing, napping, fed, or put down on a window (with the pose and the window's app
     and title); poses taken while still held wait until she is let go;
   - for cursor gestures in any pose, once the cursor has stayed on her for a moment: head pats, the cursor resting
@@ -239,7 +249,8 @@ hitbox scripts), remove them.
   walks or jumps there.
 - **Animations from free sources.** Walks, jumps and the hang come from open motion data (see
   [Credits](#credits-and-license)), so the releases can include them.
-- **The AI stays on your machine.** Upstream's cloud chat providers were left out, at least for now.
+- **Local AI first.** Ollama, llama-swap and the built-in engine stay on your machine; OpenAI is there too if you
+  want it. Upstream's other cloud chat providers were left out, at least for now.
 
 ## MateEngine's versions, and this fork
 
@@ -277,7 +288,7 @@ Backported, some of it reworked for Wayland and for how she moves here:
 
 Left out, at least for now:
 
-- Groq, OpenAI and Claude as chat providers.
+- Groq and Claude as chat providers (OpenAI is supported through its API).
 - Uploading to the Steam Workshop.
 - The new icons and settings layout.
 - Upstream's walking, a stroll in a random direction: "Move on her own" does more.

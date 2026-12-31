@@ -8,10 +8,10 @@ using LLMUnity;
 using UnityEngine;
 
 /// <summary>
-/// Reactions (AvatarRandomMessages) written by the chat's engine (<see cref="ChatEngineSelector"/>: Ollama or the
-/// built-in one), in the character of the chat's system prompt, instead of the preset lines. Settings > AI > Reactions;
-/// while the chat asks for its engine there are only the preset lines. Ollama's model is Settings > AI > Reaction model
-/// (or the chat's).
+/// Reactions (AvatarRandomMessages) written by the chat's engine (<see cref="ChatEngineSelector"/>: Ollama, OpenAI,
+/// llama-swap or the built-in one), in the character of the chat's system prompt, instead of the preset lines.
+/// Settings > AI > Reactions; while the chat asks for its engine there are only the preset lines. A remote engine's
+/// reaction model is Settings > AI > Reaction model (or the chat's).
 /// Requests are rate-limited: one at a time, <see cref="MinInterval"/> apart, and each kind of reaction has its own
 /// cooldown.
 /// </summary>
@@ -64,17 +64,7 @@ public static class AIReactions
     public static bool Enabled => SaveLoadHandler.Instance != null && SaveLoadHandler.Instance.data.llmReactions &&
                                   ChatEngineSelector.Current != ChatEngineSelector.Ask;
 
-    static bool writtenByOllama; // the last line
-
-    static string Model
-    {
-        get
-        {
-            var data = SaveLoadHandler.Instance?.data;
-            if (data == null) return null;
-            return string.IsNullOrEmpty(data.reactionModel) ? data.ollamaModel : data.reactionModel;
-        }
-    }
+    static bool writtenByRemote; // the last line
 
     /// <summary>Whether a request for <paramref name="key"/> may go out now (main thread).</summary>
     public static bool CanRequest(string key, float cooldown)
@@ -83,8 +73,9 @@ public static class AIReactions
         float now = Time.unscaledTime;
         if (now - lastRequestAt < MinInterval) return false;
         if (lastByKey.TryGetValue(key, out float last) && now - last < cooldown) return false;
+        string engine = ChatEngineSelector.Current;
         // (last: it starts the built-in engine)
-        return ChatEngineSelector.Current == ChatEngineSelector.Ollama ? !string.IsNullOrEmpty(Model) : BuiltInAI.Ready();
+        return RemoteAI.IsRemote(engine) ? !string.IsNullOrEmpty(RemoteAI.GetReactionOrDefaultModel(engine)) : BuiltInAI.Ready();
     }
 
     /// <summary>
@@ -94,14 +85,15 @@ public static class AIReactions
     public static async Task<string> Generate(Request request, CancellationToken token)
     {
         if (!CanRequest(request.Key, request.Cooldown)) return null;
+        string engine = ChatEngineSelector.Current;
         // null: the built-in engine
-        string model = ChatEngineSelector.Current == ChatEngineSelector.Ollama ? Model : null;
+        string model = RemoteAI.IsRemote(engine) ? RemoteAI.GetReactionOrDefaultModel(engine) : null;
         inFlight = true;
         lastRequestAt = Time.unscaledTime;
         lastByKey[request.Key] = lastRequestAt;
         try
         {
-            return await Ask(model, request, token);
+            return await Ask(engine, model, request, token);
         }
         finally
         {
@@ -111,7 +103,7 @@ public static class AIReactions
         }
     }
 
-    static async Task<string> Ask(string model, Request request, CancellationToken token)
+    static async Task<string> Ask(string engine, string model, Request request, CancellationToken token)
     {
         string persona = AIPrompt.Current;
         // (another model, or an edited prompt: her old lines would keep her talking as before)
@@ -144,9 +136,10 @@ public static class AIReactions
         const float temperature = 0.9f;
         const int maxTokens = 60;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        // (the built-in engine may run on the processor, where a line takes longer than the 15 s that are enough for Ollama)
+        // (the built-in engine may run on the processor, where a line takes longer than the 15 s that are enough for a remote engine)
         timeout.CancelAfter(TimeSpan.FromSeconds(model == null ? Mathf.Max(TimeoutSeconds, 40f) : TimeoutSeconds));
         string reply;
+        string lastError = null;
         try
         {
             if (model == null)
@@ -159,7 +152,9 @@ public static class AIReactions
                     new ChatMessage { role = "user", content = user.ToString() },
                 };
                 var options = new Dictionary<string, object> { ["temperature"] = temperature, ["num_predict"] = maxTokens };
-                reply = await ollama.Ollama.Complete(model, messages, options, timeout.Token);
+                var completion = await RemoteAI.Complete(engine, model, messages, options, timeout.Token);
+                reply = completion.text;
+                lastError = completion.error;
             }
         }
         catch (Exception e)
@@ -170,12 +165,12 @@ public static class AIReactions
         if (reply == null)
         {
             if (!token.IsCancellationRequested)
-                Debug.LogWarning($"[AIReactions] no reaction from {model ?? "the built-in engine"}: {(model != null ? ollama.Ollama.LastError : null) ?? "timed out or interrupted"}");
+                Debug.LogWarning($"[AIReactions] no reaction from {(model == null ? "the built-in engine" : $"{RemoteAI.Name(engine)} model {model}")}: {lastError ?? "timed out or interrupted"}");
             return null;
         }
         string text = Clean(reply);
         if (string.IsNullOrEmpty(text)) return null;
-        writtenByOllama = model != null;
+        writtenByRemote = model != null;
         lock (recent)
         {
             if (persona == recentPrompt) recent.Enqueue(text);
@@ -188,7 +183,7 @@ public static class AIReactions
     /// <summary>The last line was shown: it belongs to the chat of the engine that wrote it, too.</summary>
     public static void AddToChat(string line)
     {
-        if (writtenByOllama) ChatOllama.AddReaction(line);
+        if (writtenByRemote) ChatOllama.AddReaction(line);
         else BuiltInAI.AddReaction(line);
     }
 

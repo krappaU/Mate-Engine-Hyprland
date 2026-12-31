@@ -10,18 +10,32 @@ public class ChatEngineSelector : MonoBehaviour
     public const string Ask = "ask";
     public const string LLMUnity = "llmunity";
     public const string Ollama = "ollama";
+    public const string OpenAI = "openai";
+    public const string LlamaSwap = "llamaswap";
 
     static ChatEngineSelector instance;
 
     GameObject chooser, llmChat, ollamaChat;
 
-    /// <summary>The engine from the settings: <see cref="Ask"/>, <see cref="LLMUnity"/> or <see cref="Ollama"/>.</summary>
+    /// <summary>
+    /// The engine from the settings: <see cref="Ask"/>, <see cref="LLMUnity"/>, <see cref="Ollama"/>,
+    /// <see cref="OpenAI"/> or <see cref="LlamaSwap"/>.
+    /// </summary>
     public static string Current => Normalize(SaveLoadHandler.Instance != null ? SaveLoadHandler.Instance.data.chatEngine : null);
 
-    static string Normalize(string engine)
+    public static bool IsRemote(string engine) => engine == Ollama || engine == OpenAI || engine == LlamaSwap;
+
+    /// <summary>The saved name of an engine typed by the user ("llama-swap", "LLMUnity", ...), or <see cref="Ask"/>.</summary>
+    public static string Normalize(string engine)
     {
-        // (asked for every frame: nothing here may allocate)
+        if (string.IsNullOrEmpty(engine)) return Ask;
+        engine = engine.Trim();
+        // (asked for every frame: no allocation unless it can be a name with punctuation)
+        if (engine.IndexOf('-') >= 0 || engine.IndexOf('_') >= 0 || engine.IndexOf(' ') >= 0)
+            engine = engine.Replace("-", "").Replace("_", "").Replace(" ", "");
         if (string.Equals(engine, Ollama, System.StringComparison.OrdinalIgnoreCase)) return Ollama;
+        if (string.Equals(engine, OpenAI, System.StringComparison.OrdinalIgnoreCase)) return OpenAI;
+        if (string.Equals(engine, LlamaSwap, System.StringComparison.OrdinalIgnoreCase)) return LlamaSwap;
         return string.Equals(engine, LLMUnity, System.StringComparison.OrdinalIgnoreCase) ? LLMUnity : Ask;
     }
 
@@ -59,10 +73,13 @@ public class ChatEngineSelector : MonoBehaviour
     {
         if (chooser != null) chooser.SetActive(false);
         // turn the other one off first: both put their input field on this panel
-        var on = engine == Ollama ? ollamaChat : llmChat;
-        var off = engine == Ollama ? llmChat : ollamaChat;
+        bool remote = IsRemote(engine);
+        var on = remote ? ollamaChat : llmChat;
+        var off = remote ? llmChat : ollamaChat;
         if (off != null && off.activeSelf) off.SetActive(false);
         if (on != null && !on.activeSelf) on.SetActive(true);
+        // the remote chat serves Ollama, OpenAI and llama-swap: tell it when the engine changed
+        if (remote && on != null) on.GetComponentInChildren<ChatOllama>(true)?.SyncEngine();
     }
 
     void ShowChooser()
@@ -84,6 +101,7 @@ public class ChatEngineSelector : MonoBehaviour
             SaveLoadHandler.Instance.data.chatEngine = engine;
             SaveLoadHandler.Instance.SaveToDisk();
         }
+        if (engine == Ask && showChoice) RemoteAI.ForgetLast();
         // (also from the chat's /engine; the reactions follow the engine)
         AIChatSettingsRows.Refresh();
         if (instance == null) return;

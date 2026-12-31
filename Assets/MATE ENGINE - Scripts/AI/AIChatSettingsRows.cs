@@ -4,29 +4,38 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Adds rows to the settings' AI section, under "Ollama model": the chat engine, the reactions' text source and the
-/// reactions' model, and below them the field for Ollama's request parameters. The section is laid out by hand, so the
-/// rows are copies of the Ollama model row and what is below them moves down to make room. The system prompt's title,
-/// which the scene has at the top of the section, moves to its field.
+/// Adds rows to the settings' AI section, under the model row: the chat engine, the reactions' text source and the
+/// reactions' model, and below them the OpenAI-compatible endpoint and API key (OpenAI, llama-swap) and the active
+/// engine's request parameters. The section is laid out by hand, so the rows are copies of the model row and what is
+/// below them moves down to make room. The system prompt's title, which the scene has at the top of the section, moves
+/// to its field.
 /// </summary>
 public static class AIChatSettingsRows
 {
-    static readonly string[] EngineIds = { ChatEngineSelector.Ask, ChatEngineSelector.LLMUnity, ChatEngineSelector.Ollama };
-    static readonly List<string> EngineLabels = new() { "ASK", "LLMUNITY", "OLLAMA" };
+    static readonly string[] EngineIds =
+    {
+        ChatEngineSelector.Ask, ChatEngineSelector.LLMUnity, ChatEngineSelector.Ollama,
+        ChatEngineSelector.OpenAI, ChatEngineSelector.LlamaSwap
+    };
+    static readonly List<string> EngineLabels = new() { "ASK", "LLMUNITY", "OLLAMA", "OPENAI", "LLAMA-SWAP" };
     // the reactions: preset lines, or written by the chat's engine (AIReactions)
     const string Preset = "PRESET";
     const string SameAsChat = "CHAT MODEL";
 
     static TMP_Dropdown engineDropdown, reactionsDropdown, reactionModelDropdown;
+    static TMP_Text modelTitle;
     static readonly List<string> reactionModels = new();
-    static InputField parametersField;
-    static TMP_Text parametersHint;
-    const string ParametersHint = "Sent with every request to Ollama, one per line";
-    const string ParametersExample = "keep_alive = 30m\nnum_ctx = 8192";
+    static SettingsHandlerDropdowns dropdowns;
+    static string fieldsEngine = ChatEngineSelector.Ollama;
+    static InputField baseUrlField, apiKeyField, parametersField;
+    static TMP_Text baseUrlHint, apiKeyHint, parametersTitle, parametersHint;
+    static Color hintColor;
 
     public static void Install(SettingsHandlerDropdowns handler, TMP_Dropdown ollamaModelRow)
     {
         if (handler == null || ollamaModelRow == null || engineDropdown != null) return;
+        dropdowns = handler;
+        modelTitle = ollamaModelRow.transform.Find("Title")?.GetComponent<TMP_Text>();
         var template = (RectTransform)ollamaModelRow.transform;
         var section = template.parent as RectTransform;
         if (section == null) return;
@@ -78,21 +87,50 @@ public static class AIChatSettingsRows
         });
         reactionModelDropdown.onValueChanged.AddListener(i =>
         {
-            SaveLoadHandler.Instance.data.reactionModel = i > 0 && i - 1 < reactionModels.Count ? reactionModels[i - 1] : "";
+            string engine = ChatEngineSelector.Current;
+            if (!RemoteAI.IsRemote(engine)) return;
+            string model = i > 0 && i - 1 < reactionModels.Count ? reactionModels[i - 1] : "";
+            RemoteAI.SetReactionModel(engine, model);
             SaveLoadHandler.Instance.SaveToDisk();
         });
+        if (baseUrlField != null)
+        {
+            // (only once it is complete: a reaction meanwhile would send the key to half an address)
+            baseUrlField.onEndEdit.AddListener(text =>
+            {
+                if (!RemoteAI.IsOpenAICompatible(fieldsEngine)) return;
+                RemoteAI.SetBaseUrl(fieldsEngine, text);
+                SaveLoadHandler.Instance.SaveToDisk();
+                if (dropdowns != null) _ = dropdowns.RefreshModels();
+                ChatOllama.EndpointChanged();
+            });
+        }
+        if (apiKeyField != null)
+        {
+            apiKeyField.onValueChanged.AddListener(text =>
+            {
+                if (!RemoteAI.IsOpenAICompatible(fieldsEngine)) return;
+                RemoteAI.SetApiKey(fieldsEngine, text);
+            });
+            apiKeyField.onEndEdit.AddListener(text =>
+            {
+                if (!RemoteAI.IsOpenAICompatible(fieldsEngine)) return;
+                SaveLoadHandler.Instance.SaveToDisk();
+                if (dropdowns != null) _ = dropdowns.RefreshModels();
+                ChatOllama.EndpointChanged();
+            });
+        }
         if (parametersField != null)
         {
             parametersField.onValueChanged.AddListener(text =>
             {
-                SaveLoadHandler.Instance.data.ollamaParameters = text;
+                RemoteAI.SetParameters(fieldsEngine, text);
                 ShowParametersHint();
             });
             parametersField.onEndEdit.AddListener(_ => SaveLoadHandler.Instance.SaveToDisk());
         }
-        handler.OllamaModelsChanged += () => FillReactionModels(handler);
+        handler.ModelsChanged += () => FillReactionModels(handler);
         FillReactionModels(handler);
-        Refresh();
     }
 
     /// <summary>Shows the saved values (after loading or resetting the settings).</summary>
@@ -112,36 +150,90 @@ public static class AIChatSettingsRows
         reactionsDropdown.AddOptions(labels);
         reactionsDropdown.SetValueWithoutNotify(data.llmReactions && !ask ? 1 : 0);
         reactionsDropdown.interactable = !ask;
-        // (the built-in engine has one model)
-        reactionModelDropdown.interactable = engine == ChatEngineSelector.Ollama;
-        int model = string.IsNullOrEmpty(data.reactionModel) ? 0 : reactionModels.IndexOf(data.reactionModel) + 1;
+
+        RefreshReactionModelsDropdown();
+        bool remote = RemoteAI.IsRemote(engine);
+        reactionModelDropdown.interactable = remote;
+        string savedReaction = remote ? RemoteAI.GetReactionModel(engine) : "";
+        int model = string.IsNullOrEmpty(savedReaction) ? 0 : reactionModels.IndexOf(savedReaction) + 1;
         reactionModelDropdown.SetValueWithoutNotify(Mathf.Max(0, model));
         engineDropdown.RefreshShownValue();
         reactionsDropdown.RefreshShownValue();
         reactionModelDropdown.RefreshShownValue();
-        if (parametersField != null) parametersField.SetTextWithoutNotify(data.ollamaParameters ?? "");
-        ShowParametersHint();
+
+        string active = RemoteAI.ActiveEngine;
+        fieldsEngine = active;
+        bool compatible = RemoteAI.IsOpenAICompatible(active);
+        if (modelTitle != null)
+            modelTitle.text = active == ChatEngineSelector.OpenAI ? "OPENAI MODEL" :
+                active == ChatEngineSelector.LlamaSwap ? "LLAMA-SWAP MODEL" : "OLLAMA MODEL";
+
+        if (baseUrlField != null)
+        {
+            string saved = active == ChatEngineSelector.OpenAI ? data.openAiBaseUrl :
+                active == ChatEngineSelector.LlamaSwap ? data.llamaSwapBaseUrl : "";
+            baseUrlField.lineType = InputField.LineType.SingleLine;
+            baseUrlField.contentType = InputField.ContentType.Standard;
+            baseUrlField.interactable = compatible;
+            baseUrlField.SetTextWithoutNotify(saved ?? "");
+            if (baseUrlField.placeholder is Text placeholder)
+                placeholder.text = compatible ? RemoteAI.DefaultBaseUrl(active) : "";
+        }
+        if (apiKeyField != null)
+        {
+            string saved = active == ChatEngineSelector.OpenAI ? data.openAiApiKey :
+                active == ChatEngineSelector.LlamaSwap ? data.llamaSwapApiKey : "";
+            apiKeyField.lineType = InputField.LineType.SingleLine;
+            apiKeyField.contentType = compatible ? InputField.ContentType.Password : InputField.ContentType.Standard;
+            apiKeyField.interactable = compatible;
+            apiKeyField.SetTextWithoutNotify(saved ?? "");
+            if (apiKeyField.placeholder is Text placeholder)
+                placeholder.text = active == ChatEngineSelector.OpenAI ? "sk-..." : compatible ? "(optional)" : "";
+        }
+        if (apiKeyHint != null)
+            apiKeyHint.text = !compatible ? "Used by OpenAI and llama-swap." :
+                active == ChatEngineSelector.OpenAI ? "Stored in settings.json. The chat and reactions go to OpenAI." :
+                "Sent as a Bearer token if llama-swap needs one; may be left empty.";
+        ShowBaseUrlHint();
+
+        if (parametersTitle != null) parametersTitle.text = RemoteAI.ParametersTitle(active);
+        if (parametersField != null)
+        {
+            if (parametersField.placeholder is Text placeholder) placeholder.text = RemoteAI.ParametersExample(active);
+            parametersField.SetTextWithoutNotify(RemoteAI.GetParameters(active) ?? "");
+            ShowParametersHint();
+        }
+        dropdowns?.RefreshModelsIfEngineChanged();
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void ProvideParameters() =>
         ollama.Ollama.UserParameters = () => SaveLoadHandler.Instance?.data?.ollamaParameters;
 
+    /// <summary>The line under the base URL's title.</summary>
+    static void ShowBaseUrlHint()
+    {
+        if (baseUrlHint == null) return;
+        bool compatible = RemoteAI.IsOpenAICompatible(fieldsEngine);
+        baseUrlHint.text = compatible
+            ? $"Empty: {RemoteAI.DefaultBaseUrl(fieldsEngine)}"
+            : "Used by OpenAI and llama-swap. Ollama uses OLLAMA_HOST.";
+        baseUrlHint.color = hintColor;
+    }
+
     /// <summary>The line under the parameters' title: what the field is for, or what is wrong with its text.</summary>
     static void ShowParametersHint()
     {
         if (parametersHint == null) return;
-        ollama.Ollama.ParseParameters(SaveLoadHandler.Instance.data.ollamaParameters, out string error);
-        parametersHint.text = error ?? ParametersHint;
+        string error = RemoteAI.ParameterError(fieldsEngine, RemoteAI.GetParameters(fieldsEngine));
+        parametersHint.text = error ?? RemoteAI.ParametersHint(fieldsEngine);
         parametersHint.color = error != null ? new Color(1f, 0.55f, 0.5f) : hintColor;
     }
 
-    static Color hintColor;
-
     /// <summary>
     /// Moves the system prompt's title and note from the top of the section to its field, the dropdown rows up into
-    /// their place, and adds the Ollama parameters (title, hint, field) between the rows and the prompt. Returns how
-    /// much further down the prompt field went.
+    /// their place, and adds the endpoint, API key and request parameter fields between the rows and the prompt.
+    /// Returns how much further down the prompt field went.
     /// </summary>
     static float ArrangePrompt(RectTransform section)
     {
@@ -151,7 +243,7 @@ public static class AIChatSettingsRows
         var firstRow = section.Find("Context Length") as RectTransform;
         if (title == null || note == null || field == null || firstRow == null)
         {
-            Debug.LogWarning("[AIChatSettingsRows] AI section not as expected; no Ollama parameters field");
+            Debug.LogWarning("[AIChatSettingsRows] AI section not as expected; no parameter fields");
             return 0f;
         }
 
@@ -160,36 +252,32 @@ public static class AIChatSettingsRows
         // the title and its note, down to the first row
         float heading = titleTop - SettingsMenuLayout.Top(firstRow);
         float noteBelowTitle = titleTop - SettingsMenuLayout.Top(note);
+        hintColor = note.GetComponent<TMP_Text>().color;
+        var added = new List<RectTransform>();
 
         foreach (Transform child in section)
             if (child is RectTransform rt && child.GetComponent<TMP_Dropdown>() != null)
                 rt.anchoredPosition += new Vector2(0f, heading);
         float y = float.MaxValue; // the lowest row's bottom
         foreach (Transform child in section)
-            if (child is RectTransform rt && child.GetComponent<TMP_Dropdown>() != null)
+            if (child is RectTransform rt && rt.GetComponent<TMP_Dropdown>() != null)
                 y = Mathf.Min(y, SettingsMenuLayout.Top(rt) - rt.rect.height * rt.localScale.y);
 
-        // copies of the prompt's: title, a one-line hint, and a lower field
-        y -= gap;
-        var parametersTitle = SettingsMenuLayout.Copy(title.gameObject, section, "Ollama Parameters Title");
-        parametersTitle.GetComponent<TMP_Text>().text = "OLLAMA PARAMETERS";
-        SetTop((RectTransform)parametersTitle.transform, y);
-        var hint = SettingsMenuLayout.Copy(note.gameObject, section, "Ollama Parameters Hint");
-        parametersHint = hint.GetComponent<TMP_Text>();
-        hintColor = parametersHint.color;
-        parametersHint.margin = Vector4.zero; // (the note's makes room for three lines)
-        SetTop((RectTransform)hint.transform, y - noteBelowTitle);
-        y -= noteBelowTitle + 115f;
+        // copies of the prompt's: title, a one-line hint, and a field
+        AddField(section, title, note, field, noteBelowTitle, gap, ref y, "API Base URL",
+            "API BASE URL", "", "https://api.openai.com/v1", 60f, out baseUrlHint, out baseUrlField, added);
+        baseUrlField.lineType = InputField.LineType.SingleLine;
+        baseUrlField.contentType = InputField.ContentType.Standard;
 
-        var input = SettingsMenuLayout.Copy(field.gameObject, section, "Ollama Parameters");
-        var inputRect = (RectTransform)input.transform;
-        inputRect.sizeDelta = new Vector2(inputRect.sizeDelta.x, 96f);
-        parametersField = input.GetComponent<InputField>();
-        parametersField.onValueChanged = new InputField.OnChangeEvent();
-        parametersField.onEndEdit = new InputField.EndEditEvent();
-        if (parametersField.placeholder is Text placeholder) placeholder.text = ParametersExample;
-        SetTop(inputRect, y);
-        y -= inputRect.rect.height * inputRect.localScale.y + gap;
+        AddField(section, title, note, field, noteBelowTitle, gap, ref y, "API Key",
+            "API KEY", "", "sk-...", 60f, out apiKeyHint, out apiKeyField, added);
+        apiKeyField.lineType = InputField.LineType.SingleLine;
+        apiKeyField.contentType = InputField.ContentType.Password;
+
+        AddField(section, title, note, field, noteBelowTitle, gap, ref y, "Ollama Parameters",
+            "OLLAMA PARAMETERS", "Sent with every request, one per line", "temperature = 0.7\nmax_tokens = 512",
+            96f, out parametersHint, out parametersField, added);
+        parametersTitle = section.Find("Ollama Parameters Title")?.GetComponent<TMP_Text>();
 
         SetTop(title, y);
         SetTop(note, y - noteBelowTitle);
@@ -198,11 +286,43 @@ public static class AIChatSettingsRows
         float down = SettingsMenuLayout.Top(field) - y;
         float fieldTop = SettingsMenuLayout.Top(field);
         foreach (Transform child in section)
-            if (child is RectTransform rt && child != title && child != note && child != inputRect &&
-                child != parametersTitle.transform && child != hint.transform &&
-                child.GetComponent<TMP_Dropdown>() == null && SettingsMenuLayout.Top(rt) <= fieldTop + 1f)
+            if (child is RectTransform rt && !added.Contains(rt) && child != title && child != note &&
+                rt.GetComponent<TMP_Dropdown>() == null && SettingsMenuLayout.Top(rt) <= fieldTop + 1f)
                 rt.anchoredPosition -= new Vector2(0f, down);
         return down;
+    }
+
+    static RectTransform AddField(RectTransform section, RectTransform titleTemplate, RectTransform noteTemplate,
+        RectTransform fieldTemplate, float noteBelowTitle, float gap, ref float y, string name, string label, string hint,
+        string placeholder, float height, out TMP_Text hintText, out InputField inputField, List<RectTransform> added)
+    {
+        y -= gap;
+        var titleGo = SettingsMenuLayout.Copy(titleTemplate.gameObject, section, name + " Title");
+        var titleRect = (RectTransform)titleGo.transform;
+        titleGo.GetComponent<TMP_Text>().text = label;
+        SetTop(titleRect, y);
+        added.Add(titleRect);
+
+        var hintGo = SettingsMenuLayout.Copy(noteTemplate.gameObject, section, name + " Hint");
+        var hintRect = (RectTransform)hintGo.transform;
+        hintText = hintGo.GetComponent<TMP_Text>();
+        hintText.text = hint;
+        hintText.margin = Vector4.zero; // (the note's makes room for three lines)
+        SetTop(hintRect, y - noteBelowTitle);
+        added.Add(hintRect);
+        y -= noteBelowTitle + 115f;
+
+        var inputGo = SettingsMenuLayout.Copy(fieldTemplate.gameObject, section, name);
+        var inputRect = (RectTransform)inputGo.transform;
+        inputRect.sizeDelta = new Vector2(inputRect.sizeDelta.x, height);
+        inputField = inputGo.GetComponent<InputField>();
+        inputField.onValueChanged = new InputField.OnChangeEvent();
+        inputField.onEndEdit = new InputField.EndEditEvent();
+        if (inputField.placeholder is Text placeholderText) placeholderText.text = placeholder;
+        SetTop(inputRect, y);
+        added.Add(inputRect);
+        y -= inputRect.rect.height * inputRect.localScale.y + gap;
+        return inputRect;
     }
 
     static void SetTop(RectTransform rt, float top) =>
@@ -210,17 +330,27 @@ public static class AIChatSettingsRows
 
     static void FillReactionModels(SettingsHandlerDropdowns handler)
     {
+        dropdowns = handler;
+        Refresh();
+    }
+
+    static void RefreshReactionModelsDropdown()
+    {
         if (reactionModelDropdown == null) return;
         reactionModels.Clear();
-        reactionModels.AddRange(handler.OllamaModels);
-        string saved = SaveLoadHandler.Instance != null ? SaveLoadHandler.Instance.data.reactionModel : "";
-        // keep a saved model that Ollama did not list (not running yet)
-        if (!string.IsNullOrEmpty(saved) && !reactionModels.Contains(saved)) reactionModels.Add(saved);
+        string engine = ChatEngineSelector.Current;
+        if (RemoteAI.IsRemote(engine))
+        {
+            if (dropdowns != null && dropdowns.OllamaModels != null)
+                reactionModels.AddRange(dropdowns.OllamaModels);
+            string saved = SaveLoadHandler.Instance != null ? RemoteAI.GetReactionModel(engine) : "";
+            // keep a saved model that the server did not list (not running yet)
+            if (!string.IsNullOrEmpty(saved) && !reactionModels.Contains(saved)) reactionModels.Add(saved);
+        }
         var labels = new List<string> { SameAsChat };
         labels.AddRange(reactionModels);
         reactionModelDropdown.ClearOptions();
         reactionModelDropdown.AddOptions(labels);
-        Refresh();
     }
 
     static TMP_Dropdown AddRow(RectTransform template, int index, float step, string title, List<string> options)
