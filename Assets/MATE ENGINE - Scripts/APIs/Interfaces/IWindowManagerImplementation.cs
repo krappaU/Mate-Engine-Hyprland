@@ -40,6 +40,11 @@ public interface IWindowManagerImplementation
     int BorderSize { get; }
     /// <summary>GetMousePosition knows where the pointer is now (on some desktops only while it is over her).</summary>
     bool KnowsPointer { get; }
+    /// <summary>
+    /// The pointer as the desktop tells it, wherever it is, not by the events of her surface: those are off while she moves
+    /// with it. False when the desktop doesn't tell.
+    /// </summary>
+    bool GetDesktopPointer(out Vector2Int position);
     /// <summary>Keep the window list fresher than usual.</summary>
     bool WatchWindows { set; }
     /// <summary>Counts the changes of the window list.</summary>

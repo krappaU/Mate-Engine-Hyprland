@@ -541,6 +541,7 @@ public partial class AvatarWindowHandler
     void HoldGrip()
     {
         if (boneHips == null || targetCamera == null) return;
+        bool cursor = HoldCursorGrip();
         var state = animator.GetCurrentAnimatorStateInfo(0);
         bool holds = IsHanging && !_hanging.Upside && state.IsName("Hang") && !animator.IsInTransition(0) &&
                      !(BigScreen != null && BigScreen.HasCamera);
@@ -557,7 +558,7 @@ public partial class AvatarWindowHandler
             var cam = targetCamera.transform;
             _gripShift = (cam.right * d.x - cam.up * d.y) / px;
         }
-        else if (_gripShift != Vector3.zero)
+        else if (!cursor && _gripShift != Vector3.zero)
         {
             _gripShift *= Mathf.Exp(-12f * Time.unscaledDeltaTime);
             if (_gripShift.sqrMagnitude < 1e-8f) _gripShift = Vector3.zero;

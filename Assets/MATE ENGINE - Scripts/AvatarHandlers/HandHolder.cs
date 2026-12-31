@@ -57,9 +57,9 @@ public class HandHolder : MonoBehaviour
 
     void Update()
     {
-        // (not while she eats: the pointer that fed her is right by her hand)
+        // (not while she eats: the pointer that fed her is right by her hand; nor while she hangs from it)
         if (eater == null) eater = GetComponent<AvatarWindowHandler>();
-        if (!enableHandHolding || !IsValid() || AvatarFoodController.Feeding || eater != null && eater.IsEating)
+        if (!enableHandHolding || !IsValid() || AvatarFoodController.Feeding || AvatarWindowHandler.HoldsCursor || eater != null && eater.IsEating)
         {
             leftIKWeight = Mathf.MoveTowards(leftIKWeight, 0f, Time.deltaTime / blendOutTime);
             rightIKWeight = Mathf.MoveTowards(rightIKWeight, 0f, Time.deltaTime / blendOutTime);

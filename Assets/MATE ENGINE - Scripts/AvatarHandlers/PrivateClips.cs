@@ -20,6 +20,8 @@ public static class PrivateClips
         {
             if (_clips != null) return _clips;
             _clips = new Dictionary<string, AnimationClip>();
+            // MATEENGINE_PRIVATE_CLIPS=0: as in a build without them (for testing)
+            if (System.Environment.GetEnvironmentVariable("MATEENGINE_PRIVATE_CLIPS") == "0") return _clips;
             foreach (var clip in Resources.LoadAll<AnimationClip>("PrivateClips")) _clips[clip.name] = clip;
             return _clips;
         }

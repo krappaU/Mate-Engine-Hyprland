@@ -62,6 +62,7 @@ public partial class AvatarWindowHandler
         public bool Fall;       // falling (AvatarWindowHandler.Fall.cs; 70 in the air, 71 on her feet): speed, where her
         public Vector2 FallSpeed, FallAt; // model's ground is (desktop px), and her feet reach for the ground already
         public bool Touching;
+        public bool Catch;      // jumping at the cursor and hanging from it (AvatarWindowHandler.Catch.cs; 89-92)
         public IntPtr Chase;    // walking after this window (AvatarWindowHandler.Follow.cs)
         public Gait? FixedGait;
         public Quaternion? TurnFrom; // turning around on the way
@@ -814,6 +815,7 @@ public partial class AvatarWindowHandler
                 // (standing, out of the transition, on it; or long enough)
                 if (t < SettleStandSeconds || (animator.IsInTransition(0) || !onIt) && t < 1.5f) return;
                 if (trip.UpOnly) StayStanding(trip);
+                else if (trip.Catch) BeginCatch(trip);
                 else if (trip.Jump) BeginJump(trip);
                 else BeginWalk(trip);
                 return;
@@ -825,6 +827,12 @@ public partial class AvatarWindowHandler
             case 80: // leaping (AvatarWindowHandler.Leap.cs)
             case 81:
                 UpdateLeap(trip, t);
+                return;
+            case 89:
+            case 90: // jumping at the cursor, and hanging from it (AvatarWindowHandler.Catch.cs)
+            case 91:
+            case 92:
+                UpdateCatchTrip(trip, t);
                 return;
             case 60: // her bed (AvatarWindowHandler.Bed.cs)
             case 61:
@@ -1178,6 +1186,7 @@ public partial class AvatarWindowHandler
         var target = _trip.Target;
         bool chased = _trip.Chase != IntPtr.Zero || _trip.PoseOnly;
         _trip = null;
+        _cursor = null;
         if (_traveler == this) _traveler = null;
         WindowManager.Instance?.SetMovedByCode(false);
         if (arrived)

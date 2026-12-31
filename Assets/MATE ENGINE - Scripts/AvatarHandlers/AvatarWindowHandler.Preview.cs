@@ -28,7 +28,7 @@ public partial class AvatarWindowHandler
     public bool CanPreviewSitPose => IsSitting && !IsEating && _poseSwitch == null && !animator.IsInTransition(0);
 
     /// <summary>Doing something from the Idle state (or about to: the animator shows it a frame later): not the time for another idle.</summary>
-    public bool Occupied => _trip != null || _preview != null || Gesturing || Pushing || Leaning || IsSqueezed || IsEating || Time.frameCount - _gestureFrame <= 1;
+    public bool Occupied => _trip != null || _preview != null || Gesturing || Stalking || Pushing || Leaning || IsSqueezed || IsEating || Time.frameCount - _gestureFrame <= 1;
 
     /// <summary>The model is switched off: that stops the coroutines without their ends.</summary>
     void EndPreview()

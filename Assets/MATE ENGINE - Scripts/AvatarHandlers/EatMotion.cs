@@ -74,13 +74,13 @@ public sealed class EatMotion
         }
 
         var skins = Skins(animator);
-        var bindHead = Bind(skins, _head);
+        var bindHead = Bind(skins, _root, _head);
         _headForward = bindHead?.forward ?? _head.InverseTransformDirection(_root.forward);
         _headUp = bindHead?.up ?? _head.InverseTransformDirection(_root.up);
-        _upperForward = Bind(skins, _upper)?.forward;
-        var bindLower = Bind(skins, _lower);
+        _upperForward = Bind(skins, _root, _upper)?.forward;
+        var bindLower = Bind(skins, _root, _lower);
         _lowerForward = bindLower?.forward;
-        if (bindLower is { } bl && Bind(skins, _hand) is { } bh)
+        if (bindLower is { } bl && Bind(skins, _root, _hand) is { } bh)
         {
             _handRest = Quaternion.LookRotation(bl.forward, bl.up) * Quaternion.Inverse(Quaternion.LookRotation(bh.forward, bh.up));
             if (!hasFingers)
@@ -145,16 +145,23 @@ public sealed class EatMotion
         return skins;
     }
 
+    /// <summary>The way her face looks, in the head's space.</summary>
+    public static Vector3 HeadForward(Animator animator)
+    {
+        var head = animator.GetBoneTransform(HumanBodyBones.Head);
+        return Bind(Skins(animator), animator.transform, head)?.forward ?? head.InverseTransformDirection(animator.transform.forward);
+    }
+
     /// <summary>The model's forward and up in a bone's space, in the pose its mesh was made in.</summary>
-    (Vector3 forward, Vector3 up)? Bind(List<(SkinnedMeshRenderer skin, Transform[] bones)> skins, Transform bone)
+    static (Vector3 forward, Vector3 up)? Bind(List<(SkinnedMeshRenderer skin, Transform[] bones)> skins, Transform root, Transform bone)
     {
         foreach (var (skin, bones) in skins)
         {
             int i = Array.IndexOf(bones, bone);
             var bind = skin.sharedMesh.bindposes;
             if (i < 0 || i >= bind.Length) continue;
-            var forward = bind[i].MultiplyVector(skin.transform.InverseTransformDirection(_root.forward)).normalized;
-            var up = bind[i].MultiplyVector(skin.transform.InverseTransformDirection(_root.up)).normalized;
+            var forward = bind[i].MultiplyVector(skin.transform.InverseTransformDirection(root.forward)).normalized;
+            var up = bind[i].MultiplyVector(skin.transform.InverseTransformDirection(root.up)).normalized;
             if (forward.sqrMagnitude > 0.5f && up.sqrMagnitude > 0.5f) return (forward, up);
         }
         return null;

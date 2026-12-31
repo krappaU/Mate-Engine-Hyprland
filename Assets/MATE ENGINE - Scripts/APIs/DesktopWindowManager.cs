@@ -56,6 +56,12 @@ public abstract class DesktopWindowManager : IWindowManagerImplementation, IDisp
     public bool KnowsPointer => PointerKnown || LayerInput.HasGlobalPosition;
     Vector2Int _pointer;
 
+    public bool GetDesktopPointer(out Vector2Int position)
+    {
+        lock (_lock) position = _pointer;
+        return PointerKnown;
+    }
+
     protected static WaylandLayerHost Host => WaylandLayerHost.Active ? WaylandLayerHost.Instance : null;
 
     protected static bool OnAllWorkspaces => SaveLoadHandler.Instance.data.hyprlandShowOnAllWorkspaces;

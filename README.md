@@ -115,6 +115,9 @@ moves is set separately for sitting and standing.
   Catch her on the way if you can.
 - **Drag a window past her** while she stands at the bottom of the screen, and now and then she runs after it and jumps on.
 - **Drop a floating window over her** and she peeks out, pushes it a little aside and waves.
+- **Move the cursor about just above her head** and now and then she looks up at it, crouches like a cat, and jumps. If she
+  catches it, she hangs from it wherever it goes. Hold still at an edge to put her down there, or shake her off. After a while
+  she lets go by herself. (Not on niri, which doesn't tell where the cursor is.)
 - **Pat her head** for hearts. On the big screen, hold the left button and stroke her face.
 - **Come back to the computer** and she waves.
 

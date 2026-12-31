@@ -126,7 +126,7 @@ public partial class AvatarWindowHandler
                 _nextIdleGesture = now + (_fastGestures ? UnityEngine.Random.Range(10f, 20f) : UnityEngine.Random.Range(60f, 150f));
             return;
         }
-        if (now < _nextIdleGesture || controller.Performing || Blending) return;
+        if (now < _nextIdleGesture || controller.Performing || Blending || Stalking) return;
         _nextIdleGesture = -1f;
         var gesture = PickGesture(IdleKinds);
         if (gesture == null) return;

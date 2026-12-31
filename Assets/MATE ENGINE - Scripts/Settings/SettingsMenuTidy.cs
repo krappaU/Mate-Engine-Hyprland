@@ -209,6 +209,12 @@ public static class SettingsMenuTidy
             "Drag a window past her while she stands at the bottom of the screen: now and then she runs after it, and jumps onto it " +
             "when you hold it still. Needs sitting on windows.",
             data.windowFollowing, v => data.windowFollowing = v);
+        // (niri doesn't tell where the pointer is)
+        if (NativeWayland.IsHyprland || NativeWayland.IsKde || NativeWayland.IsCinnamon)
+            Toggle("CATCH THE CURSOR", "LSS_CATCH",
+                "Move the cursor about just above her head: now and then she looks up at it, crouches and jumps, and hangs from it if she gets it. Take her " +
+                "somewhere and hold still at an edge to put her down, or shake her off. After a while she lets go by herself.",
+                data.catchCursor, v => data.catchCursor = v);
         AnimationsButton(mainMenu, window, toggleTemplate, tipStyle);
         if (NativeWayland.KnowsWindows)
         {

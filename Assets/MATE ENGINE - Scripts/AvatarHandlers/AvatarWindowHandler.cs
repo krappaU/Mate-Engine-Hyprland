@@ -191,6 +191,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         EndTrip(false);
         EndPush("she is gone");
         EndLean("she is gone");
+        EndStalk("she is gone");
         EndFollow("she is gone");
         EndSqueeze("she is gone");
         EndHanging();
@@ -245,6 +246,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         UpdateLean();
         UpdateFollow();
         UpdateAirborne();
+        UpdateCatch();
         UpdateIdleGestures();
         
         if (snappedHWND != IntPtr.Zero)
@@ -381,6 +383,7 @@ public partial class AvatarWindowHandler : MonoBehaviour
         bool ready = WindowManager.Instance != null && unityHWND != IntPtr.Zero && animator != null && controller != null;
         if (ready) HoldGrip();
         ApplyPoseBlend();
+        if (ready) ApplyStalk();
         if (ready) UpdateProps();
         if (ready) UpdateEating();
         if (ready) UpdatePush();

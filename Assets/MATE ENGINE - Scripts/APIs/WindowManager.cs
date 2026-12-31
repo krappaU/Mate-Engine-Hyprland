@@ -304,6 +304,13 @@ public class WindowManager : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         return LayerInput.HasGlobalPosition;
     }
 
+    /// <summary>The pointer as the desktop tells it, wherever it is (false: it doesn't), not from her surface's events.</summary>
+    public bool GetDesktopPointer(out Vector2Int position)
+    {
+        position = default;
+        return _windowManagerImplementation != null && _windowManagerImplementation.GetDesktopPointer(out position);
+    }
+
     // Wayland has no global button or keyboard state: these are what her own surface gets.
     public bool GetMouseButton(KeyCode button) => MEInput.GetKey(button);
 

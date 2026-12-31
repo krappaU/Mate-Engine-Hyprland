@@ -343,7 +343,7 @@ public class AvatarRandomMessages : MonoBehaviour
     {
         if (kind.StartsWith(AvatarReactionEvents.Fed)) { OnFed(kind.Substring(AvatarReactionEvents.Fed.Length)); return; }
         // (the pointer is at her face with something to eat: no pat, no poke)
-        if (AvatarFoodController.Feeding) return;
+        if (AvatarFoodController.Feeding || AvatarWindowHandler.HoldsCursor) return;
         if (!enableRandomMessages || !AIReactions.Enabled || !touchOn) return;
         if ((isBubbleActive && !bubbleIsIdle) || away || IsBlockedByObjects()) { LogReaction(kind, "skipped (bubble showing or menu open)"); return; }
         string happened = kind switch

@@ -1185,6 +1185,12 @@ namespace APIs.Hyprland
         public bool CanMoveWindows => WaylandLayerHost.Active;
         public bool KnowsPointer => true;
 
+        public bool GetDesktopPointer(out Vector2Int position)
+        {
+            position = _LastCursorPosition;
+            return true;
+        }
+
         int _WindowsVersion;
         /// <summary>Counts the changes of the window list.</summary>
         public int WindowsVersion => Volatile.Read(ref _WindowsVersion);
