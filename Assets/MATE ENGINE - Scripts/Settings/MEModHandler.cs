@@ -353,6 +353,7 @@ public class MEModHandler : MonoBehaviour
         if (string.IsNullOrEmpty(bundlePath) || !File.Exists(bundlePath)) return;
 
         AssetBundle bundle = null;
+        BundleShaders.Remember();
         try { bundle = AssetBundle.LoadFromFile(bundlePath); } catch { }
         if (bundle == null)
         {
@@ -372,6 +373,7 @@ public class MEModHandler : MonoBehaviour
         GameObject instance = null;
         if (prefab != null)
         {
+            BundleShaders.Repair(mePath);
             try
             {
                 instance = Instantiate(prefab);

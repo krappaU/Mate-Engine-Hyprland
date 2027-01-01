@@ -214,6 +214,11 @@ that clip of the Walk blend tree, and its gait, on trips along an edge: e.g. `fe
   skip it (`SizeDiffers`), don't act on it. Her place on screen comes from `DrawnWindowRect`, which allows for that.
 - `Walk_Bouncy` is upstream's walk (x5.0's `Happi Walk L`, turned to face forward). It is made in place, with no speed of its
   own: such clips need theirs in `AvatarWindowHandler.InPlaceSpeeds` (the log's "the foot on the ground" tells it).
+- `.me` avatars and mods are made on Windows: their shaders have code for Direct3D only. Such a shader is magenta here, or counts as
+  supported because of its fallback (`Unlit/Texture`: flat, no transparency, no shadow). `BundleShaders` gives their materials the app's
+  shader of the same name, so those must be in the build: `m_AlwaysIncludedShaders` in `GraphicsSettings.asset`. That compiles every
+  variant: never add `lilToonMulti*` there (hundreds of billions, Unity runs out of memory). A grey face can be the avatar's own
+  setting (lilToon's rim shade), which the fallback didn't show.
 - Hearts (`AvatarHeartEffects`, upstream's, made at runtime instead of in the scene; pictures and sounds in
   `Resources/MateEngineHearts`): head pats and, on the big screen, stroking her face with the button held. They replace
   the scene's particle objects for the head regions and follow the particles setting.

@@ -270,6 +270,7 @@ public class VRMLoader : MonoBehaviour
 
     private void LoadAssetBundleModel(string path)
     {
+        BundleShaders.Remember();
         var bundle = AssetBundle.LoadFromFile(path);
         if (bundle == null)
         {
@@ -285,6 +286,7 @@ public class VRMLoader : MonoBehaviour
             return;
         }
 
+        BundleShaders.Repair(path);
         var instance = Instantiate(prefab);
         FinalizeLoadedModel(instance, path, bundle);
     }
